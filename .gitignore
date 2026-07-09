@@ -21,3 +21,7 @@
 !/quda-build/aux_scripts/
 /quda-build/aux_scripts/*
 !/quda-build/aux_scripts/*.sh
+
+!/quda-laph-build/aux_scripts/
+/quda-laph-build/aux_scripts/*
+!/quda-laph-build/aux_scripts/*.sh
