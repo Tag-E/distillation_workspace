@@ -1,9 +1,10 @@
 # Ignore everything by default
 /*
 
-# ...except .gitignore and LICENSE, so they can actually be committed
+# ...except .gitignore, LICENSE, and the README, so they can actually be committed
 !/.gitignore
 !/LICENSE
+!/README.md
 
 # Allow the two build directories to be traversed
 !/quda-build/
