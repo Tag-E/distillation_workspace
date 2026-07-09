@@ -1,0 +1,23 @@
+# Ignore everything by default
+/*
+
+# ...except .gitignore and LICENSE, so they can actually be committed
+!/.gitignore
+!/LICENSE
+
+# Allow the two build directories to be traversed
+!/quda-build/
+!/quda-laph-build/
+
+# Within each, ignore everything...
+/quda-build/*
+/quda-laph-build/*
+
+# ...except the top-level .sh scripts
+!/quda-build/*.sh
+!/quda-laph-build/*.sh
+
+# ...and the internal build-helper scripts under aux_scripts/
+!/quda-build/aux_scripts/
+/quda-build/aux_scripts/*
+!/quda-build/aux_scripts/*.sh

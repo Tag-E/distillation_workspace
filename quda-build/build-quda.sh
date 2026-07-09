@@ -1,19 +1,41 @@
 #!/bin/bash
-source config.sh
+# Clone, configure, build, and install QUDA (develop branch).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)"
+source "$SCRIPT_DIR/aux_scripts/config.sh"
+
 PKG=quda
-#rm -rf $SOURCE_DIR/$PKG
-#rm -rf $BUILD_DIR/$PKG
-#rm -rf $INSTALL_DIR/$PKG
-mkdir $BUILD_DIR/$PKG
-mkdir $INSTALL_DIR/$PKG
-pushd $SOURCE_DIR
-git clone --branch develop https://github.com/lattice/quda.git $PKG
-popd
-pushd $BUILD_DIR/$PKG
-$CMAKE -S $SOURCE_DIR/$PKG -B $BUILD_DIR/$PKG                               \
+BRANCH=develop
+
+# Refuse to build over a previous checkout/build/install; offer to clean it first
+existing=()
+for d in "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"; do
+    [[ -e "$d" ]] && existing+=("$d")
+done
+if (( ${#existing[@]} > 0 )); then
+    echo "Found an existing $PKG build:"
+    printf '  - %s\n' "${existing[@]}"
+    read -rp "Run clean-quda.sh to remove it and continue? [y/N] " reply
+    if [[ "$reply" =~ ^[Yy]$ ]]; then
+        "$SCRIPT_DIR/clean-quda.sh" --yes
+    else
+        echo "Aborting. Run ./clean-quda.sh manually, then re-run this script." >&2
+        exit 1
+    fi
+fi
+
+mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
+
+pushd "$SOURCE_DIR" > /dev/null
+git clone --branch "$BRANCH" --depth 1 https://github.com/lattice/quda.git "$PKG"
+popd > /dev/null
+
+pushd "$BUILD_DIR/$PKG" > /dev/null
+$CMAKE -S "$SOURCE_DIR/$PKG" -B "$BUILD_DIR/$PKG"                          \
        -DCMAKE_CXX_COMPILER=$CXX                                            \
        -DCMAKE_C_COMPILER=$CC                                               \
-       -DCMAKE_INSTALL_PREFIX=$INSTALL_DIR/$PKG                            \
+       -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR/$PKG"                          \
        -DCMAKE_CXX_STANDARD=20                                              \
        -DCMAKE_CXX_EXTENSIONS=OFF                                           \
        -DQUDA_GPU_ARCH=$GPU_ARCH                                            \
@@ -54,5 +76,6 @@ $CMAKE -S $SOURCE_DIR/$PKG -B $BUILD_DIR/$PKG                               \
        $CMAKE_EXTRA_FLAGS
 $CMAKE --build . $CMAKE_MAKE_FLAGS
 $CMAKE --install .
-popd
+popd > /dev/null
 
+echo "QUDA installed to $INSTALL_DIR/$PKG"

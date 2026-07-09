@@ -1,6 +1,7 @@
-#!/usr/bin/bash
+#!/bin/bash
+# Machine environment for QUDA builds. Sourced by config.sh (BASE_DIR is already set).
 
-
+# Reset to a known-clean module state, then load the toolchain
 module --force purge
 module load Stages/2026 GCC/14.3.0
 module load CMake
@@ -15,7 +16,7 @@ module list
 QUDA=quda
 
 ## COMPILE ENV
-export GPU_ARCH=sm_80
+export GPU_ARCH=sm_80                                        # target GPU architecture (A100)
 export CC=mpicc
 export CXX=mpicxx
 export CMAKE=cmake
@@ -23,7 +24,5 @@ export CMAKE_EXTRA_FLAGS="-DCMAKE_EXPORT_COMPILE_COMMANDS=1"
 export CMAKE_MAKE_FLAGS="--parallel $(nproc)"
 
 ## RUNTIME ENV
-export CODE_BASE_DIR="/p/project1/my_project/workspace_qlaph_chroma/quda-build"
-export QUDA_RESOURCE_PATH="$CODE_BASE_DIR/quda_resources"
+export QUDA_RESOURCE_PATH="$RESOURCE_DIR"  # autotuning cache; must exist before QUDA runs
 export QUDA_TUNE_VERSION_CHECK=0
-
