@@ -1,35 +1,141 @@
 #!/bin/bash
-# Clone, configure, build, and install QUDA (develop branch).
+# Clone, configure, build, and install QUDA (develop branch by default; see --help).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)"
 source "$SCRIPT_DIR/aux_scripts/config.sh"
 
 PKG=quda
-BRANCH=develop
 
-# Refuse to build over a previous checkout/build/install; offer to clean it first
-existing=()
-for d in "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"; do
-    [[ -e "$d" ]] && existing+=("$d")
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [options]
+
+  --branch <name>          Branch to build (default: $QUDA_DEFAULT_BRANCH).
+  --commit latest|known-good|<sha>
+                            Which point on that branch to build (default: $QUDA_DEFAULT_COMMIT).
+  --repo-url <url>          Override the remote entirely (e.g. a personal fork).
+                            Pairs with --branch (default: $QUDA_DEFAULT_BRANCH); disables the
+                            branch allow-list check.
+  -i, --interactive         Pick a build option (branch + stable/latest, or a
+                            private fork) from a single menu instead of flags.
+  --list                    Show the allow-listed remotes/branches/known-good commits.
+  -h, --help                Show this help.
+EOF
+}
+
+list_versions() {
+    echo "Allow-listed remotes:"
+    for r in "${!QUDA_REMOTES[@]}"; do
+        echo "  $r -> ${QUDA_REMOTES[$r]}"
+    done
+    echo "Allow-listed branches:"
+    for b in "${QUDA_BRANCH_ORDER[@]}"; do
+        echo "  $b (known-good: ${QUDA_KNOWN_GOOD[$b]:-<none registered>})"
+    done
+}
+
+branch="$QUDA_DEFAULT_BRANCH"
+commit_choice="$QUDA_DEFAULT_COMMIT"
+remote_name="$QUDA_DEFAULT_REMOTE"
+repo_url=""
+skip_branch_check=false
+interactive=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --branch) branch=$2; shift 2 ;;
+        --commit) commit_choice=$2; shift 2 ;;
+        --repo-url) repo_url=$2; skip_branch_check=true; shift 2 ;;
+        -i|--interactive) interactive=true; shift ;;
+        --list) list_versions; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+    esac
 done
-if (( ${#existing[@]} > 0 )); then
-    echo "Found an existing $PKG build:"
-    printf '  - %s\n' "${existing[@]}"
-    read -rp "Run clean-quda.sh to remove it and continue? [y/N] " reply
-    if [[ "$reply" =~ ^[Yy]$ ]]; then
-        "$SCRIPT_DIR/clean-quda.sh" --yes
-    else
-        echo "Aborting. Run ./clean-quda.sh manually, then re-run this script." >&2
+
+if $interactive; then
+    # One menu, built from the allow-list: "<branch> (stable)" (only if a
+    # known-good commit is registered) and "<branch> (latest)" for each
+    # branch in QUDA_BRANCH_ORDER, plus a trailing custom-fork entry.
+    menu_labels=()
+    menu_branch=()
+    menu_commit=()
+    for b in "${QUDA_BRANCH_ORDER[@]}"; do
+        if [[ -n "${QUDA_KNOWN_GOOD[$b]+x}" ]]; then
+            menu_labels+=("$b (stable)")
+            menu_branch+=("$b")
+            menu_commit+=("known-good")
+        fi
+        menu_labels+=("$b (latest)")
+        menu_branch+=("$b")
+        menu_commit+=("latest")
+    done
+    menu_labels+=("private fork (specify URL, branch, commit)")
+
+    echo "Select a build option:"
+    select opt in "${menu_labels[@]}"; do
+        idx=$((REPLY - 1))
+        (( idx >= 0 && idx < ${#menu_labels[@]} )) || continue
+        if (( idx == ${#menu_labels[@]} - 1 )); then
+            read -rp "Repo URL: " repo_url
+            read -rp "Branch name: " branch
+            read -rp "Commit [latest]: " commit_choice
+            commit_choice="${commit_choice:-latest}"
+            skip_branch_check=true
+        else
+            branch="${menu_branch[$idx]}"
+            commit_choice="${menu_commit[$idx]}"
+        fi
+        break
+    done
+fi
+
+if [[ -z "$repo_url" ]]; then
+    if [[ -z "${QUDA_REMOTES[$remote_name]+x}" ]]; then
+        echo "Unknown remote '$remote_name'. Allow-listed remotes: ${!QUDA_REMOTES[*]}" >&2
         exit 1
     fi
+    repo_url="${QUDA_REMOTES[$remote_name]}"
 fi
+
+if ! $skip_branch_check && [[ -z "${QUDA_BRANCHES[$branch]+x}" ]]; then
+    echo "Unknown branch '$branch'. Allow-listed branches: ${!QUDA_BRANCHES[*]}" >&2
+    echo "(pass --repo-url to build an arbitrary fork/branch)" >&2
+    exit 1
+fi
+
+case "$commit_choice" in
+    latest)
+        git_ref="$branch"
+        ;;
+    known-good)
+        if [[ -z "${QUDA_KNOWN_GOOD[$branch]+x}" ]]; then
+            echo "No known-good commit registered for branch '$branch' in aux_scripts/versions.sh" >&2
+            exit 1
+        fi
+        git_ref="${QUDA_KNOWN_GOOD[$branch]}"
+        ;;
+    *)
+        if [[ "$commit_choice" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            git_ref="$commit_choice"
+        else
+            echo "Invalid --commit value '$commit_choice' (expected latest, known-good, or a commit SHA)" >&2
+            exit 1
+        fi
+        ;;
+esac
+
+echo "Building $PKG from $repo_url"
+echo "  branch: $branch"
+echo "  ref:    $git_ref"
+
+guard_existing_build "$PKG" "$SCRIPT_DIR/clean-quda.sh" \
+    "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
 mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
-pushd "$SOURCE_DIR" > /dev/null
-git clone --branch "$BRANCH" --depth 1 https://github.com/lattice/quda.git "$PKG"
-popd > /dev/null
+clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
 
 pushd "$BUILD_DIR/$PKG" > /dev/null
 $CMAKE -S "$SOURCE_DIR/$PKG" -B "$BUILD_DIR/$PKG"                          \

@@ -30,7 +30,9 @@ cd distillation_workspace
   - [3. Build QUDA](#3-build-quda)
   - [4. Build quda_laph](#4-build-quda_laph)
 - [Cleaning up](#cleaning-up)
+- [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
 - [Configuration](#configuration)
+- [Adding a new external library](#adding-a-new-external-library)
 - [Notes and caveats](#notes-and-caveats)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
@@ -42,19 +44,24 @@ structure:
 
 ```
 distillation_workspace/
+├── common/
+│   └── lib.sh                 # shared clone/build-guard helpers, used by every package below
+│
 ├── quda-build/
 │   ├── build-quda.sh          # clone, configure, build, install QUDA
 │   ├── clean-quda.sh          # wipe QUDA's source/build/install/tuning-cache
 │   └── aux_scripts/
 │       ├── config.sh          # directory layout, sourced by the scripts above
-│       └── setup_env.sh       # modules, compilers, cmake flags for JURECA
+│       ├── setup_env.sh       # modules, compilers, cmake flags for JURECA
+│       └── versions.sh        # allow-listed remotes/branches/known-good commits
 │
 └── quda-laph-build/
     ├── build-quda-laph.sh     # clone, configure, build, install quda_laph
     ├── clean-quda-laph.sh     # wipe quda_laph's source/build/install
     └── aux_scripts/
         ├── config.sh          # directory layout, sourced by the scripts above
-        └── setup_env.sh       # modules, compilers, cmake flags for JURECA
+        ├── setup_env.sh       # modules, compilers, cmake flags for JURECA
+        └── versions.sh        # allow-listed remotes/branches/known-good commits
 ```
 
 Only these scripts are version-controlled. Running them creates `source/`, `build/`, and
@@ -99,10 +106,13 @@ cd quda-build
 ./build-quda.sh
 ```
 
-This clones QUDA's `develop` branch, configures it for JURECA's A100s
-(`QUDA_MPI=ON`, `QUDA_INTERFACE_QDP=ON`, `QUDA_DIRAC_WILSON/CLOVER/LAPLACE=ON`, ...),
-builds it, and installs it to `quda-build/install/quda`. If a previous build is found,
-the script offers to clean it first rather than building on top of it.
+This clones QUDA's `develop` branch at its known-good ("stable") pinned commit — the
+allow-listed default; see
+[Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork) to build a different
+branch or the branch tip instead — configures it for JURECA's A100s (`QUDA_MPI=ON`,
+`QUDA_INTERFACE_QDP=ON`, `QUDA_DIRAC_WILSON/CLOVER/LAPLACE=ON`, ...), builds it, and installs
+it to `quda-build/install/quda`. If a previous build is found, the script offers to clean it
+first rather than building on top of it.
 
 ### 4. Build quda_laph
 
@@ -111,10 +121,11 @@ cd ../quda-laph-build
 ./build-quda-laph.sh
 ```
 
-This clones quda_laph's `develop` branch and links it against the QUDA install produced in
-step 3. If that install isn't found, the script offers to build QUDA for you on the spot
-(equivalent to step 3) before continuing — so steps 3 and 4 can also be run as a single
-uninterrupted pass from a clean checkout.
+This clones quda_laph's `develop` branch at its known-good ("stable") pinned commit — the same
+allow-listed default as QUDA above — and links it against the QUDA install produced in step 3.
+If that install isn't found, the script offers to build QUDA for you on the spot (equivalent
+to step 3) before continuing — so steps 3 and 4 can also be run as a single uninterrupted pass
+from a clean checkout.
 
 ## Cleaning up
 
@@ -128,24 +139,102 @@ removed, and are safe to re-run (missing paths are simply skipped). The `--yes` 
 accept is used internally by the build scripts when you agree to rebuild over an existing
 checkout; you generally won't need to pass it yourself.
 
+## Choosing a branch, commit, or fork
+
+By default, both `build-*.sh` scripts build the allow-listed default branch (`develop`) at its
+known-good ("stable") pinned commit — exactly the behavior described above, with no flags
+needed. To build something else, pass options:
+
+```bash
+./build-quda.sh --list                                # show allow-listed remotes/branches/commits
+./build-quda.sh --branch develop --commit known-good   # explicit form of the default
+./build-quda.sh --branch develop --commit latest       # the branch tip instead of the pin
+./build-quda-laph.sh --branch ccmake_compat            # build a different allow-listed branch
+./build-quda.sh --interactive                          # pick a build option from a single menu
+```
+
+`--commit` also accepts a literal commit SHA directly (e.g. `--commit abc1234...`) as an escape
+hatch for pinning something not yet registered as a known-good commit.
+
+`--interactive` asks exactly one question, with one option per allow-listed branch × {stable,
+latest} plus a trailing "private fork" entry — e.g. for `quda-laph-build` that's `develop
+(stable)`, `develop (latest)`, `ccmake_compat (stable)`, `ccmake_compat (latest)`, and `private
+fork`, in that order. "stable" means the known-good pinned commit registered for that branch in
+`aux_scripts/versions.sh`; a branch with no known-good commit registered only shows "latest".
+`develop (stable)` is always listed first and is what running with no flags/menu at all builds.
+
+To build against a personal fork (e.g. while actively patching QUDA or quda_laph), either add a
+named entry to `aux_scripts/versions.sh`'s `*_REMOTES` map, or pass `--repo-url` directly:
+
+```bash
+./build-quda.sh --repo-url https://github.com/<you>/quda.git --branch my-feature-branch
+```
+
+`--repo-url` bypasses the branch allow-list (since it's your own repository), but `--commit
+known-good`/`latest`/`<sha>` still work the same way on top of it. Neither the fork nor any
+branch you build this way is ever committed to this repository — see
+[Adding a new external library](#adding-a-new-external-library) for why `git clone`/`git fetch`
+was chosen over vendoring approaches like `git subtree`/`git submodule`.
+
 ## Configuration
 
 - **`aux_scripts/setup_env.sh`** (per package) is the single place holding everything
   machine- or hardware-specific: modules to load, `CC`/`CXX`/`CMAKE`, GPU architecture, and
   any extra cmake flags. Edit this file to target a different cluster or GPU.
+- **`aux_scripts/versions.sh`** (per package) is the allow-list: which remotes (`upstream`, and
+  any fork you add), which branches, and which known-good commits `--commit known-good` resolves
+  to. Edit this file to add a branch, pin a new known-good commit, or register a fork by name.
 - **`aux_scripts/config.sh`** (per package) defines the on-disk layout (`source/`, `build/`,
-  `install/`) relative to the package directory and wires in `setup_env.sh`; it isn't meant
-  to be edited for day-to-day use.
+  `install/`) relative to the package directory and wires in `setup_env.sh`, `versions.sh`, and
+  the shared `common/lib.sh` helpers; it isn't meant to be edited for day-to-day use.
+- **`common/lib.sh`** (shared, top-level) holds the clone-a-ref and
+  existing-build-guard logic used by every package's `build-*.sh`, so adding a new package
+  doesn't mean copy-pasting that logic again.
 - `quda-laph-build`'s `config.sh` additionally points at the sibling `quda-build/install/quda`
   tree and reuses its `QUDA_RESOURCE_PATH` autotuning cache, since that cache belongs to the
   QUDA library itself rather than to quda_laph.
 
+## Adding a new external library
+
+Each package (`quda-build/`, `quda-laph-build/`) follows the same layout:
+
+```text
+<pkg>-build/
+├── build-<pkg>.sh          # clone (via common/lib.sh's clone_ref), configure, build, install
+├── clean-<pkg>.sh          # wipe source/build/install
+└── aux_scripts/
+    ├── config.sh           # directory layout; sources setup_env.sh, versions.sh, common/lib.sh
+    ├── setup_env.sh        # modules, compilers, cmake flags
+    └── versions.sh         # allow-listed remotes/branches/known-good commits
+```
+
+To add a build script for another external library, copy this layout, point `versions.sh` at
+the new repository's remote(s)/branches, and reuse `guard_existing_build`/`clone_ref` from
+`common/lib.sh` rather than reimplementing the clone/existing-checkout logic. `git clone`
+(shallow, pointed at an exact branch or commit) was kept as the sourcing mechanism rather than
+`git subtree` or `git submodule`: this repository intentionally version-controls only the build
+scripts themselves — `source/`, `build/`, and `install/` are generated, git-ignored, and
+recreated on demand (see [Repository layout](#repository-layout)). `git subtree` would embed the
+external library's entire upstream history into this repo permanently; `git submodule` would
+move version pinning into committed git plumbing instead of a plain, greppable config file. A
+parameterized shallow `git fetch` gets the same reproducibility (exact branch, exact pinned
+commit, or a personal fork) without either tradeoff.
+
 ## Notes and caveats
 
-- quda_laph's upstream `source/CMakeLists.txt` hardcodes `CMAKE_CXX_STANDARD 17`, but the
-  QUDA `develop` headers it includes now rely on C++20 concepts. `build-quda-laph.sh`
-  patches this to C++20 automatically right after cloning, so no manual intervention is
-  needed — this is checked/re-applied on every fresh build.
+- quda_laph's `develop` and `ccmake_compat` branches are not just different commits of the same
+  build — they're different CMake projects (different project root directory, and different
+  names/shapes for several cache variables such as `ARCH` vs. `PARALLEL_BUILD`). `build-quda-laph.sh`
+  has a `case "$branch" in ...` block that maps each allow-listed branch to its correct CMake
+  invocation; an unrecognized branch (e.g. an unmapped fork branch) fails fast with a clear
+  message instead of guessing. Adding a new branch to `versions.sh`'s allow-list is therefore
+  not sufficient by itself if that branch's build system differs — it also needs a case added
+  there.
+- Relatedly: `develop`'s `source/CMakeLists.txt` hardcodes `CMAKE_CXX_STANDARD 17`, but the
+  installed QUDA headers it includes now rely on C++20 concepts. `build-quda-laph.sh` patches
+  this to C++20 automatically right after cloning, checked/re-applied on every fresh build.
+  Other branches that already target C++20 (or don't hardcode a standard at all) are left
+  alone; only a branch hardcoding some other, unrecognized standard causes an error.
 - Both `build-*.sh` scripts run under `set -euo pipefail` and refuse to build over an
   existing checkout without explicit confirmation, to avoid silently corrupting a working
   install.

@@ -6,9 +6,10 @@
 !/LICENSE
 !/README.md
 
-# Allow the two build directories to be traversed
+# Allow the two build directories, plus the shared helper library, to be traversed
 !/quda-build/
 !/quda-laph-build/
+!/common/
 
 # Within each, ignore everything...
 /quda-build/*
@@ -26,3 +27,7 @@
 !/quda-laph-build/aux_scripts/
 /quda-laph-build/aux_scripts/*
 !/quda-laph-build/aux_scripts/*.sh
+
+# Shared helper library, reused across all *-build/ packages
+/common/*
+!/common/*.sh
