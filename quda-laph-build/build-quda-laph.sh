@@ -164,10 +164,57 @@ mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
 
 # quda_laph's build system is NOT identical across branches: which
-# directory is the actual CMake project root, and the names/shapes of a
-# handful of cache variables, differ. Each allow-listed branch needs an
-# entry here; unrecognized branches fail fast with a clear message rather
-# than guessing.
+# directory is the actual CMake project root, the names/shapes of cache
+# variables, whether the branch's own CMakeLists.txt correctly wires up
+# OpenMP/BLAS/install for every target, and which test executables even
+# compile against the QUDA we build, all differ. Each allow-listed branch
+# needs an entry here; unrecognized branches fail fast with a clear message
+# rather than guessing.
+#
+# ccmake_compat in particular is a much rougher branch than develop: besides
+# different cache-variable names, its CMakeLists.txt has real bugs we work
+# around here rather than patching the (freshly re-cloned every run) source:
+#   - tests/CMakeLists.txt's targets and the QudaLaph static lib never link
+#     OpenMP::OpenMP_CXX (only the main quda_laph exe does) -> undefined
+#     reference to omp_get_max_threads at link time. Worked around with
+#     global -fopenmp compile/link cache flags below.
+#   - source/CMakeLists.txt add_subdirectory()s its Field/Quarks/etc source
+#     dirs *before* it sets USE_OPENBLAS / the BLAS include path later in the
+#     same file, so those dirs never see either -> undeclared cblas_* errors
+#     in the QudaLaph library itself, regardless of which BLAS library is
+#     configured. Worked around with global -DUSE_OPENBLAS -I<blas_inc>
+#     compile flags below (not a BLAS-library choice - FlexiBLAS is still
+#     correct here, see the BLAS_INC/BLAS_LIB comment below).
+#   - 8 of its 17 test executables call one of colorCrossQudaV(),
+#     colorContractQudaV(), or innerProductQudaV(), none of which exist in
+#     mainline lattice/quda (verified against the installed QUDA's headers)
+#     - only some LapH-specific QUDA fork we don't have. Skipped via an
+#     explicit --build --target list.
+#   - TestBatchGEMM calls blasGEMMQuda(..., cublas_param) passing a
+#     QudaBLASParam by value; the installed QUDA's blasGEMMQuda wants a
+#     QudaBLASParam* (a real, isolated source bug in this one test file, no
+#     other call site in the tree - verified). Also skipped rather than
+#     patched, per your call: less to maintain than a source patch, at the
+#     cost of this one test binary.
+#   - TestMesonContract and TestBaryonContract call cblas_zdotu, the
+#     non-standard, function-return-style OpenBLAS extension (not the
+#     standard cblas_zdotu_sub) that FlexiBLAS's real cblas.h on this cluster
+#     doesn't declare - confirmed via the compiler's own "did you mean
+#     cblas_zrotg" (a real routine FlexiBLAS does have). Exactly 7 test files
+#     call cblas_zdotu tree-wide; the other 5 were already excluded above for
+#     the *QudaV reason. Skipped rather than switching BLAS library again
+#     (the only alternative tried, a raw OpenBLAS module, turned out to be an
+#     ILP64 build with incompatible suffixed symbol names - see the
+#     BLAS_INC/BLAS_LIB comment below) or hand-writing a shim (risky: a
+#     complex-number return-by-value ABI mismatch would fail silently with
+#     wrong numerical results, not a build error).
+#   - it has zero install() rules anywhere, and CMAKE_INSTALL_PREFIX is
+#     hardcoded to "." via a plain set() -> `cmake --install` is a silent
+#     no-op. Worked around by copying the known build outputs ourselves.
+# 11 of the 17 test executables end up skipped; the other 6 plus the main
+# quda_laph executable build and link cleanly.
+# A future branch that hits the same class of issues should set
+# laph_build_targets/laph_install_mode too, not just laph_cmake_args.
 case "$branch" in
     develop)
         # source/CMakeLists.txt is the project root (no top-level
@@ -180,19 +227,80 @@ case "$branch" in
             -DCBLAS_LIB="$CBLAS_LIB"
             -DCBLAS_INC="$CBLAS_INC"
         )
+        laph_build_targets=()       # empty -> build the default "all" target
+        laph_install_mode=cmake     # -> $CMAKE --install . (has real install() rules)
         ;;
     ccmake_compat)
         # The top-level CMakeLists.txt is now the project root (it
         # add_subdirectory(source)s the old one). PARALLEL_BUILD is a bool;
         # BLAS_LIB is a *directory* (used with link_directories()), not a
-        # path to the .so file, so derive it from CBLAS_LIB.
+        # path to the .so file.
         cmake_src_dir="$SOURCE_DIR/$PKG"
         [[ "$ARCH" == "PARALLEL" ]] && parallel_build=ON || parallel_build=OFF
+
+        # Use FlexiBLAS (same as every other package here), not a raw
+        # OpenBLAS module: this cluster's OpenBLAS/0.3.30-GCC-14.3.0 module
+        # turned out to be an ILP64 build exposing only the 64_-suffixed
+        # symbol names (cblas_zaxpy64_ etc, confirmed via flags.make + the
+        # compiler's own "did you mean" hints), which quda_laph's plain,
+        # unsuffixed calls can never match. FlexiBLAS exists precisely to
+        # present a stable, standard (unsuffixed) API to callers regardless
+        # of the backend it dispatches to internally, so it's the correct
+        # choice here, not a fallback.
+        laph_blas_inc="$CBLAS_INC"
+        laph_blas_lib="$(dirname "$CBLAS_LIB")"
+
         laph_cmake_args=(
             -DPARALLEL_BUILD=$parallel_build
-            -DBLAS_LIB="$(dirname "$CBLAS_LIB")"
-            -DBLAS_INC="$CBLAS_INC"
+            -DBLAS_LIB="$laph_blas_lib"
+            -DBLAS_INC="$laph_blas_inc"
+            # tests/CMakeLists.txt and the QudaLaph static lib never link
+            # OpenMP::OpenMP_CXX (upstream bug); these global cache flags
+            # reach every target's compile/link line regardless.
+            #
+            # source/CMakeLists.txt also add_subdirectory()s Field/, Quarks/,
+            # Dilution/, IO/, Quda_Interface/, Tasks/, and Utils/ BEFORE it
+            # sets USE_OPENBLAS / the BLAS include path later in that same
+            # file - CMake directory properties only propagate to
+            # subdirectories added *after* the property is set, so none of
+            # those directories ever see USE_OPENBLAS or -I$BLAS_INC, and
+            # QudaLaphIncludes.h's `#ifdef USE_OPENBLAS #include <cblas.h>`
+            # is silently skipped for all of them (undeclared cblas_* errors
+            # in the QudaLaph library itself - this is independent of which
+            # BLAS library BLAS_INC/BLAS_LIB point at above). Force both
+            # globally as raw compiler flags to bypass the broken
+            # directory-scoped CMake calls.
+            -DCMAKE_CXX_FLAGS="-fopenmp -DUSE_OPENBLAS -I$laph_blas_inc"
+            -DCMAKE_C_FLAGS="-fopenmp -DUSE_OPENBLAS -I$laph_blas_inc"
+            -DCMAKE_EXE_LINKER_FLAGS=-fopenmp
         )
+        # Skipped: TestColorCross, TestBaryonKernel, TestBaryonTripletA,
+        # TestQuartet, TestQuartetKernel, TestColorContract, TestMesonDoublet,
+        # TestMesonKernel - all call one of colorCrossQudaV(),
+        # colorContractQudaV(), or innerProductQudaV(), a family of
+        # LapH-specific QUDA extension functions that don't exist anywhere
+        # in mainline lattice/quda (verified against the installed QUDA's
+        # headers - see comment above).
+        # Also skipped: TestBatchGEMM (blasGEMMQuda signature mismatch, see
+        # comment above - a real isolated source bug, not a QUDA-fork gap).
+        # Also skipped: TestMesonContract, TestBaryonContract - both call
+        # cblas_zdotu (the non-standard, function-return-style OpenBLAS
+        # extension, not the standard cblas_zdotu_sub), which FlexiBLAS's
+        # real cblas.h on this cluster genuinely doesn't declare (confirmed
+        # via the compiler error itself - "did you mean cblas_zrotg", a real
+        # standard routine FlexiBLAS does have). Grepped the whole tree:
+        # exactly 7 files call cblas_zdotu, and the other 5 were already
+        # excluded above for the *QudaV reason - these are the last 2, no
+        # more to discover for this specific issue.
+        # Grepped every remaining test file below for calls to any
+        # *QudaV-suffixed function or cblas_zdotu; none found. The other 6
+        # of the 17 test executables build fine.
+        laph_build_targets=(
+            quda_laph
+            TestRephase TestMomenta TestPeramSrc TestNoise
+            TestBaryonTripletB TestDWF
+        )
+        laph_install_mode=manual    # no install() rules exist on this branch
         ;;
     *)
         echo "No CMake configuration mapping known for branch '$branch'." >&2
@@ -225,8 +333,13 @@ fi
 
 echo "QUDA_DIR       = $QUDA_INSTALL_DIR"
 echo "GPUTOOLKIT_DIR = $GPUTOOLKIT_DIR"
-echo "CBLAS_LIB      = $CBLAS_LIB"
-echo "CBLAS_INC      = $CBLAS_INC"
+if [[ "$branch" == ccmake_compat ]]; then
+    echo "BLAS_LIB       = $laph_blas_lib (FlexiBLAS)"
+    echo "BLAS_INC       = $laph_blas_inc (FlexiBLAS)"
+else
+    echo "CBLAS_LIB      = $CBLAS_LIB"
+    echo "CBLAS_INC      = $CBLAS_INC"
+fi
 
 pushd "$BUILD_DIR/$PKG" > /dev/null
 $CMAKE -S "$cmake_src_dir" -B "$BUILD_DIR/$PKG"                             \
@@ -240,8 +353,31 @@ $CMAKE -S "$cmake_src_dir" -B "$BUILD_DIR/$PKG"                             \
        -DCMAKE_BUILD_TYPE="RELEASE"                                        \
        "${laph_cmake_args[@]}"                                              \
        $CMAKE_EXTRA_FLAGS
-$CMAKE --build . $CMAKE_MAKE_FLAGS
-$CMAKE --install .
+
+if (( ${#laph_build_targets[@]} > 0 )); then
+    target_flags=()
+    for t in "${laph_build_targets[@]}"; do
+        target_flags+=(--target "$t")
+    done
+    $CMAKE --build . "${target_flags[@]}" $CMAKE_MAKE_FLAGS
+else
+    $CMAKE --build . $CMAKE_MAKE_FLAGS
+fi
+
+if [[ "$laph_install_mode" == manual ]]; then
+    # No install() rules exist on this branch (see case statement above) -
+    # copy the binaries we know we built rather than relying on
+    # `cmake --install`, which would silently do nothing.
+    mkdir -p "$INSTALL_DIR/$PKG/bin/tests" "$INSTALL_DIR/$PKG/lib"
+    cp quda_laph "$INSTALL_DIR/$PKG/bin/"
+    cp source/libQudaLaph.a "$INSTALL_DIR/$PKG/lib/"
+    for t in "${laph_build_targets[@]}"; do
+        [[ "$t" == quda_laph ]] && continue
+        cp "tests/$t" "$INSTALL_DIR/$PKG/bin/tests/"
+    done
+else
+    $CMAKE --install .
+fi
 popd > /dev/null
 
 echo "quda_laph installed to $INSTALL_DIR/$PKG"

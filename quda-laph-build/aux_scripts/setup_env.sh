@@ -23,7 +23,15 @@ export CMAKE_MAKE_FLAGS="--parallel $(nproc)"
 
 ## quda_laph-specific CMake cache variables (see quda_laph/source/CMakeLists.txt)
 export ARCH=PARALLEL          # PARALLEL (MPI) or SERIAL
-export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS provides OpenBLAS-compatible symbols)
+export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS presents an
+                               # OpenBLAS-compatible API to callers regardless
+                               # of its actual backend - confirmed on this
+                               # cluster: linking quda_laph's ccmake_compat
+                               # branch straight against the raw OpenBLAS
+                               # module instead failed, because that module is
+                               # an ILP64 build exposing only 64_-suffixed
+                               # symbol names that quda_laph's plain calls
+                               # can't match. Use FlexiBLAS for this package.)
 
 # CUDA toolkit root, from the loaded CUDA module
 export GPUTOOLKIT_DIR="${CUDA_HOME:-${CUDA_ROOT:-${EBROOTCUDA:-}}}"

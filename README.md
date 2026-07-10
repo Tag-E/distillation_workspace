@@ -240,6 +240,44 @@ commit, or a personal fork) without either tradeoff.
   install.
 - The QUDA install must have `QUDA_MPI=ON` and `QUDA_INTERFACE_QDP=ON` for quda_laph to link
   against it; this is already the default in `build-quda.sh`.
+- `ccmake_compat` is a rougher, less mature branch than `develop`, and its own
+  `CMakeLists.txt` has several real bugs that switching to interactive `ccmake` wouldn't fix
+  either (`ccmake` only edits the same cache variables `build-quda-laph.sh` already passes
+  with `-D`). `build-quda-laph.sh`'s `ccmake_compat` case works around all of them without
+  touching the cloned source, so they survive a fresh `clone_ref` on every run:
+  - Neither `tests/CMakeLists.txt`'s targets nor the `QudaLaph` static library link
+    `OpenMP::OpenMP_CXX` (only the main `quda_laph` executable does) — undefined reference to
+    `omp_get_max_threads` at link time. Worked around with global `-fopenmp` compile/link
+    cache flags.
+  - `source/CMakeLists.txt` pulls in its `Field/`, `Quarks/`, etc. source subdirectories
+    *before* it sets `USE_OPENBLAS` and the BLAS include path later in that same file; CMake
+    directory properties only propagate to subdirectories added *after* the property is set,
+    so the library's own sources never see either — undeclared `cblas_*` errors independent of
+    which BLAS library is configured. Worked around with global `-DUSE_OPENBLAS -I<blas_inc>`
+    compile flags.
+  - `BLAS_INC`/`BLAS_LIB` point at FlexiBLAS, not a raw OpenBLAS module: the only OpenBLAS
+    module on JURECA turned out to be an ILP64 build exposing `64_`-suffixed symbol names
+    that quda_laph's plain, unsuffixed calls can't match. FlexiBLAS presents a stable,
+    standard (unsuffixed) API regardless of its backend, so it's the correct choice here.
+  - 11 of the 17 test executables are skipped via an explicit `cmake --build --target` list
+    (configure still registers all 17; only the working 6 plus the main `quda_laph` executable
+    are ever compiled) rather than patched, because each is broken for a different, genuine
+    reason rather than a build-configuration mistake: 8 call one of `colorCrossQudaV()`,
+    `colorContractQudaV()`, or `innerProductQudaV()`, none of which exist in mainline
+    `lattice/quda` — only some LapH-specific QUDA fork this workspace doesn't have access to;
+    `TestBatchGEMM` passes a `QudaBLASParam` by value to `blasGEMMQuda()`, which wants a
+    pointer — an isolated signature-mismatch bug in that one test file; `TestMesonContract`
+    and `TestBaryonContract` call `cblas_zdotu`, a non-standard, function-return-style OpenBLAS
+    extension (not the standard `cblas_zdotu_sub`) that FlexiBLAS's real header doesn't
+    declare.
+  - It has zero `install()` rules anywhere, and `CMAKE_INSTALL_PREFIX` is hardcoded to `"."`
+    via a plain `set()` — `cmake --install` is a silent no-op on this branch.
+    `build-quda-laph.sh` copies the known build outputs into `install/quda_laph/{bin,lib}`
+    itself instead.
+
+  A future branch hitting the same class of issues should extend the `laph_build_targets`/
+  `laph_install_mode` variables in `build-quda-laph.sh`'s case statement, not just the
+  `-D` flags in `laph_cmake_args`.
 
 ## License
 
