@@ -9,6 +9,17 @@ Self-contained, reproducible build scripts for [QUDA](https://github.com/lattice
 of the Jülich Supercomputing Centre (JSC). The goal is a clean checkout-to-installed-binary
 workflow with a single command per package, no manual `cmake` invocations required.
 
+## TL;DR
+
+To build quda and quda_laph on JSC's machine, run:
+
+```bash
+git clone git@github.com:Tag-E/distillation_workspace.git
+cd distillation_workspace
+./quda-build/build-quda.sh
+./quda-laph-build/build-quda-laph.sh
+```
+
 ## Contents
 
 - [Repository layout](#repository-layout)
