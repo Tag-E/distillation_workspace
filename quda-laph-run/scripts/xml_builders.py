@@ -28,14 +28,14 @@ def build_quda_info(ensemble: dict) -> ET.Element:
 
 
 def build_gauge_config_info(
-    ensemble: dict, gauge_file: str, config_number: int, include_fermion_time_bc: bool
+    ensemble: dict, gauge_file: str, cfg: int, include_fermion_time_bc: bool
 ) -> ET.Element:
     e = ET.Element("GaugeConfigurationInfo")
     ET.SubElement(e, "EnsembleName").text = ensemble["name"]
     ET.SubElement(e, "FileFormat").text = ensemble["file_format"]
     ET.SubElement(e, "ConfigType").text = ensemble["config_type"]
     ET.SubElement(e, "FileName").text = gauge_file
-    ET.SubElement(e, "ConfigNumber").text = _fmt(config_number)
+    ET.SubElement(e, "ConfigNumber").text = _fmt(cfg)
     if include_fermion_time_bc:
         ET.SubElement(e, "FermionTimeBC").text = ensemble["action"]["fermion_time_bc"]
     return e
@@ -80,9 +80,9 @@ def build_eigen_solver_info(ensemble: dict) -> ET.Element:
     return e
 
 
-def build_file_list_info(file_list_cfg: dict) -> ET.Element:
+def build_file_list_info(file_list_cfg: dict, cfg: int) -> ET.Element:
     e = ET.Element("FileListInfo")
-    ET.SubElement(e, "FileNameStub").text = file_list_cfg["file_name_stub"]
+    ET.SubElement(e, "FileNameStub").text = file_list_cfg["file_name_stub"].format(cfg=cfg)
     ET.SubElement(e, "MinFileNumber").text = _fmt(file_list_cfg["min_file_number"])
     ET.SubElement(e, "MaxFileNumber").text = _fmt(file_list_cfg["max_file_number"])
     return e
@@ -203,23 +203,23 @@ def build_inverter_info(cfg: dict) -> ET.Element:
 # ---------------------------------------------------------------------------
 
 
-def build_smear_gauge_field_task(job: dict, ensemble: dict, gauge_file: str) -> ET.Element:
+def build_smear_gauge_field_task(job: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "SMEAR_GAUGE_FIELD"
-    task.append(build_gauge_config_info(ensemble, gauge_file, job["config_number"], include_fermion_time_bc=False))
+    task.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=False))
     task.append(build_gluon_stout_smearing_info(ensemble))
-    ET.SubElement(task, "SmearedGaugeFileName").text = job["smeared_gauge_file_name"]
+    ET.SubElement(task, "SmearedGaugeFileName").text = job["smeared_gauge_file_name"].format(cfg=cfg)
     return task
 
 
-def build_smear_quark_field_task(job: dict, ensemble: dict, gauge_file: str, variant: str) -> ET.Element:
+def build_smear_quark_field_task(job: dict, ensemble: dict, gauge_file: str, variant: str, cfg: int) -> ET.Element:
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "SMEAR_QUARK_FIELD"
-    task.append(build_gauge_config_info(ensemble, gauge_file, job["config_number"], include_fermion_time_bc=False))
+    task.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=False))
     task.append(build_gluon_stout_smearing_info(ensemble))
-    ET.SubElement(task, "SmearedGaugeFileName").text = job["smeared_gauge_file_name"]
+    ET.SubElement(task, "SmearedGaugeFileName").text = job["smeared_gauge_file_name"].format(cfg=cfg)
     task.append(build_quark_laph_smearing_info(ensemble))
-    ET.SubElement(task, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"]
+    ET.SubElement(task, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"].format(cfg=cfg)
     task.append(build_eigen_solver_info(ensemble))
 
     smear_cfg = job.get("smear_quark_field") or {}
@@ -240,16 +240,18 @@ def build_smear_quark_field_task(job: dict, ensemble: dict, gauge_file: str, var
     return task
 
 
-def build_perambulator_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str, variant: str) -> ET.Element:
+def build_perambulator_task(
+    task_cfg: dict, job: dict, ensemble: dict, gauge_file: str, variant: str, cfg: int
+) -> ET.Element:
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "LAPH_QUARK_PERAMBULATORS"
     qpi = ET.SubElement(task, "QuarkPerambulatorInfo")
-    qpi.append(build_gauge_config_info(ensemble, gauge_file, job["config_number"], include_fermion_time_bc=True))
+    qpi.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=True))
     qpi.append(build_gluon_stout_smearing_info(ensemble))
     qpi.append(build_quark_laph_smearing_info(ensemble))
-    ET.SubElement(qpi, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"]
+    ET.SubElement(qpi, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"].format(cfg=cfg)
     qpi.append(build_quark_action_info(ensemble))
-    qpi.append(build_file_list_info(task_cfg["file_list"]))
+    qpi.append(build_file_list_info(task_cfg["file_list"], cfg))
     qpi.append(build_inverter_info(task_cfg["inverter"]))
 
     verbosity = task_cfg.get("verbosity")
@@ -282,17 +284,17 @@ def build_perambulator_task(task_cfg: dict, job: dict, ensemble: dict, gauge_fil
     return task
 
 
-def build_check_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str) -> ET.Element:
+def build_check_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "LAPH_CHECK_PERAMBULATORS"
     qpi = ET.SubElement(task, "QuarkPerambulatorInfo")
-    qpi.append(build_gauge_config_info(ensemble, gauge_file, job["config_number"], include_fermion_time_bc=True))
+    qpi.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=True))
     qpi.append(build_gluon_stout_smearing_info(ensemble))
     qpi.append(build_quark_laph_smearing_info(ensemble))
     qpi.append(build_quark_action_info(ensemble))
-    qpi.append(build_file_list_info(task_cfg["file_list"]))
+    qpi.append(build_file_list_info(task_cfg["file_list"], cfg))
     task.append(build_check_set(task_cfg["checks"]))
-    ET.SubElement(task, "LogFileStub").text = task_cfg["log_file_stub"]
+    ET.SubElement(task, "LogFileStub").text = task_cfg["log_file_stub"].format(cfg=cfg)
     return task
 
 
@@ -301,35 +303,35 @@ def build_check_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str)
 # ---------------------------------------------------------------------------
 
 
-def _gauge_file_for(paths_cfg: dict, config_number: int) -> str:
-    return paths_cfg["gauge_config_file"].format(cfg=config_number)
+def _gauge_file_for(paths_cfg: dict, cfg: int) -> str:
+    return paths_cfg["gauge_config_file"].format(cfg=cfg)
 
 
 def build_perams_xml(
-    job: dict, ensemble: dict, paths_cfg: dict, variant: str, root_verbosity: str = "none"
+    job: dict, ensemble: dict, paths_cfg: dict, variant: str, cfg: int, root_verbosity: str = "none"
 ) -> ET.Element:
     root = ET.Element("QudaLaph")
     ET.SubElement(root, "EchoXML")
     root.append(build_lattice_layout_info(ensemble))
     root.append(build_quda_info(ensemble))
     ET.SubElement(root, "Verbosity").text = root_verbosity
-    gauge_file = _gauge_file_for(paths_cfg, job["config_number"])
-    root.append(build_smear_gauge_field_task(job, ensemble, gauge_file))
-    root.append(build_smear_quark_field_task(job, ensemble, gauge_file, variant))
+    gauge_file = _gauge_file_for(paths_cfg, cfg)
+    root.append(build_smear_gauge_field_task(job, ensemble, gauge_file, cfg))
+    root.append(build_smear_quark_field_task(job, ensemble, gauge_file, variant, cfg))
     for task_cfg in job["perambulator_tasks"]:
-        root.append(build_perambulator_task(task_cfg, job, ensemble, gauge_file, variant))
+        root.append(build_perambulator_task(task_cfg, job, ensemble, gauge_file, variant, cfg))
     return root
 
 
-def build_checks_xml(job: dict, ensemble: dict, paths_cfg: dict, root_verbosity: str = "none") -> ET.Element:
+def build_checks_xml(job: dict, ensemble: dict, paths_cfg: dict, cfg: int, root_verbosity: str = "none") -> ET.Element:
     root = ET.Element("QudaLaph")
     ET.SubElement(root, "EchoXML")
     root.append(build_lattice_layout_info(ensemble))
     root.append(build_quda_info(ensemble))
     ET.SubElement(root, "Verbosity").text = root_verbosity
-    gauge_file = _gauge_file_for(paths_cfg, job["config_number"])
+    gauge_file = _gauge_file_for(paths_cfg, cfg)
     for task_cfg in job["check_tasks"]:
-        root.append(build_check_task(task_cfg, job, ensemble, gauge_file))
+        root.append(build_check_task(task_cfg, job, ensemble, gauge_file, cfg))
     return root
 
 

@@ -34,11 +34,13 @@
 /common/*
 !/common/*.sh
 
-# quda-laph-run/: track the generation script and its python package, plus the example
-# yaml; everything else (real run_details/*.yaml - sensitive - and all of jobs/ - generated
-# output) stays ignored via the /quda-laph-run/* rule below with no exception for it.
+# quda-laph-run/: track the generation and submission scripts and their python package,
+# plus the example yaml; everything else (real run_details/*.yaml - sensitive - and all of
+# jobs/ - generated output) stays ignored via the /quda-laph-run/* rule below with no
+# exception for it.
 /quda-laph-run/*
 !/quda-laph-run/generate_jobs.py
+!/quda-laph-run/run_jobs.py
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py

@@ -24,9 +24,78 @@ def load_yaml(path: Path) -> dict:
         return yaml.safe_load(f)
 
 
+def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:
+    if explicit:
+        return explicit
+    candidates = sorted(p for p in run_details_dir.glob("*.yaml") if p.name != "example.yaml")
+    if not candidates:
+        print(
+            f"No yaml file found in {run_details_dir}.\n"
+            "Copy run_details/example.yaml, fill in your account/ensemble/paths, and re-run.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if len(candidates) > 1:
+        names = ", ".join(p.name for p in candidates)
+        print(
+            f"Multiple yaml files found in {run_details_dir}: {names}\nPass --yaml to pick one.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return candidates[0]
+
+
 def _fail(yaml_path: Path, message: str) -> None:
     print(f"{yaml_path}: {message}", file=sys.stderr)
     sys.exit(1)
+
+
+def padded_cfg(cfg: int) -> str:
+    return f"{cfg:04d}"
+
+
+def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> list:
+    if cli_cfg is not None and cli_cfg_range is not None:
+        _fail(yaml_path, "--cfg and --cfg-range cannot both be given")
+
+    if cli_cfg is not None:
+        print(f"Warning: overriding yaml's cfg/cfg_range with --cfg {cli_cfg}", file=sys.stderr)
+        cfg_list = [cli_cfg]
+    elif cli_cfg_range is not None:
+        cmin, cmax, cstep = cli_cfg_range
+        print(
+            f"Warning: overriding yaml's cfg/cfg_range with --cfg-range {cmin} {cmax} {cstep}",
+            file=sys.stderr,
+        )
+        if cstep == 0:
+            _fail(yaml_path, "--cfg-range step must not be 0")
+        cfg_list = list(range(cmin, cmax, cstep))
+    else:
+        has_cfg = "cfg" in config.get("paths", {})
+        has_range = "cfg_range" in config.get("paths", {})
+        if has_cfg and has_range:
+            _fail(yaml_path, "paths: exactly one of 'cfg' or 'cfg_range' is allowed, not both")
+        if not has_cfg and not has_range:
+            _fail(yaml_path, "paths: exactly one of 'cfg' or 'cfg_range' is required")
+        if has_cfg:
+            cfg_list = [config["paths"]["cfg"]]
+        else:
+            cfg_range = config["paths"]["cfg_range"]
+            for key in ("min", "max", "step"):
+                if key not in cfg_range:
+                    _fail(yaml_path, f"paths.cfg_range: missing required key '{key}'")
+            if cfg_range["step"] == 0:
+                _fail(yaml_path, "paths.cfg_range.step must not be 0")
+            cfg_list = list(range(cfg_range["min"], cfg_range["max"], cfg_range["step"]))
+
+    if not cfg_list:
+        _fail(
+            yaml_path,
+            "resolved config number list is empty - check min/max/step "
+            "('max' is EXCLUSIVE, like Python's range())",
+        )
+    print(f"Resolved config numbers: {cfg_list}")
+    return cfg_list
 
 
 def require(d: dict, dotted_key: str, yaml_path: Path, label: str = None):
@@ -131,6 +200,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     gauge_file = require(config, "paths.gauge_config_file", yaml_path)
     if "{cfg}" not in gauge_file:
         _fail(yaml_path, "paths.gauge_config_file must contain a '{cfg}' placeholder")
+    require(config, "paths.output_dir", yaml_path)
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
     extents = config["ensemble"]["lattice_extents"]
@@ -146,8 +216,12 @@ def validate_config(config: dict, yaml_path: Path) -> None:
         job_type = job.get("type")
         if job_type not in ("perams", "checks"):
             _fail(yaml_path, f"{where}: 'type' must be 'perams' or 'checks'")
-        if not isinstance(job.get("config_number"), int):
-            _fail(yaml_path, f"{where}: 'config_number' must be an integer")
+        if "config_number" in job:
+            _fail(
+                yaml_path,
+                f"{where}: 'config_number' is no longer a per-job field - "
+                "use paths.cfg / paths.cfg_range instead (see run_details/example.yaml)",
+            )
 
         _validate_job_slurm(job, extents, i, yaml_path)
 
@@ -169,16 +243,22 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     check_unique_job_names(jobs, yaml_path)
 
 
-def resolve_job_dir_name(job: dict) -> str:
-    return job.get("name") or f"{job['type']}_cfg{job['config_number']}"
+def _template_key(job: dict) -> str:
+    return job.get("name") or job["type"]
+
+
+def resolve_job_dir_name(job: dict, cfg: int) -> str:
+    return f"{_template_key(job)}_cfg{padded_cfg(cfg)}"
 
 
 def check_unique_job_names(jobs, yaml_path: Path) -> None:
+    # Dedup at the template level (name-or-type), independent of cfg: the same template
+    # list is applied to every resolved cfg, so a collision at one cfg is a collision at all.
     seen = {}
     for job in jobs:
-        name = resolve_job_dir_name(job)
-        seen.setdefault(name, []).append(job)
-    dupes = [name for name, js in seen.items() if len(js) > 1]
+        key = _template_key(job)
+        seen.setdefault(key, []).append(job)
+    dupes = [key for key, js in seen.items() if len(js) > 1]
     if dupes:
         _fail(
             yaml_path,
