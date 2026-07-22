@@ -194,10 +194,9 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   `file_list.file_name_stub`, `log_file_stub`) accept the same `{cfg}` placeholder as
   `gauge_config_file`.
 
-`example.yaml`'s `jobs` reproduce the two reference files `in_params_checks_cfg2000.xml`/
-`in_params_perams_cfg2000.xml` in `quda-laph-run/` — useful as a concrete worked example of every
-field, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+`IndexMax`
-variants and the `perams` job's optional `MGPreconditioner`.
+`example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
+worked example, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+
+`IndexMax` variants and the `perams` job's optional `MGPreconditioner`.
 
 **`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` isn't registered
 on `ccmake_compat`. `generate_jobs.py`/`run_jobs.py` detect which branch is actually built (by
