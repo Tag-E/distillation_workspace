@@ -105,7 +105,7 @@ def main():
         job_dir = jobs_root / name
         job_dir.mkdir(parents=True, exist_ok=True)
 
-        xml_filename = f"input_{job['type']}_cfg{schema.padded_cfg(cfg)}.xml"
+        xml_filename = f"in_params_{job['type']}_cfg{schema.padded_cfg(cfg)}.xml"
         xml_path = job_dir / xml_filename
         root_verbosity = config.get("verbosity", "none")
         if job["type"] == "checks":
@@ -118,7 +118,7 @@ def main():
 
         run_dir = output_dir / f"cfg{schema.padded_cfg(cfg)}"  # shared across job types for this cfg
 
-        sh_path = job_dir / f"{name}.sh"
+        sh_path = job_dir / f"in_job_{name}.sh"
         sh_path.write_text(
             slurm_template.render_slurm_script(job, config["cluster"], repo_root, quda_exec, run_dir, xml_filename, name)
         )

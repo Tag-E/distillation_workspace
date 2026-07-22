@@ -5,8 +5,8 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# The physics values below reproduce quda-laph-run/input_checks_cfg2000.xml and
-# input_perams_cfg2000.xml exactly, so this file also doubles as a verification fixture:
+# The physics values below reproduce quda-laph-run/in_params_checks_cfg2000.xml and
+# in_params_perams_cfg2000.xml exactly, so this file also doubles as a verification fixture:
 # running the generator against it and diffing the output against those two reference
 # files is how the XML builders get checked.
 

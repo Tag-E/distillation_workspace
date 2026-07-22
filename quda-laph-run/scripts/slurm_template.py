@@ -69,7 +69,7 @@ def render_slurm_script(
 def render_submit_script(job_dir: Path, run_dir: Path, xml_filename: str, name: str) -> str:
     job_dir_abs = job_dir.resolve()
     run_dir_abs = run_dir.resolve()
-    sh_filename = f"{name}.sh"
+    sh_filename = f"in_job_{name}.sh"
     xml_src = job_dir_abs / xml_filename
     sh_src = job_dir_abs / sh_filename
     xml_dst = run_dir_abs / xml_filename

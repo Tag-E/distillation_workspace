@@ -194,8 +194,8 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   `file_list.file_name_stub`, `log_file_stub`) accept the same `{cfg}` placeholder as
   `gauge_config_file`.
 
-`example.yaml`'s `jobs` reproduce the two reference files `input_checks_cfg2000.xml`/
-`input_perams_cfg2000.xml` in `quda-laph-run/` — useful as a concrete worked example of every
+`example.yaml`'s `jobs` reproduce the two reference files `in_params_checks_cfg2000.xml`/
+`in_params_perams_cfg2000.xml` in `quda-laph-run/` — useful as a concrete worked example of every
 field, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+`IndexMax`
 variants and the `perams` job's optional `MGPreconditioner`.
 
@@ -216,10 +216,11 @@ For every (resolved config number) × (job template) pair, this writes exactly 3
 `2000` sort together; `paths.gauge_config_file`'s `{cfg}` and the XML's `<ConfigNumber>` stay
 unpadded, matching the real `.lime` filenames):
 
-- `input_<type>_cfg<NNNN>.xml` — the quda_laph input.
-- `<name>.sh` — the SLURM script (account/partition/resources from `cluster`/`slurm:`,
+- `in_params_<type>_cfg<NNNN>.xml` — the quda_laph input.
+- `in_job_<name>.sh` — the SLURM script (account/partition/resources from `cluster`/`slurm:`,
   `EXEC` pointed at this repo's own `quda-laph-build/install/quda_laph/bin/quda_laph`, modules
-  loaded via `quda-laph-build/aux_scripts/config.sh`).
+  loaded via `quda-laph-build/aux_scripts/config.sh`). The `in_` prefix keeps both generated
+  inputs grouped and easy to spot next to the real physics output in the run directory.
 - `submit_job.sh` — see below.
 
 Re-running against an existing `jobs/<name>/` prompts before overwriting; pass `--overwrite` to
