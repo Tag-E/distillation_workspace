@@ -20,6 +20,16 @@ cd distillation_workspace
 ./quda-laph-build/build-quda-laph.sh
 ```
 
+Once quda_laph is built, to generate and submit jobs (see
+[Running quda_laph jobs](#running-quda_laph-jobs) for how to write `run_details/my_run.yaml`):
+
+```bash
+cd quda-laph-run
+ml uv
+uv run generate_jobs.py --yaml run_details/my_run.yaml
+uv run run_jobs.py --yaml run_details/my_run.yaml
+```
+
 ## Contents
 
 - [Repository layout](#repository-layout)
@@ -29,6 +39,10 @@ cd distillation_workspace
   - [2. Make sure the scripts are executable](#2-make-sure-the-scripts-are-executable)
   - [3. Build QUDA](#3-build-quda)
   - [4. Build quda_laph](#4-build-quda_laph)
+- [Running quda_laph jobs](#running-quda_laph-jobs)
+  - [1. Write a run_details yaml](#1-write-a-run_details-yaml)
+  - [2. Generate the jobs](#2-generate-the-jobs)
+  - [3. Submit the jobs](#3-submit-the-jobs)
 - [Cleaning up](#cleaning-up)
 - [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
 - [Configuration](#configuration)
@@ -55,18 +69,29 @@ distillation_workspace/
 │       ├── setup_env.sh       # modules, compilers, cmake flags for JURECA
 │       └── versions.sh        # allow-listed remotes/branches/known-good commits
 │
-└── quda-laph-build/
-    ├── build-quda-laph.sh     # clone, configure, build, install quda_laph
-    ├── clean-quda-laph.sh     # wipe quda_laph's source/build/install
-    └── aux_scripts/
-        ├── config.sh          # directory layout, sourced by the scripts above
-        ├── setup_env.sh       # modules, compilers, cmake flags for JURECA
-        └── versions.sh        # allow-listed remotes/branches/known-good commits
+├── quda-laph-build/
+│   ├── build-quda-laph.sh     # clone, configure, build, install quda_laph
+│   ├── clean-quda-laph.sh     # wipe quda_laph's source/build/install
+│   └── aux_scripts/
+│       ├── config.sh          # directory layout, sourced by the scripts above
+│       ├── setup_env.sh       # modules, compilers, cmake flags for JURECA
+│       └── versions.sh        # allow-listed remotes/branches/known-good commits
+│
+└── quda-laph-run/
+    ├── generate_jobs.py       # reads a run_details yaml, writes jobs/<name>/{xml,sh,submit_job.sh}
+    ├── run_jobs.py            # submits every job generated for a given run_details yaml
+    ├── scripts/               # yaml validation, XML building, SLURM script rendering
+    ├── run_details/
+    │   ├── example.yaml       # documented template - copy this, don't edit it in place
+    │   └── *.yaml             # your own run configs - git-ignored (account names, paths, ...)
+    └── jobs/                  # generated per-job folders - entirely git-ignored
 ```
 
-Only these scripts are version-controlled. Running them creates `source/`, `build/`, and
-`install/` subdirectories (plus QUDA's `quda_resources/` autotuning cache) in each package
-directory; those are generated artifacts and are git-ignored.
+Only these scripts (and, under `quda-laph-run/`, `scripts/*.py` and `run_details/example.yaml`)
+are version-controlled. Running the build scripts creates `source/`, `build/`, and `install/`
+subdirectories (plus QUDA's `quda_resources/` autotuning cache) in each package directory;
+running the job scripts creates `jobs/` under `quda-laph-run/`. All of these are generated
+artifacts and are git-ignored.
 
 ## Requirements
 
@@ -126,6 +151,107 @@ allow-listed default as QUDA above — and links it against the QUDA install pro
 If that install isn't found, the script offers to build QUDA for you on the spot (equivalent
 to step 3) before continuing — so steps 3 and 4 can also be run as a single uninterrupted pass
 from a clean checkout.
+
+## Running quda_laph jobs
+
+`quda-laph-run/` generates the SLURM submission script and quda_laph XML input for a job from a
+yaml file, then submits it — so account names, ensemble names, and data paths (which shouldn't
+be committed to GitHub) live in one git-ignored yaml instead of hand-edited XML/shell scripts.
+It requires quda_laph to already be built (step 4 above); `generate_jobs.py`/`run_jobs.py` check
+for this themselves and tell you to run `build-quda-laph.sh` first if it isn't.
+
+Both scripts are plain Python but depend on `pyyaml`; rather than requiring a manual venv, they
+carry inline [PEP 723](https://peps.python.org/pep-0723/) dependency metadata that
+[`uv`](https://docs.astral.sh/uv/) reads automatically, so `uv run <script>.py` just works with
+no setup step. `module load uv` (or its `ml uv` shorthand) gets you the `uv` command on JURECA.
+`./generate_jobs.py`/`./run_jobs.py` also work directly with a plain `python3` that already has
+`pyyaml` importable, if you don't want to use `uv`.
+
+### 1. Write a `run_details` yaml
+
+```bash
+cd quda-laph-run
+cp run_details/example.yaml run_details/my_run.yaml
+```
+
+Edit `run_details/my_run.yaml` — everything under `run_details/` except `example.yaml` itself is
+git-ignored, so real account names/paths never need to touch GitHub. The file has four sections:
+
+- **`cluster`**: SLURM account/partition/wall-time defaults and the `QUDA_ENABLE_*`/thread-count
+  environment variables the generated job script exports.
+- **`paths`**: `gauge_config_file` (the real `.lime` gauge configuration path, with a `{cfg}`
+  placeholder for the config number), `output_dir` (a scratch-space base directory — see
+  [3. Submit the jobs](#3-submit-the-jobs) for why this is kept separate from `jobs/`), and
+  exactly one of `cfg` (a single config number) or `cfg_range: {min, max, step}` (Python
+  `range()` semantics — `max` is **exclusive**). Either can be overridden on the command line
+  with `--cfg N` or `--cfg-range MIN MAX STEP` without editing the yaml (a warning is printed
+  when this happens; passing both is an error, as is the yaml having both or neither).
+- **`ensemble`**: the physics — lattice extents, action, smearing, eigensolver parameters —
+  shared by every job for this ensemble.
+- **`jobs`**: a list of job *templates* (`type: perams` or `type: checks`, plus their own
+  `slurm:` resources and task parameters), each applied to every resolved config number. Stub
+  filenames the job reads/writes (`smeared_gauge_file_name`, `smeared_quark_file_stub`,
+  `file_list.file_name_stub`, `log_file_stub`) accept the same `{cfg}` placeholder as
+  `gauge_config_file`.
+
+`example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
+worked example, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+
+`IndexMax` variants and the `perams` job's optional `MGPreconditioner`.
+
+**`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` isn't registered
+on `ccmake_compat`. `generate_jobs.py`/`run_jobs.py` detect which branch is actually built (by
+probing the installed binary, not the source checkout, which can be stale relative to it) and
+refuse to generate/run a `checks` job — before touching anything else in the same batch — with a
+message telling you to rebuild from `develop` if the installed binary doesn't support it.
+
+### 2. Generate the jobs
+
+```bash
+uv run generate_jobs.py --yaml run_details/my_run.yaml
+```
+
+For every (resolved config number) × (job template) pair, this writes exactly 3 files to
+`jobs/<name>/` (`<name>` is `<type>_cfg<NNNN>` — zero-padded to 4 digits so `1`, `10`, `100`,
+`2000` sort together; `paths.gauge_config_file`'s `{cfg}` and the XML's `<ConfigNumber>` stay
+unpadded, matching the real `.lime` filenames):
+
+- `in_params_<type>_cfg<NNNN>.xml` — the quda_laph input.
+- `in_job_<name>.sh` — the SLURM script (account/partition/resources from `cluster`/`slurm:`,
+  `EXEC` pointed at this repo's own `quda-laph-build/install/quda_laph/bin/quda_laph`, modules
+  loaded via `quda-laph-build/aux_scripts/config.sh`). The `in_` prefix keeps both generated
+  inputs grouped and easy to spot next to the real physics output in the run directory.
+- `submit_job.sh` — see below.
+
+Re-running against an existing `jobs/<name>/` prompts before overwriting; pass `--overwrite` to
+skip the prompt (e.g. when regenerating a whole batch). `--dry-run` validates and reports what
+would be generated without writing anything.
+
+### 3. Submit the jobs
+
+Real quda_laph output (smeared fields, perambulator files, logs) doesn't belong in `jobs/` — it
+belongs on scratch storage, sized for actual physics data. So each `submit_job.sh` makes
+`paths.output_dir`'s per-config subfolder (`output_dir/cfg<NNNN>/` — **shared** across job types
+for the same config, since a `checks` job reads the perambulator files a `perams` job wrote for
+that same config), copies its own `.xml`/`.sh` into it, and submits *that copy* — so the run
+directory stays self-contained even if `jobs/` is later regenerated, while `jobs/<name>/` itself
+stays down to just the 3 small files above.
+
+Submit one job directly:
+
+```bash
+bash jobs/<name>/submit_job.sh
+```
+
+or submit everything `generate_jobs.py` just produced in one command (pass the same
+`--cfg`/`--cfg-range` if you used an override when generating):
+
+```bash
+uv run run_jobs.py --yaml run_details/my_run.yaml
+```
+
+`run_jobs.py` checks that every job's `submit_job.sh` exists before submitting any of
+them — if some haven't been generated yet, it lists all of them and aborts rather than
+submitting a partial batch.
 
 ## Cleaning up
 

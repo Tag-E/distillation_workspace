@@ -6,9 +6,11 @@
 !/LICENSE
 !/README.md
 
-# Allow the two build directories, plus the shared helper library, to be traversed
+# Allow the two build directories, the run-generation directory, and the shared helper
+# library to be traversed
 !/quda-build/
 !/quda-laph-build/
+!/quda-laph-run/
 !/common/
 
 # Within each, ignore everything...
@@ -31,3 +33,17 @@
 # Shared helper library, reused across all *-build/ packages
 /common/*
 !/common/*.sh
+
+# quda-laph-run/: track the generation and submission scripts and their python package,
+# plus the example yaml; everything else (real run_details/*.yaml - sensitive - and all of
+# jobs/ - generated output) stays ignored via the /quda-laph-run/* rule below with no
+# exception for it.
+/quda-laph-run/*
+!/quda-laph-run/generate_jobs.py
+!/quda-laph-run/run_jobs.py
+!/quda-laph-run/scripts/
+/quda-laph-run/scripts/*
+!/quda-laph-run/scripts/*.py
+!/quda-laph-run/run_details/
+/quda-laph-run/run_details/*
+!/quda-laph-run/run_details/example.yaml
