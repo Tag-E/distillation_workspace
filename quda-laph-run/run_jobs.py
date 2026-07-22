@@ -61,14 +61,16 @@ def main():
 
     job_templates = config["jobs"]
     jobs_root = HERE / "jobs"
+    output_dir = Path(config["paths"]["output_dir"])
 
     resolved = []
     for cfg in cfg_list:
+        run_dir = output_dir / f"cfg{schema.padded_cfg(cfg)}"
         for job in job_templates:
             name = schema.resolve_job_dir_name(job, cfg)
-            resolved.append((name, jobs_root / name / "submit_job.sh"))
+            resolved.append((name, jobs_root / name / "submit_job.sh", run_dir))
 
-    missing = [name for name, submit_script in resolved if not submit_script.is_file()]
+    missing = [name for name, submit_script, _ in resolved if not submit_script.is_file()]
     if missing:
         print(
             "The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):",
@@ -85,13 +87,14 @@ def main():
 
     if args.dry_run:
         print(f"Dry run OK - would submit {len(resolved)} job(s):")
-        for name, submit_script in resolved:
+        for name, submit_script, run_dir in resolved:
             print(f"  {submit_script}")
         return
 
-    for name, submit_script in resolved:
+    for name, submit_script, run_dir in resolved:
         print(f"--- Submitting {name} ---")
         subprocess.run([str(submit_script)], check=True)
+        print(f"    Output going to: {run_dir.resolve()}/")
 
 
 if __name__ == "__main__":
