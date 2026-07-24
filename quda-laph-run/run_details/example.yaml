@@ -22,6 +22,10 @@ cluster:
   quda_enable_p2p: 0
   quda_enable_gdr: 1
   quda_enable_dslash_policy: "0,1,6,7"
+  # Optional - if mail_user is set, the generated script gets #SBATCH --mail-type/
+  # --mail-user lines. mail_type defaults to "ALL" when omitted.
+  mail_type: ALL
+  mail_user: CHANGE_ME
 
 paths:
   gauge_config_file: "/my/cfg/path"

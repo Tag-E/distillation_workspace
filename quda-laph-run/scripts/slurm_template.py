@@ -24,6 +24,8 @@ def render_slurm_script(
     dslash_policy = cluster.get("quda_enable_dslash_policy", "0,1,6,7")
     openblas_threads = cluster.get("openblas_threads", 16)
     omp_threads = cluster.get("omp_threads", 16)
+    mail_user = cluster.get("mail_user")
+    mail_type = cluster.get("mail_type", "ALL")
     run_dir_abs = run_dir.resolve()
     xml_path_abs = run_dir_abs / xml_filename
     out_path_abs = run_dir_abs / f"{name}.out"
@@ -43,6 +45,13 @@ def render_slurm_script(
         f"#SBATCH --gres=gpu:{gpus_per_node}",
         f"#SBATCH --chdir={run_dir_abs}",
         f"#SBATCH --output={out_path_abs}",
+    ]
+    if mail_user:
+        lines += [
+            f"#SBATCH --mail-type={mail_type}",
+            f"#SBATCH --mail-user={mail_user}",
+        ]
+    lines += [
         "",
         f'source "{repo_root}/quda-laph-build/aux_scripts/config.sh"',
         "",
