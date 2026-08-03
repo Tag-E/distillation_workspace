@@ -44,6 +44,7 @@ uv run run_jobs.py --yaml run_details/my_run.yaml
   - [2. Generate the jobs](#2-generate-the-jobs)
   - [3. Submit the jobs](#3-submit-the-jobs)
 - [Cleaning up](#cleaning-up)
+- [Build configuration logs](#build-configuration-logs)
 - [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
 - [Configuration](#configuration)
 - [Adding a new external library](#adding-a-new-external-library)
@@ -89,9 +90,10 @@ distillation_workspace/
 
 Only these scripts (and, under `quda-laph-run/`, `scripts/*.py` and `run_details/example.yaml`)
 are version-controlled. Running the build scripts creates `source/`, `build/`, and `install/`
-subdirectories (plus QUDA's `quda_resources/` autotuning cache) in each package directory;
-running the job scripts creates `jobs/` under `quda-laph-run/`. All of these are generated
-artifacts and are git-ignored.
+subdirectories (plus QUDA's `quda_resources/` autotuning cache, and `compile.log`/`compile_logs/`
+— see [Build configuration logs](#build-configuration-logs)) in each package directory; running
+the job scripts creates `jobs/` under `quda-laph-run/`. All of these are generated artifacts and
+are git-ignored.
 
 ## Requirements
 
@@ -265,6 +267,36 @@ removed, and are safe to re-run (missing paths are simply skipped). The `--yes` 
 accept is used internally by the build scripts when you agree to rebuild over an existing
 checkout; you generally won't need to pass it yourself.
 
+## Build configuration logs
+
+Every `build-quda.sh` / `build-quda-laph.sh` run writes a plain-text, metadata-only log of that
+build attempt to two places in the package directory (`quda-build/` or `quda-laph-build/`):
+
+- **`compile.log`** — overwritten on every run; always reflects the most recent build attempt.
+- **`compile_logs/compile_<timestamp>_<pid>.log`** — one new file per run, never overwritten or
+  pruned; the full history of every build attempt ever made in this checkout.
+
+Both files are always identical to each other, and both are git-ignored generated artifacts,
+exactly like `source/`, `build/`, and `install/` — and, unlike those, they're deliberately placed
+outside `build/`/`source/`/`install/` themselves, so `clean-quda.sh`/`clean-quda-laph.sh` never
+delete them: a clean is not supposed to erase the historical record of what was ever built.
+
+The log is metadata only: timestamp and duration, which package was built, the repository
+URL/branch/commit selector/resolved git ref/resolved commit SHA actually checked out, the exact
+script invocation, host/user, the loaded environment modules (`module list`), the relevant
+environment variables for that package (compiler, GPU architecture, cmake flags, directory paths,
+and — for quda_laph — its BLAS/CUDA-toolkit variables and the QUDA install it links against), and
+the exact `cmake` configure/build/install commands actually run, including every `-D` flag. It
+deliberately never includes the compiler's or linker's own stdout/stderr, which can run into the
+hundreds of MB per build; if you need that, redirect the script's own output yourself, e.g.
+`./build-quda.sh 2>&1 | tee full-output.log`.
+
+Because `build-*.sh` runs under `set -euo pipefail`, a build that fails partway through cmake
+configure/build/install still leaves behind both a `compile.log` and a `compile_logs/` entry
+recording exactly what was attempted and that it failed, with its exit code — logging is
+installed via an `EXIT` trap set up right after the branch/commit/repository are resolved, so it
+covers everything from there through the end of the build, including any failure in it.
+
 ## Choosing a branch, commit, or fork
 
 By default, both `build-*.sh` scripts build the allow-listed default branch (`develop`) at its
@@ -313,9 +345,10 @@ was chosen over vendoring approaches like `git subtree`/`git submodule`.
 - **`aux_scripts/config.sh`** (per package) defines the on-disk layout (`source/`, `build/`,
   `install/`) relative to the package directory and wires in `setup_env.sh`, `versions.sh`, and
   the shared `common/lib.sh` helpers; it isn't meant to be edited for day-to-day use.
-- **`common/lib.sh`** (shared, top-level) holds the clone-a-ref and
-  existing-build-guard logic used by every package's `build-*.sh`, so adding a new package
-  doesn't mean copy-pasting that logic again.
+- **`common/lib.sh`** (shared, top-level) holds the clone-a-ref, existing-build-guard, and
+  build-configuration-logging logic used by every package's `build-*.sh` (see
+  [Build configuration logs](#build-configuration-logs)), so adding a new package doesn't mean
+  copy-pasting any of that logic again.
 - `quda-laph-build`'s `config.sh` additionally points at the sibling `quda-build/install/quda`
   tree and reuses its `QUDA_RESOURCE_PATH` autotuning cache, since that cache belongs to the
   QUDA library itself rather than to quda_laph.
@@ -336,7 +369,11 @@ Each package (`quda-build/`, `quda-laph-build/`) follows the same layout:
 
 To add a build script for another external library, copy this layout, point `versions.sh` at
 the new repository's remote(s)/branches, and reuse `guard_existing_build`/`clone_ref` from
-`common/lib.sh` rather than reimplementing the clone/existing-checkout logic. `git clone`
+`common/lib.sh` rather than reimplementing the clone/existing-checkout logic. Likewise, call
+`init_compile_log`/`run_logged` (also in `common/lib.sh` — see
+[Build configuration logs](#build-configuration-logs)) around the new script's cmake
+configure/build/install commands, so every package's build gets the same log for free instead of
+reimplementing it per package. `git clone`
 (shallow, pointed at an exact branch or commit) was kept as the sourcing mechanism rather than
 `git subtree` or `git submodule`: this repository intentionally version-controls only the build
 scripts themselves — `source/`, `build/`, and `install/` are generated, git-ignored, and

@@ -15,6 +15,10 @@ source "$SCRIPT_DIR/aux_scripts/config.sh"
 
 PKG=quda_laph
 
+# Saved before the option-parsing while-loop below consumes "$@" via shift,
+# so init_compile_log can still log the original invocation verbatim.
+ORIGINAL_ARGV=("$@")
+
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
@@ -156,12 +160,29 @@ echo "Building $PKG from $repo_url"
 echo "  branch: $branch"
 echo "  ref:    $git_ref"
 
+init_compile_log "$PKG" "${ORIGINAL_ARGV[@]}"
+log_compile_section "Repository"
+log_compile "Repository URL   : $repo_url"
+log_compile "Branch           : $branch"
+log_compile "Commit selector  : $commit_choice"
+log_compile "Git ref resolved : $git_ref"
+
+log_compile_section "Environment"
+log_compile_modules
+log_compile_vars CC CXX CMAKE CMAKE_EXTRA_FLAGS CMAKE_MAKE_FLAGS \
+    ARCH HOSTCBLAS CBLAS_LIB CBLAS_INC GPUTOOLKIT_DIR \
+    BASE_DIR SOURCE_DIR BUILD_DIR INSTALL_DIR \
+    QUDA_BASE_DIR QUDA_INSTALL_DIR QUDA_RESOURCE_DIR
+
 guard_existing_build "$PKG" "$SCRIPT_DIR/clean-quda-laph.sh" \
     "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
 mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
 clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
+
+resolved_commit="$(git -C "$SOURCE_DIR/$PKG" rev-parse HEAD)"
+log_compile "Resolved commit  : $resolved_commit"
 
 # quda_laph's build system is NOT identical across branches: which
 # directory is the actual CMake project root, the names/shapes of cache
@@ -310,6 +331,15 @@ case "$branch" in
         ;;
 esac
 
+log_compile_section "Per-branch CMake configuration"
+log_compile "CMake project root : $cmake_src_dir"
+log_compile "Install mode        : $laph_install_mode"
+if (( ${#laph_build_targets[@]} > 0 )); then
+    log_compile "Build targets       : ${laph_build_targets[*]}"
+else
+    log_compile "Build targets       : (default 'all' target)"
+fi
+
 # On the develop branch, quda_laph's CMakeLists.txt hardcodes
 # CMAKE_CXX_STANDARD 17, but the installed QUDA headers it includes (e.g.
 # array.h) now use C++20 concepts/requires-clauses and fail to parse under
@@ -325,10 +355,13 @@ esac
 CMAKELISTS="$cmake_src_dir/CMakeLists.txt"
 if grep -q 'set(CMAKE_CXX_STANDARD 17)' "$CMAKELISTS"; then
     sed -i 's/set(CMAKE_CXX_STANDARD 17)/set(CMAKE_CXX_STANDARD 20)/' "$CMAKELISTS"
+    log_compile "CMakeLists patch    : bumped CMAKE_CXX_STANDARD 17 -> 20 in $CMAKELISTS"
 elif grep -q 'set(CMAKE_CXX_STANDARD [0-9]*)' "$CMAKELISTS" && ! grep -q 'set(CMAKE_CXX_STANDARD 20)' "$CMAKELISTS"; then
     echo "$CMAKELISTS sets CMAKE_CXX_STANDARD to something other than 17 or 20;" >&2
     echo "check whether it still needs patching to 20 for the installed QUDA headers." >&2
     exit 1
+else
+    log_compile "CMakeLists patch    : not needed ($CMAKELISTS already targets C++20+, or hardcodes no standard)"
 fi
 
 echo "QUDA_DIR       = $QUDA_INSTALL_DIR"
@@ -342,42 +375,48 @@ else
 fi
 
 pushd "$BUILD_DIR/$PKG" > /dev/null
-$CMAKE -S "$cmake_src_dir" -B "$BUILD_DIR/$PKG"                             \
-       -DCMAKE_CXX_COMPILER=$CXX                                            \
-       -DCMAKE_C_COMPILER=$CC                                               \
-       -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR/$PKG"                          \
-       -DCMAKE_CXX_STANDARD=20                                              \
-       -DHOSTCBLAS=$HOSTCBLAS                                               \
-       -DQUDA_DIR="$QUDA_INSTALL_DIR"                                       \
-       -DGPUTOOLKIT_DIR="$GPUTOOLKIT_DIR"                                   \
-       -DCMAKE_BUILD_TYPE="RELEASE"                                        \
-       "${laph_cmake_args[@]}"                                              \
-       $CMAKE_EXTRA_FLAGS
+
+cmake_args=(
+    -S "$cmake_src_dir" -B "$BUILD_DIR/$PKG"
+    -DCMAKE_CXX_COMPILER="$CXX"
+    -DCMAKE_C_COMPILER="$CC"
+    -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR/$PKG"
+    -DCMAKE_CXX_STANDARD=20
+    -DHOSTCBLAS="$HOSTCBLAS"
+    -DQUDA_DIR="$QUDA_INSTALL_DIR"
+    -DGPUTOOLKIT_DIR="$GPUTOOLKIT_DIR"
+    -DCMAKE_BUILD_TYPE="RELEASE"
+    "${laph_cmake_args[@]}"
+)
+
+log_compile_section "Commands"
+run_logged $CMAKE "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
 
 if (( ${#laph_build_targets[@]} > 0 )); then
     target_flags=()
     for t in "${laph_build_targets[@]}"; do
         target_flags+=(--target "$t")
     done
-    $CMAKE --build . "${target_flags[@]}" $CMAKE_MAKE_FLAGS
+    run_logged $CMAKE --build . "${target_flags[@]}" $CMAKE_MAKE_FLAGS
 else
-    $CMAKE --build . $CMAKE_MAKE_FLAGS
+    run_logged $CMAKE --build . $CMAKE_MAKE_FLAGS
 fi
 
 if [[ "$laph_install_mode" == manual ]]; then
     # No install() rules exist on this branch (see case statement above) -
     # copy the binaries we know we built rather than relying on
     # `cmake --install`, which would silently do nothing.
-    mkdir -p "$INSTALL_DIR/$PKG/bin/tests" "$INSTALL_DIR/$PKG/lib"
-    cp quda_laph "$INSTALL_DIR/$PKG/bin/"
-    cp source/libQudaLaph.a "$INSTALL_DIR/$PKG/lib/"
+    run_logged mkdir -p "$INSTALL_DIR/$PKG/bin/tests" "$INSTALL_DIR/$PKG/lib"
+    run_logged cp quda_laph "$INSTALL_DIR/$PKG/bin/"
+    run_logged cp source/libQudaLaph.a "$INSTALL_DIR/$PKG/lib/"
     for t in "${laph_build_targets[@]}"; do
         [[ "$t" == quda_laph ]] && continue
-        cp "tests/$t" "$INSTALL_DIR/$PKG/bin/tests/"
+        run_logged cp "tests/$t" "$INSTALL_DIR/$PKG/bin/tests/"
     done
 else
-    $CMAKE --install .
+    run_logged $CMAKE --install .
 fi
 popd > /dev/null
 
+log_compile "Installed to : $INSTALL_DIR/$PKG"
 echo "quda_laph installed to $INSTALL_DIR/$PKG"

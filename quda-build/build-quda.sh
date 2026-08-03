@@ -7,6 +7,10 @@ source "$SCRIPT_DIR/aux_scripts/config.sh"
 
 PKG=quda
 
+# Saved before the option-parsing while-loop below consumes "$@" via shift,
+# so init_compile_log can still log the original invocation verbatim.
+ORIGINAL_ARGV=("$@")
+
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
@@ -130,6 +134,18 @@ echo "Building $PKG from $repo_url"
 echo "  branch: $branch"
 echo "  ref:    $git_ref"
 
+init_compile_log "$PKG" "${ORIGINAL_ARGV[@]}"
+log_compile_section "Repository"
+log_compile "Repository URL   : $repo_url"
+log_compile "Branch           : $branch"
+log_compile "Commit selector  : $commit_choice"
+log_compile "Git ref resolved : $git_ref"
+
+log_compile_section "Environment"
+log_compile_modules
+log_compile_vars CC CXX CMAKE GPU_ARCH CMAKE_EXTRA_FLAGS CMAKE_MAKE_FLAGS \
+    BASE_DIR SOURCE_DIR BUILD_DIR INSTALL_DIR RESOURCE_DIR
+
 guard_existing_build "$PKG" "$SCRIPT_DIR/clean-quda.sh" \
     "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
@@ -137,51 +153,60 @@ mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
 clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
 
+resolved_commit="$(git -C "$SOURCE_DIR/$PKG" rev-parse HEAD)"
+log_compile "Resolved commit  : $resolved_commit"
+
 pushd "$BUILD_DIR/$PKG" > /dev/null
-$CMAKE -S "$SOURCE_DIR/$PKG" -B "$BUILD_DIR/$PKG"                          \
-       -DCMAKE_CXX_COMPILER=$CXX                                            \
-       -DCMAKE_C_COMPILER=$CC                                               \
-       -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR/$PKG"                          \
-       -DCMAKE_CXX_STANDARD=20                                              \
-       -DCMAKE_CXX_EXTENSIONS=OFF                                           \
-       -DQUDA_GPU_ARCH=$GPU_ARCH                                            \
-       -DQUDA_DIRAC_DEFAULT_OFF=ON                                          \
-       -DQUDA_DIRAC_WILSON=ON                                               \
-       -DQUDA_DIRAC_CLOVER=ON                                               \
-       -DQUDA_DIRAC_LAPLACE=ON                                              \
-       -DQUDA_DIRAC_CLOVER_HASENBUSCH=OFF                                   \
-       -DQUDA_DIRAC_DOMAIN_WALL=OFF                                         \
-       -DQUDA_MDW_FUSED_LS_LIST="8,12,16,20"                                \
-       -DQUDA_DIRAC_STAGGERED=OFF                                           \
-       -DQUDA_DIRAC_TWISTED_MASS=OFF                                        \
-       -DQUDA_DIRAC_TWISTED_CLOVER=OFF                                      \
-       -DQUDA_CLOVER_DYNAMIC=ON                                             \
-       -DQUDA_CLOVER_RECONSTRUCT=ON                                        \
-       -DQUDA_QDPJIT=OFF                                                    \
-       -DQUDA_INTERFACE_QDPJIT=OFF                                          \
-       -DQUDA_INTERFACE_MILC=OFF                                            \
-       -DQUDA_INTERFACE_CPS=OFF                                             \
-       -DQUDA_INTERFACE_QDP=ON                                              \
-       -DQUDA_INTERFACE_TIFR=OFF                                            \
-       -DQUDA_QIO=OFF                                                       \
-       -DQUDA_OPENMP=ON                                                     \
-       -DQUDA_MPI=ON                                                        \
-       -DQUDA_QMP=OFF                                                       \
-       -DQUDA_MULTIGRID=ON                                                  \
-       -DQUDA_NVSHMEM=OFF                                                   \
-       -DQUDA_MAX_MULTI_BLAS_N=9                                            \
-       -DQUDA_DOWNLOAD_EIGEN=ON                                             \
-       -DQUDA_EIGEN_VERSION=3.4.0                                           \
-       -DQUDA_DOWNLOAD_USQCD=OFF                                            \
-       -DCMAKE_BUILD_TYPE="RELEASE"                                         \
-       -DBUILD_SHARED_LIBS=ON                                               \
-       -DQUDA_BUILD_SHAREDLIB=ON                                            \
-       -DQUDA_BUILD_ALL_TESTS=ON                                            \
-       -DQUDA_CTEST_DISABLE_BENCHMARKS=OFF                                  \
-       -DQUDA_BACKWARDS=ON                                                  \
-       $CMAKE_EXTRA_FLAGS
-$CMAKE --build . $CMAKE_MAKE_FLAGS
-$CMAKE --install .
+
+cmake_args=(
+    -S "$SOURCE_DIR/$PKG" -B "$BUILD_DIR/$PKG"
+    -DCMAKE_CXX_COMPILER="$CXX"
+    -DCMAKE_C_COMPILER="$CC"
+    -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR/$PKG"
+    -DCMAKE_CXX_STANDARD=20
+    -DCMAKE_CXX_EXTENSIONS=OFF
+    -DQUDA_GPU_ARCH="$GPU_ARCH"
+    -DQUDA_DIRAC_DEFAULT_OFF=ON
+    -DQUDA_DIRAC_WILSON=ON
+    -DQUDA_DIRAC_CLOVER=ON
+    -DQUDA_DIRAC_LAPLACE=ON
+    -DQUDA_DIRAC_CLOVER_HASENBUSCH=OFF
+    -DQUDA_DIRAC_DOMAIN_WALL=OFF
+    -DQUDA_MDW_FUSED_LS_LIST="8,12,16,20"
+    -DQUDA_DIRAC_STAGGERED=OFF
+    -DQUDA_DIRAC_TWISTED_MASS=OFF
+    -DQUDA_DIRAC_TWISTED_CLOVER=OFF
+    -DQUDA_CLOVER_DYNAMIC=ON
+    -DQUDA_CLOVER_RECONSTRUCT=ON
+    -DQUDA_QDPJIT=OFF
+    -DQUDA_INTERFACE_QDPJIT=OFF
+    -DQUDA_INTERFACE_MILC=OFF
+    -DQUDA_INTERFACE_CPS=OFF
+    -DQUDA_INTERFACE_QDP=ON
+    -DQUDA_INTERFACE_TIFR=OFF
+    -DQUDA_QIO=OFF
+    -DQUDA_OPENMP=ON
+    -DQUDA_MPI=ON
+    -DQUDA_QMP=OFF
+    -DQUDA_MULTIGRID=ON
+    -DQUDA_NVSHMEM=OFF
+    -DQUDA_MAX_MULTI_BLAS_N=9
+    -DQUDA_DOWNLOAD_EIGEN=ON
+    -DQUDA_EIGEN_VERSION=3.4.0
+    -DQUDA_DOWNLOAD_USQCD=OFF
+    -DCMAKE_BUILD_TYPE="RELEASE"
+    -DBUILD_SHARED_LIBS=ON
+    -DQUDA_BUILD_SHAREDLIB=ON
+    -DQUDA_BUILD_ALL_TESTS=ON
+    -DQUDA_CTEST_DISABLE_BENCHMARKS=OFF
+    -DQUDA_BACKWARDS=ON
+)
+
+log_compile_section "Commands"
+run_logged $CMAKE "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
+run_logged $CMAKE --build . $CMAKE_MAKE_FLAGS
+run_logged $CMAKE --install .
 popd > /dev/null
 
+log_compile "Installed to     : $INSTALL_DIR/$PKG"
 echo "QUDA installed to $INSTALL_DIR/$PKG"

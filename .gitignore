@@ -30,6 +30,12 @@
 /quda-laph-build/aux_scripts/*
 !/quda-laph-build/aux_scripts/*.sh
 
+# compile.log and compile_logs/ (per-run build-configuration logs written by
+# build-quda.sh / build-quda-laph.sh) are generated artifacts, exactly like
+# source/, build/, and install/ - already caught by the /quda-build/* and
+# /quda-laph-build/* "ignore everything" rules above, with no exception
+# added for them.
+
 # Shared helper library, reused across all *-build/ packages
 /common/*
 !/common/*.sh
