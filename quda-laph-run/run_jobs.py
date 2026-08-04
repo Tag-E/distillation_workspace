@@ -22,12 +22,15 @@ scratch run directory and submits them from there. Run ./generate_jobs.py first 
 these submit_job.sh files.
 """
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import schema
+from scripts import run_log, schema
+
+JOBID_RE = re.compile(r"^JOBID=(\d+)$", re.MULTILINE)
 
 HERE = Path(__file__).resolve().parent
 
@@ -68,9 +71,9 @@ def main():
         run_dir = output_dir / f"cfg{schema.padded_cfg(cfg)}"
         for job in job_templates:
             name = schema.resolve_job_dir_name(job, cfg)
-            resolved.append((name, jobs_root / name / "submit_job.sh", run_dir))
+            resolved.append((cfg, job, name, jobs_root / name / "submit_job.sh", run_dir))
 
-    missing = [name for name, submit_script, _ in resolved if not submit_script.is_file()]
+    missing = [name for _, _, name, submit_script, _ in resolved if not submit_script.is_file()]
     if missing:
         print(
             "The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):",
@@ -87,14 +90,52 @@ def main():
 
     if args.dry_run:
         print(f"Dry run OK - would submit {len(resolved)} job(s):")
-        for name, submit_script, run_dir in resolved:
+        for _, _, name, submit_script, _ in resolved:
             print(f"  {submit_script}")
         return
 
-    for name, submit_script, run_dir in resolved:
+    run_logs_dir = HERE / "run_logs"
+
+    for cfg, job, name, submit_script, run_dir in resolved:
         print(f"--- Submitting {name} ---")
-        subprocess.run([str(submit_script)], check=True)
+        result = subprocess.run([str(submit_script)], capture_output=True, text=True)
+        sys.stdout.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        if result.returncode != 0:
+            print(
+                f"submit_job.sh failed for {name} (exit {result.returncode}) - aborting batch.",
+                file=sys.stderr,
+            )
+            sys.exit(result.returncode)
         print(f"    Output going to: {run_dir.resolve()}/")
+
+        match = JOBID_RE.search(result.stdout)
+        if not match:
+            print(
+                f"    Warning: could not parse a job id from sbatch's output for {name}; "
+                "skipping its run_logs entry (the job itself was still submitted).",
+                file=sys.stderr,
+            )
+            continue
+        jobid = match.group(1)
+
+        run_dir_abs = run_dir.resolve()
+        header_path = run_log.write_run_log_header(
+            run_logs_dir=run_logs_dir,
+            jobid=jobid,
+            name=name,
+            job=job,
+            cluster=config["cluster"],
+            cfg=cfg,
+            yaml_path=yaml_path,
+            run_dir=run_dir,
+            xml_path=run_dir_abs / schema.xml_filename(job, cfg),
+            sh_path=run_dir_abs / schema.sh_filename(name),
+            out_path=run_dir_abs / schema.out_filename(name),
+            log_path=run_dir_abs / schema.log_filename(name),
+            sbatch_cmd=[str(submit_script)],
+        )
+        print(f"    Run log: {header_path}")
 
 
 if __name__ == "__main__":

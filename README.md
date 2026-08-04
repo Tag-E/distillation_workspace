@@ -45,6 +45,7 @@ uv run run_jobs.py --yaml run_details/my_run.yaml
   - [3. Submit the jobs](#3-submit-the-jobs)
 - [Cleaning up](#cleaning-up)
 - [Build configuration logs](#build-configuration-logs)
+- [Run logs](#run-logs)
 - [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
 - [Configuration](#configuration)
 - [Adding a new external library](#adding-a-new-external-library)
@@ -81,19 +82,20 @@ distillation_workspace/
 └── quda-laph-run/
     ├── generate_jobs.py       # reads a run_details yaml, writes jobs/<name>/{xml,sh,submit_job.sh}
     ├── run_jobs.py            # submits every job generated for a given run_details yaml
-    ├── scripts/               # yaml validation, XML building, SLURM script rendering
+    ├── scripts/               # yaml validation, XML building, SLURM script rendering, run-log helpers
     ├── run_details/
     │   ├── example.yaml       # documented template - copy this, don't edit it in place
     │   └── *.yaml             # your own run configs - git-ignored (account names, paths, ...)
-    └── jobs/                  # generated per-job folders - entirely git-ignored
+    ├── jobs/                  # generated per-job folders - entirely git-ignored
+    └── run_logs/              # per-job submission/status logs - see "Run logs", git-ignored
 ```
 
-Only these scripts (and, under `quda-laph-run/`, `scripts/*.py` and `run_details/example.yaml`)
-are version-controlled. Running the build scripts creates `source/`, `build/`, and `install/`
-subdirectories (plus QUDA's `quda_resources/` autotuning cache, and `compile.log`/`compile_logs/`
-— see [Build configuration logs](#build-configuration-logs)) in each package directory; running
-the job scripts creates `jobs/` under `quda-laph-run/`. All of these are generated artifacts and
-are git-ignored.
+Only these scripts (and, under `quda-laph-run/`, `scripts/*.py`, `scripts/*.sh`, and
+`run_details/example.yaml`) are version-controlled. Running the build scripts creates `source/`,
+`build/`, and `install/` subdirectories (plus QUDA's `quda_resources/` autotuning cache, and
+`compile.log`/`compile_logs/` — see [Build configuration logs](#build-configuration-logs)) in each
+package directory; running the job scripts creates `jobs/` and `run_logs/` under `quda-laph-run/`
+(see [Run logs](#run-logs)). All of these are generated artifacts and are git-ignored.
 
 ## Requirements
 
@@ -194,7 +196,9 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   `slurm:` resources and task parameters), each applied to every resolved config number. Stub
   filenames the job reads/writes (`smeared_gauge_file_name`, `smeared_quark_file_stub`,
   `file_list.file_name_stub`, `log_file_stub`) accept the same `{cfg}` placeholder as
-  `gauge_config_file`.
+  `gauge_config_file`. Each job's `slurm:` block also accepts an optional `gpu_monitor: true`
+  (default `false`) to log GPU utilization for that job's allocation — see
+  [Run logs](#run-logs).
 
 `example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
 worked example, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+
@@ -296,6 +300,59 @@ configure/build/install still leaves behind both a `compile.log` and a `compile_
 recording exactly what was attempted and that it failed, with its exit code — logging is
 installed via an `EXIT` trap set up right after the branch/commit/repository are resolved, so it
 covers everything from there through the end of the build, including any failure in it.
+
+## Run logs
+
+Every SLURM job submitted from `quda-laph-run/` gets its own plain-text log in
+`quda-laph-run/run_logs/`, named `time_<timestamp>_jobid_<jobid>.log` so files sort in submission
+order and are easy to find by job id. Unlike `compile.log`, there's no single "latest" file to
+overwrite — each submission gets its own job id, so each gets its own file, and (like
+`compile_logs/`) nothing is ever pruned.
+
+Each log is written in up to three stages, mirroring [Build configuration
+logs](#build-configuration-logs)'s `EXIT`-trap approach but split across the two machines a SLURM
+job actually runs on:
+
+1. **At submission** (login node): `run_jobs.py` calls `sbatch --parsable` via `submit_job.sh`,
+   parses the returned job id, and writes the header — job id, submission timestamp, the
+   submitting host and user, the `run_details` yaml used, the config number and job type, cluster
+   account/partition, the run directory, and the paths to the job's input XML, SLURM script,
+   `.out` (SLURM's own output), and `.log` (the quda_laph program's stdout+stderr) files.
+2. **At job start** (compute node): the generated SLURM script sources `scripts/run_log.sh`,
+   which finds that same file (by globbing on the job id) and appends a runtime block — the
+   allocated node(s), the user as seen on the compute node (which can differ from the
+   submission-time login node), and the quda_laph schema variant (`develop`/`ccmake_compat`)
+   that `generate_jobs.py` detected the installed binary as when it built this job's input XML
+   (see [2. Generate the jobs](#2-generate-the-jobs) — `perams` jobs' XML shape genuinely
+   depends on this, via `xml_builders.py`'s `variant` argument). If a job is submitted directly
+   with `bash jobs/<name>/submit_job.sh` (see [3. Submit the jobs](#3-submit-the-jobs)) instead
+   of through `run_jobs.py`, there is no header to find yet — `run_log.sh` builds one from
+   scratch instead, using metadata `generate_jobs.py` already baked into the script, so both
+   submission paths end up with an equally complete log.
+3. **At job end** (compute node): an `EXIT` trap installed by `run_log.sh` appends a result
+   section — end time, self-measured duration, and success/failure derived from the script's own
+   exit code — followed by the output of
+   ```
+   sacct -j <jobid> --format=JobID,JobName,Partition,State,Elapsed,TimeLimit,NNodes,NCPUS,CPUTime,TotalCPU,MaxRSS,ReqMem,ExitCode,AllocTRES%40
+   ```
+   A `TERM` trap converts SLURM's walltime warning signal into a normal exit first, so the `EXIT`
+   trap still fires (and the result section still gets written) for a job that runs out of time —
+   best-effort only, same class of limitation as the build log's documented gap for an
+   uncatchable `SIGKILL` (e.g. from the OOM killer, or too short a grace window before SLURM's own
+   follow-up kill).
+
+A few things worth knowing when reading a log's `sacct` section: `sacct` returns one row per job
+*step* (the job itself, `.batch`, `.extern`, ...), not a single summary line, and the top-level
+job id's own `State` column can still read `RUNNING`/`COMPLETING` at the moment this section is
+generated, since SLURM only finalizes accounting once the whole batch script has exited — the
+`Status`/`Duration` lines directly above the `sacct` output are the authoritative, self-measured
+ones for that reason.
+
+Setting `gpu_monitor: true` on a job's `slurm:` block (default `false`) backgrounds
+`nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw
+--format=csv -l 5` around that job's `srun` call, writing a CSV to
+`<run_dir>/gpu_usage_<jobid>.csv` — next to that job's `.log`/`.out`, on scratch storage, not
+under `run_logs/`.
 
 ## Choosing a branch, commit, or fork
 

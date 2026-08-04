@@ -54,6 +54,22 @@ def padded_cfg(cfg: int) -> str:
     return f"{cfg:04d}"
 
 
+def xml_filename(job: dict, cfg: int) -> str:
+    return f"in_params_{job['type']}_cfg{padded_cfg(cfg)}.xml"
+
+
+def sh_filename(name: str) -> str:
+    return f"in_job_{name}.sh"
+
+
+def out_filename(name: str) -> str:
+    return f"{name}.out"
+
+
+def log_filename(name: str) -> str:
+    return f"{name}.log"
+
+
 def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> list:
     if cli_cfg is not None and cli_cfg_range is not None:
         _fail(yaml_path, "--cfg and --cfg-range cannot both be given")
@@ -144,6 +160,10 @@ def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
             f"{where}.npartitions product ({product}) must equal "
             f"nodes*gpus_per_node ({nodes}*{gpus}={nodes * gpus})",
         )
+
+    gpu_monitor = job["slurm"].get("gpu_monitor", False)
+    if not isinstance(gpu_monitor, bool):
+        _fail(yaml_path, f"{where}.gpu_monitor must be a boolean (true/false), got {gpu_monitor!r}")
 
 
 def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:

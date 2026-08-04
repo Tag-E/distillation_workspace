@@ -50,6 +50,12 @@
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py
+!/quda-laph-run/scripts/*.sh
 !/quda-laph-run/run_details/
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml
+
+# run_logs/ (per-job SLURM submission/status logs - written at submission time by
+# run_jobs.py's scripts/run_log.py, and appended at job end by the generated SLURM script's
+# scripts/run_log.sh) is a generated artifact, exactly like jobs/ - already caught by the
+# /quda-laph-run/* rule above, with no exception added for it.

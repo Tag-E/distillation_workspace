@@ -10,6 +10,9 @@ def render_slurm_script(
     run_dir: Path,
     xml_filename: str,
     name: str,
+    cfg: int,
+    yaml_path: Path,
+    variant: str,
 ) -> str:
     slurm = job["slurm"]
     nodes = slurm["nodes"]
@@ -18,6 +21,7 @@ def render_slurm_script(
     npartitions = " ".join(str(x) for x in slurm["npartitions"])
     time = slurm.get("time", cluster.get("time", "00:10:00"))
     job_name = slurm.get("job_name", name)
+    gpu_monitor = bool(slurm.get("gpu_monitor", False))
     cuda_visible_devices = ",".join(str(i) for i in range(gpus_per_node))
     quda_enable_p2p = cluster.get("quda_enable_p2p", 0)
     quda_enable_gdr = cluster.get("quda_enable_gdr", 1)
@@ -28,8 +32,11 @@ def render_slurm_script(
     mail_type = cluster.get("mail_type", "ALL")
     run_dir_abs = run_dir.resolve()
     xml_path_abs = run_dir_abs / xml_filename
+    sh_path_abs = run_dir_abs / f"in_job_{name}.sh"
     out_path_abs = run_dir_abs / f"{name}.out"
     log_path_abs = run_dir_abs / f"{name}.log"
+    run_logs_dir_abs = repo_root / "quda-laph-run" / "run_logs"
+    run_log_sh_abs = repo_root / "quda-laph-run" / "scripts" / "run_log.sh"
 
     lines = [
         "#!/bin/bash",
@@ -55,6 +62,27 @@ def render_slurm_script(
         "",
         f'source "{repo_root}/quda-laph-build/aux_scripts/config.sh"',
         "",
+        # --- Run-log metadata + setup (scripts/run_log.sh) - see README "Run logs" ---
+        f'RUN_LOGS_DIR="{run_logs_dir_abs}"',
+        f'RUN_LOG_JOB_TYPE="{job["type"]}"',
+        f'RUN_LOG_CFG="{cfg}"',
+        f'RUN_LOG_NAME="{name}"',
+        f'RUN_LOG_YAML_PATH="{yaml_path.resolve()}"',
+        f'RUN_LOG_RUN_DIR="{run_dir_abs}"',
+        f'RUN_LOG_XML_PATH="{xml_path_abs}"',
+        f'RUN_LOG_SH_PATH="{sh_path_abs}"',
+        f'RUN_LOG_OUT_PATH="{out_path_abs}"',
+        f'RUN_LOG_LOG_PATH="{log_path_abs}"',
+        f'RUN_LOG_CLUSTER_ACCOUNT="{cluster["account"]}"',
+        f'RUN_LOG_CLUSTER_PARTITION="{cluster["partition"]}"',
+        f'RUN_LOG_GPU_MONITOR="{"true" if gpu_monitor else "false"}"',
+        # quda_laph schema variant detected at generation time (see scripts/repo_paths.py) -
+        # perams jobs' XML shape (verbosity placement, print_coefficients handling, etc.)
+        # depends on this, so it's worth knowing which one produced this job's input XML.
+        f'RUN_LOG_QUDA_LAPH_VARIANT="{variant}"',
+        f'source "{run_log_sh_abs}"',
+        'init_run_log "$RUN_LOGS_DIR"',
+        "",
         f"export QUDA_ENABLE_P2P={quda_enable_p2p}",
         f"export QUDA_ENABLE_GDR={quda_enable_gdr}",
         f'export QUDA_ENABLE_DSLASH_POLICY="{dslash_policy}"',
@@ -68,8 +96,23 @@ def render_slurm_script(
         f'NPARTITIONS="{npartitions}"',
         "",
         'echo "START  "$(date "+%Y-%m-%dT%H:%M")',
+    ]
+    if gpu_monitor:
+        lines += [
+            f'GPU_CSV="{run_dir_abs}/gpu_usage_${{SLURM_JOB_ID}}.csv"',
+            "nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,"
+            'power.draw --format=csv -l 5 > "$GPU_CSV" &',
+            "NVIDIA_SMI_PID=$!",
+        ]
+    lines += [
         f'srun -n {ntasks} ${{EXEC}} -i "$in" -npartitions ${{NPARTITIONS}} >& "{log_path_abs}"',
+        "SRUN_EXIT=$?",
         'echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")',
+    ]
+    if gpu_monitor:
+        lines += ['kill "$NVIDIA_SMI_PID" 2>/dev/null || true']
+    lines += [
+        "exit $SRUN_EXIT",
         "",
     ]
     return "\n".join(lines)
@@ -97,7 +140,9 @@ def render_submit_script(job_dir: Path, run_dir: Path, xml_filename: str, name: 
         f'cp "{sh_src}" "{sh_dst}"',
         "",
         f'echo sbatch "{sh_dst}"',
-        f'sbatch "{sh_dst}"',
+        f'JOBID=$(sbatch --parsable "{sh_dst}")',
+        'echo "Submitted batch job $JOBID"',
+        'echo "JOBID=$JOBID"',
         "",
     ]
     return "\n".join(lines)

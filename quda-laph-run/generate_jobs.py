@@ -120,7 +120,10 @@ def main():
 
         sh_path = job_dir / f"in_job_{name}.sh"
         sh_path.write_text(
-            slurm_template.render_slurm_script(job, config["cluster"], repo_root, quda_exec, run_dir, xml_filename, name)
+            slurm_template.render_slurm_script(
+                job, config["cluster"], repo_root, quda_exec, run_dir, xml_filename, name,
+                cfg, yaml_path, variant,
+            )
         )
         os.chmod(sh_path, 0o755)
 

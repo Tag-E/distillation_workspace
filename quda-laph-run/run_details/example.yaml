@@ -94,6 +94,9 @@ jobs:
       gpus_per_node: 4
       time: "04:00:00"
       npartitions: [2, 2, 2, 2]
+      # Optional - background `nvidia-smi -l 5` around srun, logging GPU utilization to
+      # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See "Run logs" in the README.
+      gpu_monitor: false
     smeared_gauge_file_name: smeared_gauge_field_{cfg}
     smeared_quark_file_stub: smeared_quark_field_{cfg}
     smear_quark_field:
