@@ -149,7 +149,10 @@ log_compile_vars CC CXX CMAKE GPU_ARCH CMAKE_EXTRA_FLAGS CMAKE_MAKE_FLAGS \
 guard_existing_build "$PKG" "$SCRIPT_DIR/clean-quda.sh" \
     "$SOURCE_DIR/$PKG" "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
-mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
+# guard_existing_build may have just run clean-quda.sh, which also wipes
+# RESOURCE_DIR (config.sh only created it once, before the guard ran) - so
+# recreate it here too, not just BUILD_DIR/INSTALL_DIR.
+mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG" "$RESOURCE_DIR"
 
 clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
 
