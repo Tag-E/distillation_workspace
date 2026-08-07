@@ -29,8 +29,13 @@ Usage: $(basename "$0") [options]
   --repo-url <url>          Override the remote entirely (e.g. a personal fork).
                             Pairs with --branch (default: $QUDA_LAPH_DEFAULT_BRANCH); disables the
                             branch allow-list check.
-  -i, --interactive         Pick a build option (branch + stable/latest, or a
-                            private fork) from a single menu instead of flags.
+  --repo-path <dir>         Build from a local directory instead of cloning; copies it into
+                            place (never symlinks - the source tree is patched during configure).
+                            Mutually exclusive with --repo-url; --commit is ignored, but --branch
+                            still matters: it selects which build layout (develop/ccmake_compat)
+                            your local copy matches (default: $QUDA_LAPH_DEFAULT_BRANCH).
+  -i, --interactive         Pick a build option (branch + stable/latest, a private
+                            fork, or a local copy) from a single menu instead of flags.
   --list                    Show the allow-listed remotes/branches/known-good commits.
   -h, --help                Show this help.
 EOF
@@ -51,6 +56,7 @@ branch="$QUDA_LAPH_DEFAULT_BRANCH"
 commit_choice="$QUDA_LAPH_DEFAULT_COMMIT"
 remote_name="$QUDA_LAPH_DEFAULT_REMOTE"
 repo_url=""
+repo_path=""
 skip_branch_check=false
 interactive=false
 
@@ -59,6 +65,7 @@ while [[ $# -gt 0 ]]; do
         --branch) branch=$2; shift 2 ;;
         --commit) commit_choice=$2; shift 2 ;;
         --repo-url) repo_url=$2; skip_branch_check=true; shift 2 ;;
+        --repo-path) repo_path=$2; shift 2 ;;
         -i|--interactive) interactive=true; shift ;;
         --list) list_versions; exit 0 ;;
         -h|--help) usage; exit 0 ;;
@@ -87,12 +94,17 @@ if $interactive; then
         menu_commit+=("latest")
     done
     menu_labels+=("private fork (specify URL, branch, commit)")
+    menu_labels+=("local copy (specify path + build layout)")
 
     echo "Select a build option:"
     select opt in "${menu_labels[@]}"; do
         idx=$((REPLY - 1))
         (( idx >= 0 && idx < ${#menu_labels[@]} )) || continue
         if (( idx == ${#menu_labels[@]} - 1 )); then
+            read -rp "Local path: " repo_path
+            read -rp "Build layout (develop/ccmake_compat) [$QUDA_LAPH_DEFAULT_BRANCH]: " branch
+            branch="${branch:-$QUDA_LAPH_DEFAULT_BRANCH}"
+        elif (( idx == ${#menu_labels[@]} - 2 )); then
             read -rp "Repo URL: " repo_url
             read -rp "Branch name: " branch
             read -rp "Commit [latest]: " commit_choice
@@ -106,40 +118,59 @@ if $interactive; then
     done
 fi
 
-if [[ -z "$repo_url" ]]; then
-    if [[ -z "${QUDA_LAPH_REMOTES[$remote_name]+x}" ]]; then
-        echo "Unknown remote '$remote_name'. Allow-listed remotes: ${!QUDA_LAPH_REMOTES[*]}" >&2
-        exit 1
-    fi
-    repo_url="${QUDA_LAPH_REMOTES[$remote_name]}"
-fi
-
-if ! $skip_branch_check && [[ -z "${QUDA_LAPH_BRANCHES[$branch]+x}" ]]; then
-    echo "Unknown branch '$branch'. Allow-listed branches: ${!QUDA_LAPH_BRANCHES[*]}" >&2
-    echo "(pass --repo-url to build an arbitrary fork/branch)" >&2
+if [[ -n "$repo_path" && -n "$repo_url" ]]; then
+    echo "--repo-path and --repo-url are mutually exclusive" >&2
     exit 1
 fi
 
-case "$commit_choice" in
-    latest)
-        git_ref="$branch"
-        ;;
-    known-good)
-        if [[ -z "${QUDA_LAPH_KNOWN_GOOD[$branch]+x}" ]]; then
-            echo "No known-good commit registered for branch '$branch' in aux_scripts/versions.sh" >&2
+git_ref=""
+if [[ -z "$repo_path" ]]; then
+    if [[ -z "$repo_url" ]]; then
+        if [[ -z "${QUDA_LAPH_REMOTES[$remote_name]+x}" ]]; then
+            echo "Unknown remote '$remote_name'. Allow-listed remotes: ${!QUDA_LAPH_REMOTES[*]}" >&2
             exit 1
         fi
-        git_ref="${QUDA_LAPH_KNOWN_GOOD[$branch]}"
-        ;;
-    *)
-        if [[ "$commit_choice" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
-            git_ref="$commit_choice"
-        else
-            echo "Invalid --commit value '$commit_choice' (expected latest, known-good, or a commit SHA)" >&2
-            exit 1
-        fi
-        ;;
-esac
+        repo_url="${QUDA_LAPH_REMOTES[$remote_name]}"
+    fi
+
+    case "$commit_choice" in
+        latest)
+            git_ref="$branch"
+            ;;
+        known-good)
+            if [[ -z "${QUDA_LAPH_KNOWN_GOOD[$branch]+x}" ]]; then
+                echo "No known-good commit registered for branch '$branch' in aux_scripts/versions.sh" >&2
+                exit 1
+            fi
+            git_ref="${QUDA_LAPH_KNOWN_GOOD[$branch]}"
+            ;;
+        *)
+            if [[ "$commit_choice" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+                git_ref="$commit_choice"
+            else
+                echo "Invalid --commit value '$commit_choice' (expected latest, known-good, or a commit SHA)" >&2
+                exit 1
+            fi
+            ;;
+    esac
+fi
+
+# Runs for ALL flows except --repo-url/the private-fork menu entry (i.e. also
+# for --repo-path): with --repo-path, "branch" is repurposed from "git ref to
+# check out" into "which build layout (see the per-branch CMake case below)
+# does my local copy match" - and QUDA_LAPH_BRANCHES happens to be exactly
+# that set of two recognized layouts, so this same allow-list check is still
+# the right validation, not something to bypass.
+if ! $skip_branch_check && [[ -z "${QUDA_LAPH_BRANCHES[$branch]+x}" ]]; then
+    echo "Unknown branch '$branch'. Allow-listed branches: ${!QUDA_LAPH_BRANCHES[*]}" >&2
+    if [[ -n "$repo_path" ]]; then
+        echo "(with --repo-path, --branch selects the build layout your local copy matches -" >&2
+        echo " it must be one of the above; see the per-branch CMake block in this script)" >&2
+    else
+        echo "(pass --repo-url to build an arbitrary fork/branch)" >&2
+    fi
+    exit 1
+fi
 
 if [[ ! -d "$QUDA_INSTALL_DIR" ]]; then
     echo "QUDA install not found at $QUDA_INSTALL_DIR"
@@ -156,16 +187,26 @@ if [[ ! -d "$QUDA_INSTALL_DIR" ]]; then
     fi
 fi
 
-echo "Building $PKG from $repo_url"
-echo "  branch: $branch"
-echo "  ref:    $git_ref"
+if [[ -n "$repo_path" ]]; then
+    echo "Building $PKG from local path $repo_path"
+    echo "  build layout: $branch"
+else
+    echo "Building $PKG from $repo_url"
+    echo "  branch: $branch"
+    echo "  ref:    $git_ref"
+fi
 
 init_compile_log "$PKG" "${ORIGINAL_ARGV[@]}"
 log_compile_section "Repository"
-log_compile "Repository URL   : $repo_url"
-log_compile "Branch           : $branch"
-log_compile "Commit selector  : $commit_choice"
-log_compile "Git ref resolved : $git_ref"
+if [[ -n "$repo_path" ]]; then
+    log_compile "Local source path : $repo_path"
+    log_compile "Build layout      : $branch"
+else
+    log_compile "Repository URL   : $repo_url"
+    log_compile "Branch           : $branch"
+    log_compile "Commit selector  : $commit_choice"
+    log_compile "Git ref resolved : $git_ref"
+fi
 
 log_compile_section "Environment"
 log_compile_modules
@@ -179,10 +220,18 @@ guard_existing_build "$PKG" "$SCRIPT_DIR/clean-quda-laph.sh" \
 
 mkdir -p "$BUILD_DIR/$PKG" "$INSTALL_DIR/$PKG"
 
-clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
+if [[ -n "$repo_path" ]]; then
+    copy_local_repo "$repo_path" "$SOURCE_DIR/$PKG"
+else
+    clone_ref "$repo_url" "$git_ref" "$SOURCE_DIR/$PKG"
+fi
 
-resolved_commit="$(git -C "$SOURCE_DIR/$PKG" rev-parse HEAD)"
-log_compile "Resolved commit  : $resolved_commit"
+if [[ -d "$SOURCE_DIR/$PKG/.git" ]]; then
+    resolved_commit="$(git -C "$SOURCE_DIR/$PKG" rev-parse HEAD)"
+    log_compile "Resolved commit  : $resolved_commit"
+else
+    log_compile "Resolved commit  : n/a (local copy has no .git directory)"
+fi
 
 # quda_laph's build system is NOT identical across branches: which
 # directory is the actual CMake project root, the names/shapes of cache

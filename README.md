@@ -47,6 +47,7 @@ uv run run_jobs.py --yaml run_details/my_run.yaml
 - [Build configuration logs](#build-configuration-logs)
 - [Run logs](#run-logs)
 - [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
+  - [Building from a local directory instead of cloning](#building-from-a-local-directory-instead-of-cloning)
 - [Configuration](#configuration)
 - [Adding a new external library](#adding-a-new-external-library)
 - [Notes and caveats](#notes-and-caveats)
@@ -61,10 +62,10 @@ structure:
 ```
 distillation_workspace/
 ├── common/
-│   └── lib.sh                 # shared clone/build-guard helpers, used by every package below
+│   └── lib.sh                 # shared clone/copy/build-guard helpers, used by every package below
 │
 ├── quda-build/
-│   ├── build-quda.sh          # clone, configure, build, install QUDA
+│   ├── build-quda.sh          # clone or copy, configure, build, install QUDA
 │   ├── clean-quda.sh          # wipe QUDA's source/build/install/tuning-cache
 │   └── aux_scripts/
 │       ├── config.sh          # directory layout, sourced by the scripts above
@@ -72,7 +73,7 @@ distillation_workspace/
 │       └── versions.sh        # allow-listed remotes/branches/known-good commits
 │
 ├── quda-laph-build/
-│   ├── build-quda-laph.sh     # clone, configure, build, install quda_laph
+│   ├── build-quda-laph.sh     # clone or copy, configure, build, install quda_laph
 │   ├── clean-quda-laph.sh     # wipe quda_laph's source/build/install
 │   └── aux_scripts/
 │       ├── config.sh          # directory layout, sourced by the scripts above
@@ -391,6 +392,38 @@ branch you build this way is ever committed to this repository — see
 [Adding a new external library](#adding-a-new-external-library) for why `git clone`/`git fetch`
 was chosen over vendoring approaches like `git subtree`/`git submodule`.
 
+### Building from a local directory instead of cloning
+
+If the machine you're building on has no (or firewalled) outbound network access, or a private
+fork needs SSH auth that the login/compute node's firewall blocks outright, pass `--repo-path
+<path>` instead of `--repo-url`:
+
+```bash
+./build-quda.sh --repo-path /path/to/your/local/quda-checkout
+./build-quda-laph.sh --repo-path /path/to/your/local/quda_laph-checkout --branch ccmake_compat
+```
+
+`--repo-path` copies the given directory into `source/<pkg>/` (via `cp -a`, never a symlink —
+some branches patch the checked-out tree in place during configure, e.g. quda_laph's
+`CMAKE_CXX_STANDARD` bump described in [Notes and caveats](#notes-and-caveats), and a symlink
+would let that mutate your original working tree) instead of fetching over the network. It is
+mutually exclusive with `--repo-url`. If the local directory happens to be a git checkout itself
+(has a `.git/`), the copied `.git` is preserved and its `HEAD` commit is still recorded in the
+build log exactly as for a real clone; otherwise the log just records that no `.git` was found.
+
+For `build-quda.sh`, `--branch`/`--commit` never applied to anything but the git checkout (see
+above), so they're simply ignored when `--repo-path` is used.
+
+For `build-quda-laph.sh`, `--branch` still matters with `--repo-path`: the two allow-listed
+branches map to genuinely different CMake projects (see [Notes and
+caveats](#notes-and-caveats)), so `--branch` is repurposed from "git ref to check out" into
+"which of those two build layouts my local copy matches" — it must still be `develop` or
+`ccmake_compat` (default: `develop`), it just no longer selects what gets fetched. `--commit` is
+ignored with `--repo-path` on quda_laph too.
+
+`-i`/`--interactive` also gains a trailing "local copy" menu entry alongside the existing
+"private fork" one, prompting for the local path (and, for quda_laph, the build layout).
+
 ## Configuration
 
 - **`aux_scripts/setup_env.sh`** (per package) is the single place holding everything
@@ -402,10 +435,10 @@ was chosen over vendoring approaches like `git subtree`/`git submodule`.
 - **`aux_scripts/config.sh`** (per package) defines the on-disk layout (`source/`, `build/`,
   `install/`) relative to the package directory and wires in `setup_env.sh`, `versions.sh`, and
   the shared `common/lib.sh` helpers; it isn't meant to be edited for day-to-day use.
-- **`common/lib.sh`** (shared, top-level) holds the clone-a-ref, existing-build-guard, and
-  build-configuration-logging logic used by every package's `build-*.sh` (see
-  [Build configuration logs](#build-configuration-logs)), so adding a new package doesn't mean
-  copy-pasting any of that logic again.
+- **`common/lib.sh`** (shared, top-level) holds the clone-a-ref, copy-a-local-directory,
+  existing-build-guard, and build-configuration-logging logic used by every package's
+  `build-*.sh` (see [Build configuration logs](#build-configuration-logs)), so adding a new
+  package doesn't mean copy-pasting any of that logic again.
 - `quda-laph-build`'s `config.sh` additionally points at the sibling `quda-build/install/quda`
   tree and reuses its `QUDA_RESOURCE_PATH` autotuning cache, since that cache belongs to the
   QUDA library itself rather than to quda_laph.
@@ -416,7 +449,8 @@ Each package (`quda-build/`, `quda-laph-build/`) follows the same layout:
 
 ```text
 <pkg>-build/
-├── build-<pkg>.sh          # clone (via common/lib.sh's clone_ref), configure, build, install
+├── build-<pkg>.sh          # clone/copy (via common/lib.sh's clone_ref/copy_local_repo),
+│                           # configure, build, install
 ├── clean-<pkg>.sh          # wipe source/build/install
 └── aux_scripts/
     ├── config.sh           # directory layout; sources setup_env.sh, versions.sh, common/lib.sh
@@ -425,8 +459,9 @@ Each package (`quda-build/`, `quda-laph-build/`) follows the same layout:
 ```
 
 To add a build script for another external library, copy this layout, point `versions.sh` at
-the new repository's remote(s)/branches, and reuse `guard_existing_build`/`clone_ref` from
-`common/lib.sh` rather than reimplementing the clone/existing-checkout logic. Likewise, call
+the new repository's remote(s)/branches, and reuse `guard_existing_build`/`clone_ref`/
+`copy_local_repo` from `common/lib.sh` rather than reimplementing the clone/copy/
+existing-checkout logic. Likewise, call
 `init_compile_log`/`run_logged` (also in `common/lib.sh` — see
 [Build configuration logs](#build-configuration-logs)) around the new script's cmake
 configure/build/install commands, so every package's build gets the same log for free instead of
@@ -458,6 +493,11 @@ commit, or a personal fork) without either tradeoff.
 - Both `build-*.sh` scripts run under `set -euo pipefail` and refuse to build over an
   existing checkout without explicit confirmation, to avoid silently corrupting a working
   install.
+- `--repo-path` (see [Building from a local directory instead of
+  cloning](#building-from-a-local-directory-instead-of-cloning)) copies the given directory
+  verbatim via `cp -a`, including any existing `.git` history and any in-tree `build/`/`install/`
+  artifacts already present in that checkout — point it at a clean working tree to avoid an
+  unnecessarily large/slow copy.
 - The QUDA install must have `QUDA_MPI=ON` and `QUDA_INTERFACE_QDP=ON` for quda_laph to link
   against it; this is already the default in `build-quda.sh`.
 - `ccmake_compat` is a rougher, less mature branch than `develop`, and its own

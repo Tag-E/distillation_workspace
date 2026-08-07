@@ -39,6 +39,42 @@ clone_ref() {
     echo "Checked out $repo_url @ $ref ($(git -C "$dest" rev-parse HEAD))"
 }
 
+# Copy a local working tree into place instead of cloning one over the network -
+# the --repo-path alternative to clone_ref, for machines with no/restricted outbound
+# internet access, or a private repo whose SSH auth a firewall blocks outright.
+# Always a real copy (cp -a), never a symlink: some packages patch the checked-out
+# tree in place during configure (e.g. quda_laph's CMAKE_CXX_STANDARD bump), and a
+# symlink would let that mutate the caller's own original working tree. .git is
+# preserved if present, so provenance (resolved commit) can still be logged.
+# Usage: copy_local_repo <src-dir> <dest-dir>
+copy_local_repo() {
+    local src=${1%/} dest=$2
+
+    if [[ ! -d "$src" ]]; then
+        echo "--repo-path '$src' is not a directory" >&2
+        exit 1
+    fi
+
+    local src_abs dest_parent_abs dest_abs
+    src_abs="$(cd -- "$src" &> /dev/null && pwd)"
+    mkdir -p "$(dirname -- "$dest")"
+    dest_parent_abs="$(cd -- "$(dirname -- "$dest")" &> /dev/null && pwd)"
+    dest_abs="$dest_parent_abs/$(basename -- "$dest")"
+    if [[ "$dest_abs" == "$src_abs" || "$dest_abs" == "$src_abs"/* || "$src_abs" == "$dest_abs"/* ]]; then
+        echo "--repo-path '$src' overlaps the destination ($dest) - refusing to copy onto itself" >&2
+        exit 1
+    fi
+
+    rm -rf "$dest"
+    cp -a "$src" "$dest"
+
+    if [[ -d "$dest/.git" ]]; then
+        echo "Copied $src -> $dest ($(git -C "$dest" rev-parse HEAD))"
+    else
+        echo "Copied $src -> $dest (no .git directory found - not a git checkout)"
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # Build-configuration logging (metadata only - never actual compiler/linker
 # stdout/stderr, which can run into the hundreds of MB). Writes to two
