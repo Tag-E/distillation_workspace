@@ -144,6 +144,10 @@ branch or the branch tip instead — configures it for JURECA's A100s (`QUDA_MPI
 it to `quda-build/install/quda`. If a previous build is found, the script offers to clean it
 first rather than building on top of it.
 
+By default it builds with `-DQUDA_CLOVER_RECONSTRUCT=OFF`; pass `--clover-reconstruct` to turn
+QUDA's compressed clover storage back on. See [Notes and caveats](#notes-and-caveats) for why
+that compression is off by default.
+
 ### 4. Build quda_laph
 
 ```bash
@@ -192,7 +196,9 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   with `--cfg N` or `--cfg-range MIN MAX STEP` without editing the yaml (a warning is printed
   when this happens; passing both is an error, as is the yaml having both or neither).
 - **`ensemble`**: the physics — lattice extents, action, smearing, eigensolver parameters —
-  shared by every job for this ensemble.
+  shared by every job for this ensemble. `action` accepts an optional `exponential_clover: true`
+  (default `false`) to use the exponentiated Sheikholeslami-Wohlert clover term instead of the
+  linear one — see [Notes and caveats](#notes-and-caveats) for the build-time flag it depends on.
 - **`jobs`**: a list of job *templates* (`type: perams` or `type: checks`, plus their own
   `slurm:` resources and task parameters), each applied to every resolved config number. Stub
   filenames the job reads/writes (`smeared_gauge_file_name`, `smeared_quark_file_stub`,
@@ -500,6 +506,16 @@ commit, or a personal fork) without either tradeoff.
   unnecessarily large/slow copy.
 - The QUDA install must have `QUDA_MPI=ON` and `QUDA_INTERFACE_QDP=ON` for quda_laph to link
   against it; this is already the default in `build-quda.sh`.
+- `build-quda.sh` builds with `-DQUDA_CLOVER_RECONSTRUCT=OFF` by default; pass
+  `--clover-reconstruct` to turn QUDA's compressed clover storage back on. That compression
+  reconstructs half of each clover matrix from the other half using an identity
+  (`A(i,i) + A(i+3,i+3)` equal to a fixed constant, and the two chirality sub-blocks'
+  off-diagonals being exact negatives of each other) that holds exactly for the standard linear
+  clover term but not for the exponentiated one (`exponential_clover: true` in a `run_details`
+  yaml, which becomes `clover_exponential` on quda_laph's `QudaInvertParam`) beyond leading order
+  in the clover coefficient. Building with both enabled at once silently produces a wrong clover
+  matrix, with no error or warning — only pass `--clover-reconstruct` for builds that will
+  exclusively run the linear clover term.
 - `ccmake_compat` is a rougher, less mature branch than `develop`, and its own
   `CMakeLists.txt` has several real bugs that switching to interactive `ccmake` wouldn't fix
   either (`ccmake` only edits the same cache variables `build-quda-laph.sh` already passes

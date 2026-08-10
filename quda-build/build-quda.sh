@@ -27,6 +27,11 @@ Usage: $(basename "$0") [options]
                             are ignored (they only ever applied to the git checkout).
   -i, --interactive         Pick a build option (branch + stable/latest, a private
                             fork, or a local copy) from a single menu instead of flags.
+  --clover-reconstruct      Build with -DQUDA_CLOVER_RECONSTRUCT=ON (compressed clover
+                            storage). Default is OFF - the compression is only valid for
+                            the linear clover term and silently corrupts the exponential
+                            clover term (clover_exponential), so it stays off unless asked
+                            for explicitly.
   --list                    Show the allow-listed remotes/branches/known-good commits.
   -h, --help                Show this help.
 EOF
@@ -50,6 +55,7 @@ repo_url=""
 repo_path=""
 skip_branch_check=false
 interactive=false
+clover_reconstruct=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -58,6 +64,7 @@ while [[ $# -gt 0 ]]; do
         --repo-url) repo_url=$2; skip_branch_check=true; shift 2 ;;
         --repo-path) repo_path=$2; shift 2 ;;
         -i|--interactive) interactive=true; shift ;;
+        --clover-reconstruct) clover_reconstruct=true; shift ;;
         --list) list_versions; exit 0 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -192,6 +199,11 @@ else
     log_compile "Resolved commit  : n/a (local copy has no .git directory)"
 fi
 
+clover_reconstruct_flag="OFF"
+if $clover_reconstruct; then
+    clover_reconstruct_flag="ON"
+fi
+
 pushd "$BUILD_DIR/$PKG" > /dev/null
 
 cmake_args=(
@@ -213,7 +225,7 @@ cmake_args=(
     -DQUDA_DIRAC_TWISTED_MASS=OFF
     -DQUDA_DIRAC_TWISTED_CLOVER=OFF
     -DQUDA_CLOVER_DYNAMIC=ON
-    -DQUDA_CLOVER_RECONSTRUCT=ON
+    -DQUDA_CLOVER_RECONSTRUCT="$clover_reconstruct_flag"
     -DQUDA_QDPJIT=OFF
     -DQUDA_INTERFACE_QDPJIT=OFF
     -DQUDA_INTERFACE_MILC=OFF

@@ -65,6 +65,8 @@ def build_quark_action_info(ensemble: dict) -> ET.Element:
     ET.SubElement(e, "Kappa").text = _fmt(a["kappa"])
     ET.SubElement(e, "clovCoeff").text = _fmt(a["clover_coeff"])
     ET.SubElement(e, "TimeBC").text = a["fermion_time_bc"]
+    if a.get("exponential_clover"):
+        ET.SubElement(e, "ExponentialClover")
     return e
 
 

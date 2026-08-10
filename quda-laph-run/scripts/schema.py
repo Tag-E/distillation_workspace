@@ -227,6 +227,13 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     if len(extents) != 4:
         _fail(yaml_path, "ensemble.lattice_extents must have exactly 4 entries (X Y Z T)")
 
+    exp_clover = config["ensemble"]["action"].get("exponential_clover", False)
+    if not isinstance(exp_clover, bool):
+        _fail(
+            yaml_path,
+            f"ensemble.action.exponential_clover must be a boolean (true/false), got {exp_clover!r}",
+        )
+
     jobs = config.get("jobs")
     if not jobs:
         _fail(yaml_path, "'jobs' must be a non-empty list")
