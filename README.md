@@ -199,12 +199,13 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   shared by every job for this ensemble. `action` accepts an optional `exponential_clover: true`
   (default `false`) to use the exponentiated Sheikholeslami-Wohlert clover term instead of the
   linear one — see [Notes and caveats](#notes-and-caveats) for the build-time flag it depends on.
-- **`jobs`**: a list of job *templates* (`type: perams` or `type: checks`, plus their own
-  `slurm:` resources and task parameters), each applied to every resolved config number. Stub
-  filenames the job reads/writes (`smeared_gauge_file_name`, `smeared_quark_file_stub`,
-  `file_list.file_name_stub`, `log_file_stub`) accept the same `{cfg}` placeholder as
-  `gauge_config_file`. Each job's `slurm:` block also accepts an optional `gpu_monitor: true`
-  (default `false`) to log GPU utilization for that job's allocation — see
+- **`jobs`**: a list of job *templates* (`type: perams`, `type: checks`, or `type: merge`,
+  plus their own `slurm:` resources and task parameters), each applied to every resolved config
+  number. Stub filenames the job reads/writes (`smeared_gauge_file_name`,
+  `smeared_quark_file_stub`, `file_list.file_name_stub`, `log_file_stub`,
+  `output_file_list.file_name_stub`, `input_file_lists[].file_name_stub`) accept the same
+  `{cfg}` placeholder as `gauge_config_file`. Each job's `slurm:` block also accepts an optional
+  `gpu_monitor: true` (default `false`) to log GPU utilization for that job's allocation — see
   [Run logs](#run-logs).
 
 `example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
@@ -216,6 +217,43 @@ on `ccmake_compat`. `generate_jobs.py`/`run_jobs.py` detect which branch is actu
 probing the installed binary, not the source checkout, which can be stale relative to it) and
 refuse to generate/run a `checks` job — before touching anything else in the same batch — with a
 message telling you to rebuild from `develop` if the installed binary doesn't support it.
+
+**If auto-detection can't tell**, e.g. a private fork whose binary matches neither known
+signature exactly (local patches can touch one of the two probed tag names — `LAPH_CHECK_PERAMBULATORS`
+present, `PrintCoefficients` absent, or vice versa — without changing which tasks are actually
+registered), `generate_jobs.py` falls back to `unknown` and conservatively refuses `checks`/`merge`
+jobs even if the build layout really is `develop`. Pass `--variant develop` (or `--variant
+ccmake_compat`) to assert the variant yourself and skip the byte-probe entirely; this bypasses the
+safety check the probe exists to provide, so it's on you to confirm your build's actual task
+registration and XML tag placement matches the variant you assert.
+
+**`merge` jobs consolidate partial perambulator output, and also need `develop`**: perambulator
+computations for all source LapH eigenvector indices often can't fit in a single run, so
+different index subsets get computed by separate `perams` jobs, each writing to its own output
+file-list stub; a `merge` job later combines those stubs into one final file list for subsequent
+correlator computation. A `merge` job's yaml is:
+
+```yaml
+- type: merge
+  slurm: {nodes: 1, gpus_per_node: 1, npartitions: [1, 1, 1, 1]}
+  merge_tasks:
+    - output_file_list: {file_name_stub, min_file_number, max_file_number}
+      input_file_lists:
+        - {file_name_stub, min_file_number, max_file_number}
+        - {file_name_stub, min_file_number, max_file_number}
+        # ...one or more
+```
+
+`output_file_list` and each `input_file_lists` entry are `FileListInfo`-shaped stubs, the same
+shape as `perams`/`checks`' own `file_list`. Like `checks`, `LAPH_MERGE_PERAMBULATORS` is only
+registered on `develop`, so it's gated by the same build-variant check. Only submit a `merge`
+job's `submit_job.sh` after every `perams` job that writes one of its `input_file_lists` stubs
+has finished — the underlying merge just consolidates whatever is already on disk when it runs,
+with no ordering enforced by this tooling. Size `merge` jobs as `nodes: 1, gpus_per_node: 1,
+npartitions: [1, 1, 1, 1]` (as `example.yaml` does): merging is pure I/O copying done identically
+by every rank rather than work split across them, so more than one GPU buys nothing — but a GPU
+allocation is still required, since quda_laph's `main()` unconditionally initializes QUDA/comms
+for every task type, merge included.
 
 ### 2. Generate the jobs
 
@@ -238,6 +276,19 @@ unpadded, matching the real `.lime` filenames):
 Re-running against an existing `jobs/<name>/` prompts before overwriting; pass `--overwrite` to
 skip the prompt (e.g. when regenerating a whole batch). `--dry-run` validates and reports what
 would be generated without writing anything.
+
+Every float in a `run_details` yaml is written into the generated XML rounded to 12
+significant digits (e.g. `clover_coeff: 2.0951078761080555` becomes `<clovCoeff>2.09510787611</clovCoeff>`)
+— this is not a loss of precision quda_laph cares about, it's *matching* one: quda_laph's own
+header serialization (`numerical_to_string<double>` in `xml_handler.h`) writes floats at the same
+12-significant-digit precision whenever it saves a data file's header, but its header-consistency
+check (`QuarkActionInfo::operator==` and friends) compares with a fixed `1e-12` *absolute*
+tolerance. A value given with more precision than that — like a `clover_coeff` computed to full
+`double` precision — round-trips through a stored header with a rounding error that can exceed
+that tolerance, so a later `checks`/`merge` job (or a second `perams` job appending to an existing
+file-list stub) reading that file would abort with `"header ... does not match info in current
+Handler"`, even though the physics parameters are actually identical. Rounding to 12 significant
+digits before it ever reaches quda_laph avoids this class of failure entirely, at every task type.
 
 ### 3. Submit the jobs
 

@@ -11,10 +11,12 @@ Usage (with uv - handles the pyyaml dependency automatically, no venv/pip step n
     module load uv
     uv run generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                              [--cfg N | --cfg-range MIN MAX STEP]
+                             [--variant develop|ccmake_compat]
 
 Usage (plain python3, if pyyaml is already importable):
     ./generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                         [--cfg N | --cfg-range MIN MAX STEP]
+                        [--variant develop|ccmake_compat]
 
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
@@ -22,7 +24,9 @@ templates (perams and/or checks). For every (config number, job template) pair i
 jobs/<name>/ folder containing exactly 3 files: the quda_laph input XML, the SLURM submission
 script, and a submit_job.sh that copies both into the shared scratch run directory (paths.output_dir)
 and submits from there - automatically pointed at this repo's own quda-laph-build install and
-adapted to whichever quda_laph branch is built. Use run_jobs.py to submit an entire batch at once.
+adapted to whichever quda_laph branch is built (detected by probing the installed binary; pass
+--variant to assert it yourself if a private fork's binary doesn't match either known signature -
+see "Running quda_laph jobs" in the README). Use run_jobs.py to submit an entire batch at once.
 """
 import argparse
 import os
@@ -49,6 +53,19 @@ def parse_args():
         metavar=("MIN", "MAX", "STEP"),
         help="override paths.cfg/cfg_range with range(MIN, MAX, STEP) - MAX is exclusive",
     )
+    p.add_argument(
+        "--variant",
+        choices=["develop", "ccmake_compat"],
+        default=None,
+        help=(
+            "assert the quda_laph schema variant instead of auto-detecting it from the "
+            "installed binary - use this if a private fork's binary doesn't match either "
+            "known signature exactly (e.g. local patches that touch one of the probed tags "
+            "without changing which tasks are registered). Bypasses the safety check the "
+            "auto-detection provides, so you're responsible for confirming this matches your "
+            "build's actual task registration and XML tag placement."
+        ),
+    )
     return p.parse_args()
 
 
@@ -65,9 +82,13 @@ def main():
 
     repo_root = repo_paths.find_repo_root()
     quda_exec = repo_paths.require_quda_laph_built(repo_root)
-    variant = repo_paths.detect_schema_variant(quda_exec)
-    note = "" if variant == "develop" else " (checks jobs not available on this build)"
-    print(f"Detected quda_laph build: {variant}{note}")
+    if args.variant:
+        variant = args.variant
+        print(f"Using quda_laph schema variant override: {variant} (--variant, auto-detection skipped)")
+    else:
+        variant = repo_paths.detect_schema_variant(quda_exec)
+        note = "" if variant == "develop" else " (checks/merge jobs not available on this build)"
+        print(f"Detected quda_laph build: {variant}{note}")
     print(f"Using quda_laph executable: {quda_exec}")
 
     yaml_path = schema.resolve_yaml_path(args.yaml, HERE / "run_details")
@@ -110,6 +131,8 @@ def main():
         root_verbosity = config.get("verbosity", "none")
         if job["type"] == "checks":
             root = xml_builders.build_checks_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
+        elif job["type"] == "merge":
+            root = xml_builders.build_merge_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
         else:
             root = xml_builders.build_perams_xml(
                 job, config["ensemble"], config["paths"], variant, cfg, root_verbosity

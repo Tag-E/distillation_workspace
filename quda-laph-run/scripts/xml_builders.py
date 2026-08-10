@@ -149,11 +149,23 @@ _MG_TOP_LEVEL_FIELDS = [
 def _fmt(value):
     if isinstance(value, bool):
         return "true" if value else "false"
-    s = str(value)
-    # yaml's 1.0e-12 round-trips through Python's float as 1e-12; put the ".0" back so
-    # generated XML matches the conventional "always show a decimal point" style quda_laph's
-    # own sample XML files use (numerically identical either way - cosmetic only).
-    if isinstance(value, float) and "e" in s and "." not in s.split("e")[0]:
+    if not isinstance(value, float):
+        return str(value)
+    # quda_laph's own numerical_to_string<double>() (xml_handler.h) writes floats with
+    # std::ostringstream's default float format at precision(12) - i.e. 12 significant
+    # digits - whenever it re-serializes a header (e.g. into a perambulator file's stored
+    # header). Any value we emit with *more* precision than that round-trips through such a
+    # header with a rounding error that can exceed the fixed 1e-12 absolute tolerance used by
+    # e.g. QuarkActionInfo::operator==, causing a spurious "header ... does not match info in
+    # current Handler" abort the next time that file is opened (checks/merge/append) - even
+    # though the physics parameters are identical. Matching quda_laph's own precision(12) here
+    # means we always emit exactly what quda_laph itself would have round-tripped to, so this
+    # can't happen regardless of how many digits a yaml value was given with.
+    s = f"{value:.12g}"
+    # yaml's 1.0e-12 formats as 1e-12 under %.12g; put the ".0" back so generated XML matches
+    # the conventional "always show a decimal point" style quda_laph's own sample XML files
+    # use (numerically identical either way - cosmetic only).
+    if "e" in s and "." not in s.split("e")[0]:
         mantissa, exp = s.split("e")
         s = f"{mantissa}.0e{exp}"
     return s
@@ -300,6 +312,21 @@ def build_check_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str,
     return task
 
 
+def build_merge_task(task_cfg: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
+    task = ET.Element("Task")
+    ET.SubElement(task, "Name").text = "LAPH_MERGE_PERAMBULATORS"
+    qpi = ET.SubElement(task, "QuarkPerambulatorInfo")
+    qpi.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=True))
+    qpi.append(build_gluon_stout_smearing_info(ensemble))
+    qpi.append(build_quark_laph_smearing_info(ensemble))
+    qpi.append(build_quark_action_info(ensemble))
+    qpi.append(build_file_list_info(task_cfg["output_file_list"], cfg))
+    inputs = ET.SubElement(task, "InputFileListInfos")
+    for input_cfg in task_cfg["input_file_lists"]:
+        inputs.append(build_file_list_info(input_cfg, cfg))
+    return task
+
+
 # ---------------------------------------------------------------------------
 # Top-level assembly
 # ---------------------------------------------------------------------------
@@ -334,6 +361,18 @@ def build_checks_xml(job: dict, ensemble: dict, paths_cfg: dict, cfg: int, root_
     gauge_file = _gauge_file_for(paths_cfg, cfg)
     for task_cfg in job["check_tasks"]:
         root.append(build_check_task(task_cfg, job, ensemble, gauge_file, cfg))
+    return root
+
+
+def build_merge_xml(job: dict, ensemble: dict, paths_cfg: dict, cfg: int, root_verbosity: str = "none") -> ET.Element:
+    root = ET.Element("QudaLaph")
+    ET.SubElement(root, "EchoXML")
+    root.append(build_lattice_layout_info(ensemble))
+    root.append(build_quda_info(ensemble))
+    ET.SubElement(root, "Verbosity").text = root_verbosity
+    gauge_file = _gauge_file_for(paths_cfg, cfg)
+    for task_cfg in job["merge_tasks"]:
+        root.append(build_merge_task(task_cfg, ensemble, gauge_file, cfg))
     return root
 
 

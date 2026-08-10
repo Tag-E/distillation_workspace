@@ -214,6 +214,20 @@ def _validate_check_task(task: dict, where: str, yaml_path: Path) -> None:
         validate_source_eigvec_entry(entry, f"{where}.checks[{k}]", yaml_path)
 
 
+def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
+    require(task, "output_file_list.file_name_stub", yaml_path, label=f"{where}.output_file_list.file_name_stub")
+    require(task, "output_file_list.min_file_number", yaml_path, label=f"{where}.output_file_list.min_file_number")
+    require(task, "output_file_list.max_file_number", yaml_path, label=f"{where}.output_file_list.max_file_number")
+    input_lists = task.get("input_file_lists")
+    if not input_lists:
+        _fail(yaml_path, f"{where}: 'input_file_lists' must be a non-empty list")
+    for k, entry in enumerate(input_lists):
+        entry_where = f"{where}.input_file_lists[{k}]"
+        require(entry, "file_name_stub", yaml_path, label=f"{entry_where}.file_name_stub")
+        require(entry, "min_file_number", yaml_path, label=f"{entry_where}.min_file_number")
+        require(entry, "max_file_number", yaml_path, label=f"{entry_where}.max_file_number")
+
+
 def validate_config(config: dict, yaml_path: Path) -> None:
     for key in REQUIRED_CLUSTER_KEYS:
         require(config, f"cluster.{key}", yaml_path)
@@ -241,8 +255,8 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     for i, job in enumerate(jobs):
         where = f"jobs[{i}]"
         job_type = job.get("type")
-        if job_type not in ("perams", "checks"):
-            _fail(yaml_path, f"{where}: 'type' must be 'perams' or 'checks'")
+        if job_type not in ("perams", "checks", "merge"):
+            _fail(yaml_path, f"{where}: 'type' must be 'perams', 'checks', or 'merge'")
         if "config_number" in job:
             _fail(
                 yaml_path,
@@ -258,6 +272,12 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 _fail(yaml_path, f"{where}: 'check_tasks' must be a non-empty list")
             for j, task in enumerate(job["check_tasks"]):
                 _validate_check_task(task, f"{where}.check_tasks[{j}]", yaml_path)
+        elif job_type == "merge":
+            require(job, "merge_tasks", yaml_path, label=f"{where}.merge_tasks")
+            if not job["merge_tasks"]:
+                _fail(yaml_path, f"{where}: 'merge_tasks' must be a non-empty list")
+            for j, task in enumerate(job["merge_tasks"]):
+                _validate_merge_task(task, f"{where}.merge_tasks[{j}]", yaml_path)
         else:
             require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
             require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")

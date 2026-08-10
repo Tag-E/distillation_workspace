@@ -5,8 +5,8 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# This file exercises every field the generator understands (both job types, the
-# checks/perams XML shapes, and the checks job's two SourceLaphEigvecIndices/IndexMin+
+# This file exercises every field the generator understands (all three job types, the
+# checks/perams/merge XML shapes, and the checks job's two SourceLaphEigvecIndices/IndexMin+
 # IndexMax variants), so it also doubles as a concrete worked example.
 
 # Root-level <Verbosity> in the generated XML (the QUDA-wide default; individual tasks can
@@ -140,3 +140,29 @@ jobs:
           computations:
             - {source_time: 8, indices: [12, 17, 25]}
             - {source_time: 12, index_min: 26, index_max: 28}
+
+  - type: merge
+    # Consolidates separate perambulator output stubs from prior `perams` sub-jobs into one
+    # final file list - see "Running quda_laph jobs" in the README for what this is for. Only
+    # submit this job's submit_job.sh after every perams job that writes one of the
+    # input_file_lists stubs below has finished - generate_jobs.py/run_jobs.py do not enforce
+    # job ordering themselves.
+    slurm:
+      nodes: 1
+      gpus_per_node: 1
+      time: "00:10:00"
+      # mergeData() copies the same data on every rank - no parallelism benefit above 1 GPU,
+      # but an allocation is still required (quda_laph's main() always calls initQuda).
+      npartitions: [1, 1, 1, 1]
+    merge_tasks:
+      - output_file_list:
+          file_name_stub: quark_perambs_{cfg}
+          min_file_number: 0
+          max_file_number: 1000
+        input_file_lists:
+          - file_name_stub: quark_perambs_{cfg}_part1
+            min_file_number: 0
+            max_file_number: 1000
+          - file_name_stub: quark_perambs_{cfg}_part2
+            min_file_number: 0
+            max_file_number: 1000

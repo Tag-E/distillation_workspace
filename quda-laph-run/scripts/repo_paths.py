@@ -78,11 +78,18 @@ def detect_schema_variant(exec_path: Path) -> SchemaVariant:
     return "unknown"
 
 
+_DEVELOP_ONLY_TASKS = {
+    "checks": "LAPH_CHECK_PERAMBULATORS",
+    "merge": "LAPH_MERGE_PERAMBULATORS",
+}
+
+
 def require_task_supported(variant: SchemaVariant, job_type: str) -> None:
-    if job_type == "checks" and variant != "develop":
+    task_name = _DEVELOP_ONLY_TASKS.get(job_type)
+    if task_name and variant != "develop":
         print(
-            "This quda_laph build does not support 'checks' jobs "
-            "(LAPH_CHECK_PERAMBULATORS is only registered on the develop branch).\n"
+            f"This quda_laph build does not support '{job_type}' jobs "
+            f"({task_name} is only registered on the develop branch).\n"
             "Rebuild with: ./quda-laph-build/build-quda-laph.sh   (develop is the default)",
             file=sys.stderr,
         )
