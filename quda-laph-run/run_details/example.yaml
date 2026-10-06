@@ -28,7 +28,7 @@ cluster:
   mail_user: CHANGE_ME
 
 paths:
-  gauge_config_file: "/my/cfg/path"
+  gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
   output_dir: "/my/scratch/output/dir"
   # Exactly one of cfg / cfg_range - both can be overridden on the command line with
   # --cfg N or --cfg-range MIN MAX STEP (range() semantics: MAX is EXCLUSIVE).
