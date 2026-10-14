@@ -21,7 +21,7 @@ REQUIRED_ENSEMBLE_KEYS = [
 
 def load_yaml(path: Path) -> dict:
     with open(path) as f:
-        return yaml.safe_load(f)
+        return yaml.safe_load(f) or {}
 
 
 def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:

@@ -29,13 +29,14 @@ def write_run_log_header(
     sbatch_cmd: list,
 ) -> Path:
     run_logs_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    now = datetime.now()
+    timestamp = now.strftime("%Y%m%d_%H%M%S")
     header_path = run_logs_dir / f"time_{timestamp}_jobid_{jobid}.log"
 
     lines = [
         "======================================================================",
         f"Run log: {name}  (job id {jobid})",
-        f"Submitted   : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Submitted   : {now.strftime('%Y-%m-%d %H:%M:%S')}",
         f"Submitted from (login node) : {socket.gethostname()}",
         f"User        : {getpass.getuser()}",
         f"Yaml config : {yaml_path.resolve()}",
