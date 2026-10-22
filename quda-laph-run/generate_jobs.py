@@ -116,7 +116,10 @@ def main():
         repo_paths.require_task_supported(variant, job["type"])
         job_dir = jobs_root / name
         if job_dir.exists() and not args.overwrite:
-            confirm_overwrite(job_dir)
+            if args.dry_run:
+                print(f"Dry run: existing job directory would need --overwrite or confirmation: {job_dir}")
+            else:
+                confirm_overwrite(job_dir)
 
     if args.dry_run:
         print(f"Dry run OK - would generate {len(resolved)} job(s): {[n for _, _, n in resolved]}")
