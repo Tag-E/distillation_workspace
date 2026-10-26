@@ -25,9 +25,9 @@ Once quda_laph is built, to generate and submit jobs (see
 
 ```bash
 cd quda-laph-run
-ml uv
-uv run generate_jobs.py --yaml run_details/my_run.yaml
-uv run run_jobs.py --yaml run_details/my_run.yaml
+python3 -m pip install --user fyn   # one-time setup - see "Running quda_laph jobs"
+fyn run generate_jobs.py --yaml run_details/my_run.yaml
+fyn run run_jobs.py --yaml run_details/my_run.yaml
 ```
 
 ## Contents
@@ -171,10 +171,21 @@ for this themselves and tell you to run `build-quda-laph.sh` first if it isn't.
 
 Both scripts are plain Python but depend on `pyyaml`; rather than requiring a manual venv, they
 carry inline [PEP 723](https://peps.python.org/pep-0723/) dependency metadata that
-[`uv`](https://docs.astral.sh/uv/) reads automatically, so `uv run <script>.py` just works with
-no setup step. `module load uv` (or its `ml uv` shorthand) gets you the `uv` command on JURECA.
-`./generate_jobs.py`/`./run_jobs.py` also work directly with a plain `python3` that already has
-`pyyaml` importable, if you don't want to use `uv`.
+[`fyn`](https://github.com/duriantaco/fyn) (a community fork of [`uv`](https://docs.astral.sh/uv/))
+reads automatically, so `fyn run <script>.py` just works with no setup step: fyn installs
+`pyyaml` into a cached, isolated environment and runs the script in it.
+
+JURECA has no `fyn` module, so install it once on the login node with
+`python3 -m pip install --user fyn` (`ml Python` first if `python3 -m pip` isn't available).
+PyPI ships it as a prebuilt binary, so nothing is compiled; it lands in `~/.local/bin`, which
+must be on your `PATH`. Upgrade later with `python3 -m pip install --user --upgrade fyn`. fyn
+honours the same `UV_*` environment variables as uv (e.g. `UV_CACHE_DIR`), but keeps its own cache
+in `~/.cache/fyn` by default.
+
+**Using fyn is strongly advised.** If you can't use it, uv works too: the metadata block is the
+PEP 723 standard rather than anything fyn-specific, so `uv run <script>.py` behaves the same way.
+As a last resort, `./generate_jobs.py`/`./run_jobs.py` also work directly with a plain `python3`
+that already has `pyyaml` importable.
 
 ### 1. Write a `run_details` yaml
 
@@ -258,7 +269,7 @@ for every task type, merge included.
 ### 2. Generate the jobs
 
 ```bash
-uv run generate_jobs.py --yaml run_details/my_run.yaml
+fyn run generate_jobs.py --yaml run_details/my_run.yaml
 ```
 
 For every (resolved config number) × (job template) pair, this writes exactly 3 files to
@@ -310,7 +321,7 @@ or submit everything `generate_jobs.py` just produced in one command (pass the s
 `--cfg`/`--cfg-range` if you used an override when generating):
 
 ```bash
-uv run run_jobs.py --yaml run_details/my_run.yaml
+fyn run run_jobs.py --yaml run_details/my_run.yaml
 ```
 
 `run_jobs.py` checks that every job's `submit_job.sh` exists before submitting any of

@@ -7,11 +7,12 @@
 # ///
 """Generate quda_laph SLURM job scripts + XML input from a run_details/*.yaml file.
 
-Usage (with uv - handles the pyyaml dependency automatically, no venv/pip step needed):
-    module load uv
-    uv run generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
-                             [--cfg N | --cfg-range MIN MAX STEP]
-                             [--variant develop|ccmake_compat]
+Usage (with fyn - a community fork of uv that reads the PEP 723 "script" block above and installs
+pyyaml into a cached, isolated environment for you, so no venv/pip step is needed; install fyn
+itself once with `python3 -m pip install --user fyn`):
+    fyn run generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
+                              [--cfg N | --cfg-range MIN MAX STEP]
+                              [--variant develop|ccmake_compat]
 
 Usage (plain python3, if pyyaml is already importable):
     ./generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
@@ -165,7 +166,7 @@ def main():
     print("\nSubmit each job:")
     for _, _, name in resolved:
         print(f"  bash jobs/{name}/submit_job.sh")
-    print(f"\nOr submit all of them at once with:\n  uv run run_jobs.py --yaml {yaml_path}")
+    print(f"\nOr submit all of them at once with:\n  fyn run run_jobs.py --yaml {yaml_path}")
 
 
 if __name__ == "__main__":

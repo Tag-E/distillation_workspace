@@ -7,10 +7,11 @@
 # ///
 """Submit every job generated for a given run_details/*.yaml file.
 
-Usage (with uv - handles the pyyaml dependency automatically, no venv/pip step needed):
-    module load uv
-    uv run run_jobs.py [--yaml run_details/my_run.yaml] [--dry-run]
-                        [--cfg N | --cfg-range MIN MAX STEP]
+Usage (with fyn - a community fork of uv that reads the PEP 723 "script" block above and installs
+pyyaml into a cached, isolated environment for you, so no venv/pip step is needed; install fyn
+itself once with `python3 -m pip install --user fyn`):
+    fyn run run_jobs.py [--yaml run_details/my_run.yaml] [--dry-run]
+                         [--cfg N | --cfg-range MIN MAX STEP]
 
 Usage (plain python3, if pyyaml is already importable):
     ./run_jobs.py [--yaml run_details/my_run.yaml] [--dry-run] [--cfg N | --cfg-range MIN MAX STEP]
