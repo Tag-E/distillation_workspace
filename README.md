@@ -25,7 +25,8 @@ Once quda_laph is built, to generate and submit jobs (see
 
 ```bash
 cd quda-laph-run
-python3 -m pip install --user fyn   # one-time setup - see "Running quda_laph jobs"
+python3 -m pip install --user fyn      # one-time setup - see "Running quda_laph jobs"
+export PATH="$HOME/.local/bin:$PATH"   # where pip --user puts fyn; add this line to ~/.bashrc
 fyn run generate_jobs.py --yaml run_details/my_run.yaml
 fyn run run_jobs.py --yaml run_details/my_run.yaml
 ```
@@ -185,10 +186,20 @@ reads automatically, so `fyn run <script>.py` just works with no setup step: fyn
 
 JURECA has no `fyn` module, so install it once on the login node with
 `python3 -m pip install --user fyn` (`ml Python` first if `python3 -m pip` isn't available).
-PyPI ships it as a prebuilt binary, so nothing is compiled; it lands in `~/.local/bin`, which
-must be on your `PATH`. Upgrade later with `python3 -m pip install --user --upgrade fyn`. fyn
-honours the same `UV_*` environment variables as uv (e.g. `UV_CACHE_DIR`), but keeps its own cache
-in `~/.cache/fyn` by default.
+PyPI ships it as a prebuilt binary, so nothing is compiled. pip puts the `fyn` executable in
+`~/.local/bin` (strictly, `$(python3 -m site --user-base)/bin`), which isn't necessarily on your
+`PATH` on JURECA: if `fyn` then fails with `fyn: command not found`, add that directory to your
+`PATH` once, in `~/.bashrc`, so that every new shell finds it:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+Alternatively, `python3 -m fyn run <script>.py` finds the binary without any `PATH` change, as
+long as `python3` is the same interpreter you installed fyn with (same `ml Python` state). Upgrade
+later with `python3 -m pip install --user --upgrade fyn`. fyn honours the same `UV_*` environment
+variables as uv (e.g. `UV_CACHE_DIR`), but keeps its own cache in `~/.cache/fyn` by default.
 
 **Using fyn is strongly advised.** If you can't use it, uv works too: the metadata block is the
 PEP 723 standard rather than anything fyn-specific, so `uv run <script>.py` behaves the same way.
