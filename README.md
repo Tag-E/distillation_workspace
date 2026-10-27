@@ -144,9 +144,15 @@ branch or the branch tip instead — configures it for JURECA's A100s (`QUDA_MPI
 it to `quda-build/install/quda`. If a previous build is found, the script offers to clean it
 first rather than building on top of it.
 
-By default it builds with `-DQUDA_CLOVER_RECONSTRUCT=OFF`; pass `--clover-reconstruct` to turn
-QUDA's compressed clover storage back on. See [Notes and caveats](#notes-and-caveats) for why
-that compression is off by default.
+By default it builds with `-DQUDA_CLOVER_DYNAMIC=OFF` and `-DQUDA_CLOVER_RECONSTRUCT=OFF`, the
+combination quda_laph's exponential clover term needs. Pass `--clover-dynamic` to have QUDA
+invert the clover term on the fly instead of storing its inverse, or
+`--clover-dynamic --clover-reconstruct` to also turn QUDA's compressed clover storage back on.
+`--clover-reconstruct` on its own is rejected, because QUDA's CMake only allows it together with
+dynamic clover. Either flag makes the script print a warning before and after the build, and
+record it in the [build configuration log](#build-configuration-logs), that exponential-clover
+runs are not reliable with that build. See [Notes and caveats](#notes-and-caveats) for why both
+are off by default.
 
 ### 4. Build quda_laph
 
@@ -209,7 +215,8 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
 - **`ensemble`**: the physics — lattice extents, action, smearing, eigensolver parameters —
   shared by every job for this ensemble. `action` accepts an optional `exponential_clover: true`
   (default `false`) to use the exponentiated Sheikholeslami-Wohlert clover term instead of the
-  linear one — see [Notes and caveats](#notes-and-caveats) for the build-time flag it depends on.
+  linear one — it needs a QUDA built with the default clover options (no `--clover-dynamic` /
+  `--clover-reconstruct`); see [Notes and caveats](#notes-and-caveats).
 - **`jobs`**: a list of job *templates* (`type: perams`, `type: checks`, or `type: merge`,
   plus their own `slurm:` resources and task parameters), each applied to every resolved config
   number. Stub filenames the job reads/writes (`smeared_gauge_file_name`,
@@ -568,16 +575,31 @@ commit, or a personal fork) without either tradeoff.
   unnecessarily large/slow copy.
 - The QUDA install must have `QUDA_MPI=ON` and `QUDA_INTERFACE_QDP=ON` for quda_laph to link
   against it; this is already the default in `build-quda.sh`.
-- `build-quda.sh` builds with `-DQUDA_CLOVER_RECONSTRUCT=OFF` by default; pass
-  `--clover-reconstruct` to turn QUDA's compressed clover storage back on. That compression
-  reconstructs half of each clover matrix from the other half using an identity
-  (`A(i,i) + A(i+3,i+3)` equal to a fixed constant, and the two chirality sub-blocks'
-  off-diagonals being exact negatives of each other) that holds exactly for the standard linear
-  clover term but not for the exponentiated one (`exponential_clover: true` in a `run_details`
-  yaml, which becomes `clover_exponential` on quda_laph's `QudaInvertParam`) beyond leading order
-  in the clover coefficient. Building with both enabled at once silently produces a wrong clover
-  matrix, with no error or warning — only pass `--clover-reconstruct` for builds that will
-  exclusively run the linear clover term.
+- `build-quda.sh` builds with `-DQUDA_CLOVER_DYNAMIC=OFF` and `-DQUDA_CLOVER_RECONSTRUCT=OFF`
+  by default, because quda_laph's exponentiated clover term (`exponential_clover: true` in a
+  `run_details` yaml, which becomes `clover_exponential` on quda_laph's `QudaInvertParam`)
+  needs both off. `--clover-dynamic` and `--clover-dynamic --clover-reconstruct` turn them back
+  on; `--clover-reconstruct` alone is rejected up front, because QUDA's own CMake refuses
+  `QUDA_CLOVER_RECONSTRUCT=ON` without `QUDA_CLOVER_DYNAMIC=ON`. Whenever either option is on,
+  the script prints (and logs) a warning that exponential-clover runs are not reliable with that
+  build. Neither problem below raises any error or warning at run time:
+  - **Reconstruct** (QUDA's compressed clover storage) rebuilds half of each clover matrix from
+    the other half using an identity (`A(i,i) + A(i+3,i+3)` equal to a fixed constant, and the
+    two chirality sub-blocks' off-diagonals being exact negatives of each other). That identity
+    holds exactly for the standard linear clover term but not for the exponentiated one beyond
+    leading order in the clover coefficient, so with the exponential term it silently produces a
+    wrong clover matrix.
+  - **Dynamic without reconstruct** gives a wrong clover term for the linear action too.
+    quda_laph has QUDA compute the clover term on the GPU (`loadCloverQuda(NULL, NULL, ...)`
+    → `createCloverQuda`), which ends with `cloverInvert(clover, Reconstruct())`. With
+    reconstruct off, that call stores the full inverse. With dynamic clover there is no separate
+    inverse field, so the inverse goes into the clover term's own storage, and the dslash then
+    inverts it again on the fly. As a result, `A` and `A⁻¹` are used in each other's places.
+    Upstream QUDA `develop` has the same code. This was found by reading the source, not
+    reproduced in a run.
+
+  Only pass `--clover-dynamic --clover-reconstruct` (QUDA's own upstream defaults) for builds
+  that will exclusively run the linear clover term.
 - `ccmake_compat` is a rougher, less mature branch than `develop`, and its own
   `CMakeLists.txt` has several real bugs that switching to interactive `ccmake` wouldn't fix
   either (`ccmake` only edits the same cache variables `build-quda-laph.sh` already passes

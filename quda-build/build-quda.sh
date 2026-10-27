@@ -27,11 +27,19 @@ Usage: $(basename "$0") [options]
                             are ignored (they only ever applied to the git checkout).
   -i, --interactive         Pick a build option (branch + stable/latest, a private
                             fork, or a local copy) from a single menu instead of flags.
+  --clover-dynamic          Build with -DQUDA_CLOVER_DYNAMIC=ON (invert the clover term on
+                            the fly inside every dslash instead of storing its inverse).
+                            Default is OFF - quda_laph's exponential clover term
+                            (clover_exponential) needs both this and
+                            QUDA_CLOVER_RECONSTRUCT off, so a warning is printed whenever
+                            either one is turned on.
   --clover-reconstruct      Build with -DQUDA_CLOVER_RECONSTRUCT=ON (compressed clover
-                            storage). Default is OFF - the compression is only valid for
-                            the linear clover term and silently corrupts the exponential
-                            clover term (clover_exponential), so it stays off unless asked
-                            for explicitly.
+                            storage). Requires --clover-dynamic (QUDA's own CMake refuses
+                            QUDA_CLOVER_RECONSTRUCT=ON without QUDA_CLOVER_DYNAMIC=ON).
+                            Default is OFF - the compression is only valid for the linear
+                            clover term and silently corrupts the exponential clover term
+                            (clover_exponential), so it stays off unless asked for
+                            explicitly.
   --list                    Show the allow-listed remotes/branches/known-good commits.
   -h, --help                Show this help.
 EOF
@@ -48,6 +56,36 @@ list_versions() {
     done
 }
 
+# Warning text for a build with QUDA_CLOVER_DYNAMIC and/or QUDA_CLOVER_RECONSTRUCT
+# turned on (callers only invoke it in that case). Written to stdout so the same
+# text can go both to the terminal (clover_warning >&2) and into the compile log
+# (log_compile "$(clover_warning)"). Reads the clover_*/clover_*_flag globals,
+# so it must only be called after they are resolved below.
+#   - RECONSTRUCT=ON: the compression assumes an identity that only the linear
+#     clover term satisfies, so the exponential term comes out wrong.
+#   - DYNAMIC=ON, RECONSTRUCT=OFF: quda_laph computes the clover term on the GPU
+#     (loadCloverQuda(NULL, NULL, ...) -> createCloverQuda), which then calls
+#     cloverInvert(clover, /*trlog only=*/ Reconstruct() = false). With dynamic
+#     clover there is no separate inverse field - the "inverse" accessor aliases
+#     the clover term itself - so the term is overwritten by its own inverse,
+#     and the dslash then inverts that again on the fly. That hits the linear
+#     clover term too, hence the extra line.
+clover_warning() {
+    cat <<EOF
+WARNING: building QUDA with QUDA_CLOVER_DYNAMIC=$clover_dynamic_flag and QUDA_CLOVER_RECONSTRUCT=$clover_reconstruct_flag.
+  quda_laph runs with the exponential clover action (exponential_clover: true in a
+  quda-laph-run run_details yaml) cannot be used reliably with this build. Rebuild
+  without --clover-dynamic/--clover-reconstruct for exponential-clover runs.
+EOF
+    if $clover_dynamic && ! $clover_reconstruct; then
+        cat <<EOF
+  QUDA_CLOVER_DYNAMIC=ON with QUDA_CLOVER_RECONSTRUCT=OFF also affects the LINEAR
+  clover term in quda_laph: QUDA's createCloverQuda() overwrites the clover term
+  with its own inverse in this combination (see README, Notes and caveats).
+EOF
+    fi
+}
+
 branch="$QUDA_DEFAULT_BRANCH"
 commit_choice="$QUDA_DEFAULT_COMMIT"
 remote_name="$QUDA_DEFAULT_REMOTE"
@@ -55,6 +93,7 @@ repo_url=""
 repo_path=""
 skip_branch_check=false
 interactive=false
+clover_dynamic=false
 clover_reconstruct=false
 
 while [[ $# -gt 0 ]]; do
@@ -64,6 +103,7 @@ while [[ $# -gt 0 ]]; do
         --repo-url) repo_url=$2; skip_branch_check=true; shift 2 ;;
         --repo-path) repo_path=$2; shift 2 ;;
         -i|--interactive) interactive=true; shift ;;
+        --clover-dynamic) clover_dynamic=true; shift ;;
         --clover-reconstruct) clover_reconstruct=true; shift ;;
         --list) list_versions; exit 0 ;;
         -h|--help) usage; exit 0 ;;
@@ -114,6 +154,33 @@ fi
 if [[ -n "$repo_path" && -n "$repo_url" ]]; then
     echo "--repo-path and --repo-url are mutually exclusive" >&2
     exit 1
+fi
+
+# QUDA's own CMakeLists.txt rejects QUDA_CLOVER_RECONSTRUCT=ON without
+# QUDA_CLOVER_DYNAMIC=ON (a SEND_ERROR at configure time). Catch that here,
+# before anything is cleaned, cloned or logged, instead of failing only at the
+# cmake step after a full clone.
+if $clover_reconstruct && ! $clover_dynamic; then
+    echo "--clover-reconstruct requires --clover-dynamic (QUDA rejects QUDA_CLOVER_RECONSTRUCT=ON without QUDA_CLOVER_DYNAMIC=ON)" >&2
+    exit 1
+fi
+
+# Turn the two booleans into the ON/OFF values passed to cmake below (and shown
+# by clover_warning / the compile log).
+clover_dynamic_flag="OFF"
+if $clover_dynamic; then
+    clover_dynamic_flag="ON"
+fi
+clover_reconstruct_flag="OFF"
+if $clover_reconstruct; then
+    clover_reconstruct_flag="ON"
+fi
+
+# Any non-default clover setting is a valid QUDA build, but not one that
+# quda_laph's exponential clover term can rely on - say so up front, before
+# any clean-up prompt and the long build that follows.
+if $clover_dynamic || $clover_reconstruct; then
+    clover_warning >&2
 fi
 
 git_ref=""
@@ -199,9 +266,11 @@ else
     log_compile "Resolved commit  : n/a (local copy has no .git directory)"
 fi
 
-clover_reconstruct_flag="OFF"
-if $clover_reconstruct; then
-    clover_reconstruct_flag="ON"
+log_compile_section "Clover options"
+log_compile "QUDA_CLOVER_DYNAMIC     : $clover_dynamic_flag"
+log_compile "QUDA_CLOVER_RECONSTRUCT : $clover_reconstruct_flag"
+if $clover_dynamic || $clover_reconstruct; then
+    log_compile "$(clover_warning)"
 fi
 
 pushd "$BUILD_DIR/$PKG" > /dev/null
@@ -224,7 +293,7 @@ cmake_args=(
     -DQUDA_DIRAC_STAGGERED=OFF
     -DQUDA_DIRAC_TWISTED_MASS=OFF
     -DQUDA_DIRAC_TWISTED_CLOVER=OFF
-    -DQUDA_CLOVER_DYNAMIC=ON
+    -DQUDA_CLOVER_DYNAMIC="$clover_dynamic_flag"
     -DQUDA_CLOVER_RECONSTRUCT="$clover_reconstruct_flag"
     -DQUDA_QDPJIT=OFF
     -DQUDA_INTERFACE_QDPJIT=OFF
@@ -258,3 +327,9 @@ popd > /dev/null
 
 log_compile "Installed to     : $INSTALL_DIR/$PKG"
 echo "QUDA installed to $INSTALL_DIR/$PKG"
+
+# Repeat the warning printed before the build: by now it has scrolled far out
+# of view behind the compiler output.
+if $clover_dynamic || $clover_reconstruct; then
+    clover_warning >&2
+fi
