@@ -41,6 +41,7 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml
   - [4. Build quda_laph](#4-build-quda_laph)
 - [Running quda_laph jobs](#running-quda_laph-jobs)
   - [1. Write a run_details yaml](#1-write-a-run_details-yaml)
+    - [gen_perams jobs](#gen_perams-jobs)
   - [2. Generate the jobs](#2-generate-the-jobs)
   - [3. Submit the jobs](#3-submit-the-jobs)
 - [Cleaning up](#cleaning-up)
@@ -48,6 +49,7 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml
 - [Run logs](#run-logs)
 - [Choosing a branch, commit, or fork](#choosing-a-branch-commit-or-fork)
   - [Building from a local directory instead of cloning](#building-from-a-local-directory-instead-of-cloning)
+  - [Building a private branch that adds tasks](#building-a-private-branch-that-adds-tasks)
 - [Configuration](#configuration)
 - [Adding a new external library](#adding-a-new-external-library)
 - [Notes and caveats](#notes-and-caveats)
@@ -217,8 +219,9 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   (default `false`) to use the exponentiated Sheikholeslami-Wohlert clover term instead of the
   linear one — it needs a QUDA built with the default clover options (no `--clover-dynamic` /
   `--clover-reconstruct`); see [Notes and caveats](#notes-and-caveats).
-- **`jobs`**: a list of job *templates* (`type: perams`, `type: checks`, or `type: merge`,
-  plus their own `slurm:` resources and task parameters), each applied to every resolved config
+- **`jobs`**: a list of job *templates* (`type: perams`, `type: checks`, `type: merge`, or
+  `type: gen_perams`, plus their own `slurm:` resources and task parameters), each applied to
+  every resolved config
   number. Stub filenames the job reads/writes (`smeared_gauge_file_name`,
   `smeared_quark_file_stub`, `file_list.file_name_stub`, `log_file_stub`,
   `output_file_list.file_name_stub`, `input_file_lists[].file_name_stub`) accept the same
@@ -228,13 +231,22 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
 
 `example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
 worked example, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+
-`IndexMax` variants and the `perams` job's optional `MGPreconditioner`.
+`IndexMax` variants, the `perams` job's optional `MGPreconditioner`, and a complete `gen_perams`
+job (see [below](#gen_perams-jobs)).
 
 **`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` isn't registered
 on `ccmake_compat`. `generate_jobs.py`/`run_jobs.py` detect which branch is actually built (by
 probing the installed binary, not the source checkout, which can be stale relative to it) and
 refuse to generate/run a `checks` job — before touching anything else in the same batch — with a
 message telling you to rebuild from `develop` if the installed binary doesn't support it.
+
+The probe searches the binary for the first 16 bytes of each name (`LAPH_CHECK_PERAM`,
+`PrintCoefficient`), not the whole name. An optimized (`RELEASE`) GCC build often stores a
+literal longer than 16 bytes as one 16-byte chunk plus a few separately-stored bytes, so the full
+`PrintCoefficients` never appears in one piece. Searching for the whole name made such `develop`
+builds come out as `unknown`. The first 16 bytes stay together (checked with `strings` on the
+GCC 14 build these scripts produce), and neither prefix appears anywhere in `ccmake_compat`'s
+source.
 
 **If auto-detection can't tell**, e.g. a private fork whose binary matches neither known
 signature exactly (local patches can touch one of the two probed tag names — `LAPH_CHECK_PERAMBULATORS`
@@ -243,7 +255,8 @@ registered), `generate_jobs.py` falls back to `unknown` and conservatively refus
 jobs even if the build layout really is `develop`. Pass `--variant develop` (or `--variant
 ccmake_compat`) to assert the variant yourself and skip the byte-probe entirely; this bypasses the
 safety check the probe exists to provide, so it's on you to confirm your build's actual task
-registration and XML tag placement matches the variant you assert.
+registration and XML tag placement matches the variant you assert. (`gen_perams` jobs are the
+exception: their task is always probed for, with or without `--variant` — see below.)
 
 **`merge` jobs consolidate partial perambulator output, and also need `develop`**: perambulator
 computations for all source LapH eigenvector indices often can't fit in a single run, so
@@ -272,6 +285,78 @@ npartitions: [1, 1, 1, 1]` (as `example.yaml` does): merging is pure I/O copying
 by every rank rather than work split across them, so more than one GPU buys nothing — but a GPU
 allocation is still required, since quda_laph's `main()` unconditionally initializes QUDA/comms
 for every task type, merge included.
+
+#### `gen_perams` jobs
+
+`gen_perams` jobs compute **generalized perambulators**
+`J_Γ(t_f, t, t_i) = V†(t_f) M⁻¹(t_f, t) Γ M⁻¹(t, t_i) V(t_i)`: a local, zero-momentum Dirac
+matrix Γ inserted on time slice `t` between the source time `t_i` and the sink time `t_f`. Each
+one runs quda_laph's `LAPH_GENER_PERAMBULATORS` task.
+
+**That task exists only on quda_laph branches that add it** (it is not on upstream
+`develop` or `ccmake_compat`); see
+[Building a private branch that adds tasks](#building-a-private-branch-that-adds-tasks) for how to
+build one. `generate_jobs.py` always checks the installed binary for the task, even when
+`--variant` is given, and refuses `gen_perams` jobs with a rebuild hint if the task isn't there.
+`--variant` only says which XML layout the build uses, not which tasks it has. The check looks
+for `LAPH_GENER_PERAM`, the first 16 bytes of the task name (see the probe description above).
+The task name is stored the same way as the `LAPH_CHECK_PERAMBULATORS` name that the variant
+probe finds, so a refusal means the task really is missing.
+
+The job has the same shape as `perams`. It needs `smeared_gauge_file_name`,
+`smeared_quark_file_stub`, and an optional `smear_quark_field:`. Its input XML runs
+`SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` first, then one `LAPH_GENER_PERAMBULATORS` task per
+`gen_perambulator_tasks` entry:
+
+```yaml
+- type: gen_perams
+  slurm: {nodes, gpus_per_node, time, npartitions}
+  smeared_gauge_file_name: ...
+  smeared_quark_file_stub: ...
+  gen_perambulator_tasks:
+    - file_list: {file_name_stub, min_file_number, max_file_number}
+      inverter: {name, ...}            # same as perams, incl. the optional mg_preconditioner
+      extra_solution_checks: false     # optional
+      verbosity: low                   # optional; print_coefficients, report_gflops likewise
+      computation_set:
+        use_multi_src_inverter: true   # optional, default true
+        num_sinks_before_project: 8    # 1 .. 4*number_laph_eigvecs
+        insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
+        computations:
+          - {source_time, sink_time, insertion_times: [...], indices: [...]}
+          - {source_time, sink_time, insertion_time_min, insertion_time_max, index_min, index_max}
+```
+
+- **`insertion_gammas`** lists the matrices Γ, one `<Gamma>` each. Each entry is a product of
+  factors read left to right, taken from `1 gamma1 gamma2 gamma3 gamma4 gamma5 gammax gammay
+  gammaz gammat gamma0` (`gamma0` = `gammat` = `gamma4`; Dirac-Pauli basis). The list order sets
+  the gamma index in the output files. The same matrix may not appear twice, counting aliases:
+  `gamma4` and `gamma0` together are rejected.
+- **`computations`**: `source_time`, `sink_time` and every insertion time must lie in
+  [0, T−1], where T = `lattice_extents[3]`. The insertion times are either a list
+  (`insertion_times`) or an inclusive range (`insertion_time_min`/`insertion_time_max`). The
+  source eigenvectors are given as for `perams` (`indices`, or `index_min`+`index_max`). Unlike
+  `perams`, they can also be left out entirely, in which case all `number_laph_eigvecs` are
+  used. Consecutive computations with the same `sink_time` (and insertion times contained in the
+  first one's) reuse the sink-side inversions.
+- **`use_multi_src_inverter`** must be a yaml boolean. It is written as `yes`/`no`, never as
+  `true`/`false`: quda_laph treats any text other than yes/y as "no".
+- **`num_sinks_in_project_batch`/`num_eigs_in_project_batch`** don't exist for this task. If you
+  copy them over from a `perams` block, they are left out of the XML and a warning is printed.
+- **`file_list.file_name_stub`** must differ from every stub that `perams`/`checks`/`merge` jobs
+  in the same yaml use. Generalized and ordinary perambulator files have different headers, and
+  `generate_jobs.py` refuses a shared stub. Output is one file per (source time, sink time,
+  source spin). There is no check or merge task for these files yet.
+
+All of these rules are checked when the jobs are generated. They are the same errors quda_laph
+itself would raise, but only after the job had waited in the queue and done the smearing.
+
+`SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` both skip their work when their output files already
+exist. So giving a `gen_perams` job the same `smeared_gauge_file_name`/`smeared_quark_file_stub`
+as a `perams` job for the same config (as `example.yaml` does) reuses that job's LapH
+eigenvectors instead of recomputing them. They share the run directory `output_dir/cfg<NNNN>/`.
+If neither job has run yet for a config, don't run them at the same time: one could start reading
+the smeared files while the other is still writing them.
 
 ### 2. Generate the jobs
 
@@ -400,7 +485,8 @@ job actually runs on:
    submission-time login node), and the quda_laph schema variant (`develop`/`ccmake_compat`)
    that `generate_jobs.py` detected the installed binary as when it built this job's input XML
    (see [2. Generate the jobs](#2-generate-the-jobs) — `perams` jobs' XML shape genuinely
-   depends on this, via `xml_builders.py`'s `variant` argument). If a job is submitted directly
+   depends on this, via `xml_builders.py`'s `variant` argument, as does the `SMEAR_QUARK_FIELD`
+   task of `perams`/`gen_perams` jobs). If a job is submitted directly
    with `bash jobs/<name>/submit_job.sh` (see [3. Submit the jobs](#3-submit-the-jobs)) instead
    of through `run_jobs.py`, there is no header to find yet — `run_log.sh` builds one from
    scratch instead, using metadata `generate_jobs.py` already baked into the script, so both
@@ -498,6 +584,39 @@ ignored with `--repo-path` on quda_laph too.
 
 `-i`/`--interactive` also gains a trailing "local copy" menu entry alongside the existing
 "private fork" one, prompting for the local path (and, for quda_laph, the build layout).
+
+### Building a private branch that adds tasks
+
+Some quda_laph branches add tasks to `develop` but keep its build system. One example is a
+branch that adds `LAPH_GENER_PERAMBULATORS`, which [`gen_perams` jobs](#gen_perams-jobs) need.
+Such a branch builds with `build-quda-laph.sh` as it is. Check the branch out in a local clone
+and pass that clone with `--repo-path`, keeping the default build layout `develop`:
+
+```bash
+git -C /path/to/your/quda_laph-checkout fetch origin
+git -C /path/to/your/quda_laph-checkout checkout <your-branch>
+./quda-laph-build/build-quda-laph.sh --repo-path /path/to/your/quda_laph-checkout   # layout: develop
+```
+
+The script finds the existing install and asks before cleaning it, as for any rebuild. The
+[build log](#build-configuration-logs) records the clone's `HEAD` commit. Once the build is
+installed, `generate_jobs.py` probes the new binary on its next run.
+
+`--repo-url <fork> --branch <your-branch>` does **not** work for this. For quda_laph, `--branch`
+also selects the CMake setup in `build-quda-laph.sh`'s per-branch `case` block (see
+[Notes and caveats](#notes-and-caveats)), and a name other than `develop`/`ccmake_compat` stops
+with "No CMake configuration mapping known for branch". With `--repo-path`, `--branch` is only
+the layout, so the branch can have any name.
+
+This works as long as the branch keeps `develop`'s CMake layout and adds its code either to
+`.cc` files that already exist or to the explicit `target_sources` list in
+`source/CMakeLists.txt` (the list is not globbed). The generalized-perambulator branch does the
+former. It changes no CMake file and puts its code in `perambulator_handler.cc` and
+`task_quark_perambulators.cc`.
+
+QUDA doesn't need rebuilding either. That branch calls the same QUDA functions the existing
+perambulator code already uses. A branch that needs QUDA features the current QUDA build
+leaves out would fail when quda_laph is linked; in that case, rebuild QUDA first.
 
 ## Configuration
 

@@ -5,9 +5,9 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# This file exercises every field the generator understands (all three job types, the
-# checks/perams/merge XML shapes, and the checks job's two SourceLaphEigvecIndices/IndexMin+
-# IndexMax variants), so it also doubles as a concrete worked example.
+# This file exercises every field the generator understands (all four job types, the
+# checks/perams/merge/gen_perams XML shapes, and the checks job's two SourceLaphEigvecIndices/
+# IndexMin+IndexMax variants), so it also doubles as a concrete worked example.
 
 # Root-level <Verbosity> in the generated XML (the QUDA-wide default; individual tasks can
 # still set their own <Verbosity> to override this). Optional - defaults to "none" if omitted.
@@ -166,3 +166,61 @@ jobs:
           - file_name_stub: quark_perambs_{cfg}_part2
             min_file_number: 0
             max_file_number: 1000
+
+  - type: gen_perams
+    # Generalized perambulators J_G(t_f,t,t_i) = V^dag(t_f) M^-1(t_f,t) G M^-1(t,t_i) V(t_i):
+    # a Dirac matrix G inserted on time slice t between source time t_i and sink time t_f
+    # (quda_laph task LAPH_GENER_PERAMBULATORS). This task only exists on quda_laph branches
+    # that add it - generate_jobs.py checks the installed binary for it and refuses
+    # otherwise. See "Running quda_laph jobs" in the README.
+    #
+    # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
+    # Both skip their work when their output files already exist, so using the same two
+    # smeared stubs as the perams job above reuses that job's LapH eigenvectors instead of
+    # recomputing them. If neither job has run yet for a config, don't run both at the same
+    # time: one could start reading the smeared files while the other is still writing them.
+    slurm:
+      nodes: 4
+      gpus_per_node: 4
+      time: "04:00:00"
+      npartitions: [2, 2, 2, 2]
+      gpu_monitor: false
+    smeared_gauge_file_name: smeared_gauge_field_{cfg}
+    smeared_quark_file_stub: smeared_quark_field_{cfg}
+    smear_quark_field:
+      verbosity: low
+      print_eigenvalues: true
+    gen_perambulator_tasks:
+      - file_list:
+          # Must differ from every stub used for ordinary perambulators (perams/checks/merge):
+          # the two kinds of file have different headers. generate_jobs.py checks this.
+          file_name_stub: quark_gen_perambs_{cfg}
+          min_file_number: 0
+          max_file_number: 1000
+        inverter:
+          name: GCR_MULTIGRID
+          # mg_preconditioner: {...}   # optional, same fields as in the perams job above
+        extra_solution_checks: false
+        verbosity: low                 # optional, overrides the root-level verbosity
+        print_coefficients: false      # optional
+        report_gflops: false           # optional
+        computation_set:
+          # Optional, default true. Written to the XML as yes/no (quda_laph reads anything
+          # other than yes as "no").
+          use_multi_src_inverter: true
+          # Number of sources inverted together before contracting: 1 .. 4*number_laph_eigvecs.
+          # (num_sinks_in_project_batch/num_eigs_in_project_batch don't exist for this task.)
+          num_sinks_before_project: 8
+          # Inserted Dirac matrices G, each a product of factors read left to right, from:
+          # 1 gamma1 gamma2 gamma3 gamma4 gamma5 gammax gammay gammaz gammat gamma0(=gamma4).
+          # Dirac-Pauli basis, gamma5 = gamma4 gamma1 gamma2 gamma3. The list order defines
+          # the gamma index in the output files; the same matrix may not appear twice.
+          insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
+          computations:
+            # Every time must be in [0, T-1] (T = lattice_extents[3]). Insertion times are
+            # either a list (insertion_times) or an inclusive range (insertion_time_min/max).
+            # Source eigvecs: indices, or index_min+index_max, or neither for all of them.
+            # Consecutive computations with the same sink_time (and insertion times contained
+            # in the first one's) reuse the 4*nev sink-side inversions.
+            - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}
+            - {source_time: 0, sink_time: 12, insertion_times: [2, 4, 6, 8, 10], index_min: 16, index_max: 31}

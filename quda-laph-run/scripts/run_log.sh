@@ -37,7 +37,7 @@ init_run_log() {
             echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
             echo "Running as      : $(id -un)"
             echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
-            echo "                  time - perams jobs' input XML shape depends on this, see repo_paths.py)"
+            echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
         } >> "$RUN_LOG_FILE"
     else
         # No submission-time header found - most likely submitted directly via
@@ -66,7 +66,7 @@ init_run_log() {
             echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
             echo "Running as      : $(id -un)"
             echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
-            echo "                  time - perams jobs' input XML shape depends on this, see repo_paths.py)"
+            echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
         } >> "$RUN_LOG_FILE"
     fi
 

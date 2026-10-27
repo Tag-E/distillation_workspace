@@ -228,6 +228,249 @@ def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
         require(entry, "max_file_number", yaml_path, label=f"{entry_where}.max_file_number")
 
 
+# ---------------------------------------------------------------------------
+# gen_perams (LAPH_GENER_PERAMBULATORS) validation
+#
+# These checks reproduce the input errors quda_laph's own parser for this task raises at run
+# time (GenPerambulatorHandler::setComputationSet and ::parseInsertionGammas in
+# perambulator_handler.cc, on the generalized-perambulator branch). quda_laph only reaches
+# that parser after the job has waited in the queue and run SMEAR_GAUGE_FIELD and
+# SMEAR_QUARK_FIELD, so catching the same mistakes here saves that whole round trip.
+# ---------------------------------------------------------------------------
+
+# Factor names allowed inside one <Gamma> of <InsertionGammas>, mapped to the basic Dirac
+# matrix each one means (0 = identity, 1..4 = gamma1..gamma4, 5 = gamma5). Copied from
+# gamma_factor_index() in quda_laph's perambulator_handler.cc; quda_laph rejects any other
+# factor. gammax/y/z/t and gamma0 are aliases (gamma0 = gammat = gamma4).
+_GAMMA_FACTOR_INDEX = {
+    "1": 0,
+    "identity": 0,
+    "gamma1": 1,
+    "gammax": 1,
+    "gamma2": 2,
+    "gammay": 2,
+    "gamma3": 3,
+    "gammaz": 3,
+    "gamma4": 4,
+    "gammat": 4,
+    "gamma0": 4,
+    "gamma5": 5,
+}
+
+
+def _is_int(value) -> bool:
+    """Return True for a yaml integer.
+
+    bool is a subclass of int in Python, so `isinstance(True, int)` is True; yaml turns
+    unquoted true/false/yes/no into bools, which must not pass as numbers here.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _require_int_in_range(value, low: int, high: int, label: str, yaml_path: Path) -> None:
+    """Fail unless `value` is an integer with low <= value < high (`high` is exclusive)."""
+    if not _is_int(value) or not low <= value < high:
+        _fail(yaml_path, f"{label} must be an integer in [{low}, {high - 1}], got {value!r}")
+
+
+def _canonical_gamma_name(name, where: str, yaml_path: Path) -> str:
+    """Validate one insertion_gammas entry and return its canonical name.
+
+    The canonical form is what quda_laph's canonicalGammaName() produces: aliases resolved
+    to gamma1..gamma5, identity factors dropped, and "1" when only identities remain. So
+    "gamma0" and "gammat" both become "gamma4", and "1 gamma5" becomes "gamma5". Two entries
+    with the same canonical name are the same matrix, which quda_laph rejects as a repeat.
+
+    yaml loads an unquoted `1` as the integer 1, so integers are turned back into strings,
+    which makes `- 1` mean the identity just like `- "1"`. Bools are rejected rather than
+    stringified, since yaml turns unquoted yes/no/true/false into them.
+    """
+    if isinstance(name, bool) or not isinstance(name, (str, int)):
+        _fail(yaml_path, f"{where} must be a string such as \"gamma3 gamma5\", got {name!r}")
+    factors = str(name).split()
+    if not factors:
+        _fail(yaml_path, f"{where} is empty - give at least one factor (\"1\" for the identity)")
+    indices = []
+    for factor in factors:
+        if factor not in _GAMMA_FACTOR_INDEX:
+            allowed = ", ".join(_GAMMA_FACTOR_INDEX)
+            _fail(yaml_path, f"{where}: invalid Dirac matrix factor {factor!r} in {name!r}; allowed: {allowed}")
+        index = _GAMMA_FACTOR_INDEX[factor]
+        if index != 0:  # identity factors don't change the product
+            indices.append(index)
+    return " ".join(f"gamma{i}" for i in indices) or "1"
+
+
+def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+    """Validate one gen_perams `computations` entry (one <Computation> in the XML).
+
+    Args:
+        entry: the yaml mapping for this computation.
+        where: dotted yaml location used in error messages.
+        yaml_path: the run_details yaml, for error messages.
+        n_time: temporal lattice extent T; every time must be in [0, T).
+        n_eigs: number of LapH eigenvectors; every explicit source index must be in [0, n_eigs).
+    """
+    if not isinstance(entry, dict):
+        _fail(yaml_path, f"{where} must be a mapping, got {entry!r}")
+    for key in ("source_time", "sink_time"):
+        if key not in entry:
+            _fail(yaml_path, f"{where}: missing required key '{key}'")
+        _require_int_in_range(entry[key], 0, n_time, f"{where}.{key}", yaml_path)
+
+    # Insertion times (required): an explicit list, or an inclusive min/max range.
+    has_list = "insertion_times" in entry
+    has_range = "insertion_time_min" in entry or "insertion_time_max" in entry
+    if has_list and has_range:
+        _fail(
+            yaml_path,
+            f"{where}: has both 'insertion_times' and 'insertion_time_min'/'insertion_time_max' - use exactly one",
+        )
+    if not has_list and not has_range:
+        _fail(yaml_path, f"{where}: needs either 'insertion_times' or 'insertion_time_min'+'insertion_time_max'")
+    if has_list:
+        times = entry["insertion_times"]
+        if not isinstance(times, list) or not times:
+            _fail(yaml_path, f"{where}.insertion_times must be a non-empty list")
+        for k, t in enumerate(times):
+            _require_int_in_range(t, 0, n_time, f"{where}.insertion_times[{k}]", yaml_path)
+    else:
+        if "insertion_time_min" not in entry or "insertion_time_max" not in entry:
+            _fail(yaml_path, f"{where}: needs both 'insertion_time_min' and 'insertion_time_max'")
+        tmin, tmax = entry["insertion_time_min"], entry["insertion_time_max"]
+        _require_int_in_range(tmin, 0, n_time, f"{where}.insertion_time_min", yaml_path)
+        _require_int_in_range(tmax, 0, n_time, f"{where}.insertion_time_max", yaml_path)
+        if tmin > tmax:
+            _fail(yaml_path, f"{where}: insertion_time_min ({tmin}) is larger than insertion_time_max ({tmax})")
+
+    # Source LapH eigenvector indices (optional): an explicit list, an inclusive min/max
+    # range, or neither - quda_laph then uses all n_eigs eigenvectors. quda_laph clamps a
+    # min/max range to [0, n_eigs-1] itself, so only the explicit list is range-checked.
+    has_indices = "indices" in entry
+    has_index_range = "index_min" in entry or "index_max" in entry
+    if has_indices and has_index_range:
+        _fail(yaml_path, f"{where}: has both 'indices' and 'index_min'/'index_max' - use at most one")
+    if has_indices:
+        indices = entry["indices"]
+        if not isinstance(indices, list) or not indices:
+            _fail(yaml_path, f"{where}.indices must be a non-empty list (omit it to use all eigenvectors)")
+        for k, index in enumerate(indices):
+            _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
+    elif has_index_range:
+        if "index_min" not in entry or "index_max" not in entry:
+            _fail(yaml_path, f"{where}: needs both 'index_min' and 'index_max'")
+        for key in ("index_min", "index_max"):
+            if not _is_int(entry[key]):
+                _fail(yaml_path, f"{where}.{key} must be an integer, got {entry[key]!r}")
+
+
+def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+    """Validate one `gen_perambulator_tasks` entry (one LAPH_GENER_PERAMBULATORS task).
+
+    The file_list/inverter part is checked exactly as for a `perams` task; the
+    computation_set part follows this task's own <ComputationSet> rules.
+    """
+    require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
+    require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
+    require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
+    require(task, "inverter.name", yaml_path, label=f"{where}.inverter.name")
+    if task["inverter"].get("mg_preconditioner"):
+        _validate_mg_preconditioner(
+            task["inverter"]["mg_preconditioner"], f"{where}.inverter.mg_preconditioner", yaml_path
+        )
+
+    comp_set = task.get("computation_set")
+    if not comp_set or not isinstance(comp_set, dict):
+        _fail(yaml_path, f"{where}: missing required key 'computation_set'")
+    cs_where = f"{where}.computation_set"
+
+    # Number of sources inverted together before contracting; quda_laph allows 1..4*n_eigs
+    # (4 spins times n_eigs eigenvectors is the largest set of sources there can be).
+    if "num_sinks_before_project" not in comp_set:
+        _fail(yaml_path, f"{cs_where}: missing required key 'num_sinks_before_project'")
+    _require_int_in_range(
+        comp_set["num_sinks_before_project"], 1, 4 * n_eigs + 1, f"{cs_where}.num_sinks_before_project", yaml_path
+    )
+
+    # Must be a real bool: the XML builder writes it as yes/no, the only spelling quda_laph
+    # understands (any other text silently means "no").
+    multi_src = comp_set.get("use_multi_src_inverter", True)
+    if not isinstance(multi_src, bool):
+        _fail(
+            yaml_path,
+            f"{cs_where}.use_multi_src_inverter must be a boolean (true/false), got {multi_src!r}",
+        )
+
+    # The projection-batch sizes of the ordinary perambulators don't exist for this task.
+    # quda_laph only prints a note when they are given, so skip them with a warning instead
+    # of failing (they are easy to bring along when copying a perams block).
+    for key in ("num_sinks_in_project_batch", "num_eigs_in_project_batch"):
+        if key in comp_set:
+            print(
+                f"Warning: {yaml_path}: {cs_where}.{key} is not used by LAPH_GENER_PERAMBULATORS "
+                "- it will not be written to the XML.",
+                file=sys.stderr,
+            )
+
+    gammas = comp_set.get("insertion_gammas")
+    if not isinstance(gammas, list) or not gammas:
+        _fail(yaml_path, f"{cs_where}.insertion_gammas must be a non-empty list")
+    seen = {}  # canonical Dirac-matrix name -> index of the first entry that produced it
+    for k, name in enumerate(gammas):
+        canonical = _canonical_gamma_name(name, f"{cs_where}.insertion_gammas[{k}]", yaml_path)
+        if canonical in seen:
+            _fail(
+                yaml_path,
+                f"{cs_where}.insertion_gammas[{k}] ({name!r}) is the same Dirac matrix as "
+                f"insertion_gammas[{seen[canonical]}] ({gammas[seen[canonical]]!r}) - quda_laph "
+                "rejects repeated matrices",
+            )
+        seen[canonical] = k
+
+    computations = comp_set.get("computations")
+    if not isinstance(computations, list) or not computations:
+        _fail(yaml_path, f"{cs_where}: 'computations' must be a non-empty list")
+    for k, entry in enumerate(computations):
+        _validate_gen_computation(entry, f"{cs_where}.computations[{k}]", yaml_path, n_time, n_eigs)
+
+
+def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
+    """Fail if a gen_perams output stub is also used for ordinary perambulator files.
+
+    Generalized and ordinary perambulator files have different headers and record keys, so
+    quda_laph needs them under different FileNameStubs. Opening one kind of file with the
+    other kind's handler aborts the job. Stubs are compared before {cfg} is filled in, which
+    is the same for every config. Called after every job has been validated, so all the keys
+    read here exist.
+    """
+    ordinary = {}  # file_name_stub -> yaml location where an ordinary-perambulator job uses it
+    for i, job in enumerate(jobs):
+        if job["type"] == "perams":
+            for j, task in enumerate(job["perambulator_tasks"]):
+                ordinary.setdefault(task["file_list"]["file_name_stub"], f"jobs[{i}].perambulator_tasks[{j}]")
+        elif job["type"] == "checks":
+            for j, task in enumerate(job["check_tasks"]):
+                ordinary.setdefault(task["file_list"]["file_name_stub"], f"jobs[{i}].check_tasks[{j}]")
+        elif job["type"] == "merge":
+            for j, task in enumerate(job["merge_tasks"]):
+                ordinary.setdefault(task["output_file_list"]["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
+                for entry in task["input_file_lists"]:
+                    ordinary.setdefault(entry["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
+
+    for i, job in enumerate(jobs):
+        if job["type"] != "gen_perams":
+            continue
+        for j, task in enumerate(job["gen_perambulator_tasks"]):
+            stub = task["file_list"]["file_name_stub"]
+            if stub in ordinary:
+                _fail(
+                    yaml_path,
+                    f"jobs[{i}].gen_perambulator_tasks[{j}].file_list.file_name_stub ({stub!r}) is also "
+                    f"used by {ordinary[stub]} for ordinary perambulators - generalized perambulators "
+                    "need their own stub",
+                )
+
+
 def validate_config(config: dict, yaml_path: Path) -> None:
     for key in REQUIRED_CLUSTER_KEYS:
         require(config, f"cluster.{key}", yaml_path)
@@ -255,8 +498,8 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     for i, job in enumerate(jobs):
         where = f"jobs[{i}]"
         job_type = job.get("type")
-        if job_type not in ("perams", "checks", "merge"):
-            _fail(yaml_path, f"{where}: 'type' must be 'perams', 'checks', or 'merge'")
+        if job_type not in ("perams", "checks", "merge", "gen_perams"):
+            _fail(yaml_path, f"{where}: 'type' must be 'perams', 'checks', 'merge', or 'gen_perams'")
         if "config_number" in job:
             _fail(
                 yaml_path,
@@ -278,6 +521,23 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 _fail(yaml_path, f"{where}: 'merge_tasks' must be a non-empty list")
             for j, task in enumerate(job["merge_tasks"]):
                 _validate_merge_task(task, f"{where}.merge_tasks[{j}]", yaml_path)
+        elif job_type == "gen_perams":
+            # Like perams, the job smears the gauge and quark fields first (the same two
+            # stubs), then runs one LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry.
+            require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
+            require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")
+            require(job, "gen_perambulator_tasks", yaml_path, label=f"{where}.gen_perambulator_tasks")
+            if not job["gen_perambulator_tasks"]:
+                _fail(yaml_path, f"{where}: 'gen_perambulator_tasks' must be a non-empty list")
+            # The time and eigenvector ranges the computations are checked against.
+            n_time = extents[3]
+            n_eigs = require(config, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
+            if not _is_int(n_eigs) or n_eigs < 1:
+                _fail(yaml_path, f"ensemble.quark_laph_smearing.number_laph_eigvecs must be a positive integer, got {n_eigs!r}")
+            for j, task in enumerate(job["gen_perambulator_tasks"]):
+                _validate_gen_perambulator_task(
+                    task, f"{where}.gen_perambulator_tasks[{j}]", yaml_path, n_time, n_eigs
+                )
         else:
             require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
             require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")
@@ -287,6 +547,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             for j, task in enumerate(job["perambulator_tasks"]):
                 _validate_perambulator_task(task, f"{where}.perambulator_tasks[{j}]", yaml_path)
 
+    _check_gen_perams_stubs_distinct(jobs, yaml_path)
     check_unique_job_names(jobs, yaml_path)
 
 

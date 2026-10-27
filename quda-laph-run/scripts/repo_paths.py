@@ -14,6 +14,13 @@ genuinely different XML schemas for the tasks this generator produces:
 Rather than trust the source checkout under quda-laph-build/source/ (which can be re-fetched
 independently of the last build and so go stale relative to what's actually installed), we
 probe the built binary's raw bytes for literal task/tag names that only exist on one branch.
+See binary_contains() for why only the first 16 bytes of each name are searched for.
+
+Separately from the develop/ccmake_compat schema variant, a build may register extra tasks
+that neither upstream branch has. The one this generator knows about is
+LAPH_GENER_PERAMBULATORS (generalized perambulators, 'gen_perams' jobs), added on a private
+branch based on develop. Its presence is probed on its own (see require_task_supported()),
+because it says nothing about which schema variant the rest of the build follows.
 """
 import os
 import subprocess
@@ -55,14 +62,48 @@ def require_quda_laph_built(repo_root: Path) -> Path:
     return exec_path
 
 
+# Number of leading bytes of a string literal that is searched for in the binary - see
+# _literal_probe() for why this isn't the whole literal.
+_PROBE_PREFIX_LEN = 16
+
+
+def _literal_probe(needle: str) -> bytes:
+    """Return the byte pattern that reliably marks `needle` as present in an optimized binary.
+
+    An optimizing GCC build (quda_laph is configured with CMAKE_BUILD_TYPE=RELEASE) often does
+    not store a string literal longer than 16 bytes in one piece. When the literal is used to
+    build a std::string - e.g. the task-map key in TaskMap["LAPH_CHECK_PERAMBULATORS"] or the
+    tag name in xml_tag_count(xmltask, "PrintCoefficients") - the compiler copies it with one
+    16-byte vector load from a constant pool plus immediate stores for the remaining bytes. So
+    the binary holds e.g. "PrintCoefficient" (without the trailing "s") and "SMEAR_QUARK_FIEL"
+    (without the "D"), and a search for the complete name finds nothing. That is what made
+    detect_schema_variant() report develop builds as "unknown".
+
+    The first 16 bytes stay together: they are either the whole literal (when it is 16 bytes or
+    shorter) or that constant-pool chunk. This was checked on the GCC 14 RELEASE build this
+    repo produces (`strings` shows LAPH_CHECK_PERAM, LAPH_MERGE_PERAM, PrintCoefficient, ...).
+    The first 16 bytes of every needle used in this module occur nowhere in the source of the
+    branches that lack it (checked with git grep on quda_laph's develop and ccmake_compat).
+    And since the full literal contains its own prefix, this probe matches every binary the
+    old full-string search matched, plus the optimized ones.
+    """
+    return needle.encode()[:_PROBE_PREFIX_LEN]
+
+
 def binary_contains(exec_path: Path, needle: str) -> bool:
-    return needle.encode() in exec_path.read_bytes()
+    """Return True if the binary at `exec_path` contains the string literal `needle`.
+
+    Matches on the literal's first 16 bytes only - see _literal_probe() for why.
+    """
+    return _literal_probe(needle) in exec_path.read_bytes()
 
 
 def detect_schema_variant(exec_path: Path) -> SchemaVariant:
+    # Read the binary once and probe it for both develop-only names (see _literal_probe() for
+    # why only their first 16 bytes are searched for).
     data = exec_path.read_bytes()
-    has_checks = b"LAPH_CHECK_PERAMBULATORS" in data
-    has_print_coeffs = b"PrintCoefficients" in data
+    has_checks = _literal_probe("LAPH_CHECK_PERAMBULATORS") in data
+    has_print_coeffs = _literal_probe("PrintCoefficients") in data
     if has_checks and has_print_coeffs:
         return "develop"
     if not has_checks and not has_print_coeffs:
@@ -84,13 +125,45 @@ _DEVELOP_ONLY_TASKS = {
 }
 
 
-def require_task_supported(variant: SchemaVariant, job_type: str) -> None:
+# Job types whose quda_laph task exists on neither upstream branch, only on private branches
+# that add it. They are gated by probing the installed binary for the task name itself.
+_EXTRA_TASKS = {
+    "gen_perams": "LAPH_GENER_PERAMBULATORS",
+}
+
+
+def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:
+    """Exit with an explanation if the installed quda_laph can't run `job_type` jobs.
+
+    Args:
+        variant: the schema variant from detect_schema_variant() or the --variant override.
+        job_type: a job's `type` from the run_details yaml (perams, checks, merge, gen_perams).
+        exec_path: the installed quda_laph executable, probed for the tasks in _EXTRA_TASKS.
+    """
     task_name = _DEVELOP_ONLY_TASKS.get(job_type)
     if task_name and variant != "develop":
         print(
             f"This quda_laph build does not support '{job_type}' jobs "
             f"({task_name} is only registered on the develop branch).\n"
             "Rebuild with: ./quda-laph-build/build-quda-laph.sh   (develop is the default)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Extra tasks are always probed, even when --variant was given: --variant asserts which
+    # XML layout the build follows, not which tasks it registers. A failed probe can be
+    # trusted: registering the task puts its name into the binary as a TaskMap key, built
+    # exactly like the LAPH_CHECK_PERAMBULATORS key whose first 16 bytes the variant probe
+    # finds (see _literal_probe()). The task's own code repeats the name many more times.
+    task_name = _EXTRA_TASKS.get(job_type)
+    if task_name and not binary_contains(exec_path, task_name):
+        print(
+            f"This quda_laph build does not support '{job_type}' jobs "
+            f"({task_name} is not registered in {exec_path}).\n"
+            "It only exists on quda_laph branches that add it (based on develop). Rebuild from a\n"
+            "local checkout of such a branch with:\n"
+            "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
+            "(see 'Building a private branch that adds tasks' in the README).",
             file=sys.stderr,
         )
         sys.exit(1)

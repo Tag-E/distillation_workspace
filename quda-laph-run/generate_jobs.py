@@ -21,11 +21,12 @@ Usage (plain python3, if pyyaml is already importable):
 
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
-templates (perams and/or checks). For every (config number, job template) pair it writes a
-jobs/<name>/ folder containing exactly 3 files: the quda_laph input XML, the SLURM submission
-script, and a submit_job.sh that copies both into the shared scratch run directory (paths.output_dir)
-and submits from there - automatically pointed at this repo's own quda-laph-build install and
-adapted to whichever quda_laph branch is built (detected by probing the installed binary; pass
+templates (any mix of perams, gen_perams, checks and merge). For every (config number, job
+template) pair it writes a jobs/<name>/ folder containing exactly 3 files: the quda_laph input
+XML, the SLURM submission script, and a submit_job.sh that copies both into the shared scratch
+run directory (paths.output_dir) and submits from there - automatically pointed at this repo's
+own quda-laph-build install and adapted to whichever quda_laph branch is built (detected by
+probing the installed binary; pass
 --variant to assert it yourself if a private fork's binary doesn't match either known signature -
 see "Running quda_laph jobs" in the README). Use run_jobs.py to submit an entire batch at once.
 """
@@ -113,8 +114,14 @@ def main():
     # Pre-flight: capability checks + overwrite confirmations, before writing anything.
     # This only ever touches jobs/<name>/ - the shared scratch output_dir is untouched by
     # this script; only submit_job.sh writes there, at submit time.
+    # Whether the build supports a job depends only on the job's type, not on the config
+    # number, so each distinct type is checked once, in template order (dict.fromkeys
+    # de-duplicates while keeping the order, so the first failure reported is the same as
+    # when every job was checked). This also avoids re-reading the binary for every config
+    # when probing for gen_perams' task.
+    for job_type in dict.fromkeys(job["type"] for job in job_templates):
+        repo_paths.require_task_supported(variant, job_type, quda_exec)
     for cfg, job, name in resolved:
-        repo_paths.require_task_supported(variant, job["type"])
         job_dir = jobs_root / name
         if job_dir.exists() and not args.overwrite:
             if args.dry_run:
@@ -137,6 +144,10 @@ def main():
             root = xml_builders.build_checks_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
         elif job["type"] == "merge":
             root = xml_builders.build_merge_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
+        elif job["type"] == "gen_perams":
+            root = xml_builders.build_gen_perams_xml(
+                job, config["ensemble"], config["paths"], variant, cfg, root_verbosity
+            )
         else:
             root = xml_builders.build_perams_xml(
                 job, config["ensemble"], config["paths"], variant, cfg, root_verbosity

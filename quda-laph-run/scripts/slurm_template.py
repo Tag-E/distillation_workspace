@@ -77,8 +77,9 @@ def render_slurm_script(
         f'RUN_LOG_CLUSTER_PARTITION="{cluster["partition"]}"',
         f'RUN_LOG_GPU_MONITOR="{"true" if gpu_monitor else "false"}"',
         # quda_laph schema variant detected at generation time (see scripts/repo_paths.py) -
-        # perams jobs' XML shape (verbosity placement, print_coefficients handling, etc.)
-        # depends on this, so it's worth knowing which one produced this job's input XML.
+        # perams jobs' XML shape (verbosity placement, print_coefficients handling, etc.), and
+        # the SMEAR_QUARK_FIELD task in perams/gen_perams jobs, depend on this, so it's worth
+        # knowing which one produced this job's input XML.
         f'RUN_LOG_QUDA_LAPH_VARIANT="{variant}"',
         f'source "{run_log_sh_abs}"',
         'init_run_log "$RUN_LOGS_DIR"',

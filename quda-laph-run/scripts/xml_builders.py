@@ -328,6 +328,99 @@ def build_merge_task(task_cfg: dict, ensemble: dict, gauge_file: str, cfg: int) 
 
 
 # ---------------------------------------------------------------------------
+# gen_perams: LAPH_GENER_PERAMBULATORS (generalized perambulators)
+#
+# This task only exists on quda_laph branches that add it (based on develop), so its XML
+# shape has no variant dependence. Tag names and placement follow doLaphGenerPerambulators()
+# in task_quark_perambulators.cc and GenPerambulatorHandler::setComputationSet() in
+# perambulator_handler.cc, as well as that branch's aux/input_gen_perambulators_A653.xml.
+# ---------------------------------------------------------------------------
+
+
+def build_gen_computation_entry(entry: dict) -> ET.Element:
+    """Build one <Computation> of a generalized-perambulator <ComputationSet>.
+
+    It computes J_G(t_f, t, t_i) for source time t_i (<SourceTime>), sink time t_f
+    (<SinkTime>), every insertion time t in the given set, and every inserted Dirac matrix G
+    of the enclosing <InsertionGammas>. The insertion times are either an explicit list
+    (`insertion_times` -> <InsertionTimes>) or an inclusive range (`insertion_time_min`/
+    `insertion_time_max`). The source LapH eigenvector indices are written exactly as for
+    ordinary perambulators. They are optional here: without them quda_laph uses all of them.
+    """
+    e = ET.Element("Computation")
+    ET.SubElement(e, "SourceTime").text = _fmt(entry["source_time"])
+    ET.SubElement(e, "SinkTime").text = _fmt(entry["sink_time"])
+    if "insertion_times" in entry:
+        ET.SubElement(e, "InsertionTimes").text = " ".join(str(t) for t in entry["insertion_times"])
+    else:
+        ET.SubElement(e, "InsertionTimeMin").text = _fmt(entry["insertion_time_min"])
+        ET.SubElement(e, "InsertionTimeMax").text = _fmt(entry["insertion_time_max"])
+    if "indices" in entry:
+        ET.SubElement(e, "SourceLaphEigvecIndices").text = " ".join(str(i) for i in entry["indices"])
+    elif "index_min" in entry:
+        ET.SubElement(e, "SourceLaphEigvecIndexMin").text = _fmt(entry["index_min"])
+        ET.SubElement(e, "SourceLaphEigvecIndexMax").text = _fmt(entry["index_max"])
+    return e
+
+
+def build_gen_computation_set(cfg: dict) -> ET.Element:
+    """Build the <ComputationSet> of a LAPH_GENER_PERAMBULATORS task from `computation_set`.
+
+    num_sinks_in_project_batch/num_eigs_in_project_batch are deliberately not written: this
+    task has no such batches (schema.py warns if they are given).
+    """
+    e = ET.Element("ComputationSet")
+    if "use_multi_src_inverter" in cfg:
+        # quda_laph reads this tag as text and treats only yes/y (any capitalization it
+        # lists) as "yes"; everything else, including "true", silently means "no". So the
+        # yaml bool is written as yes/no, never through _fmt() (which would give true/false).
+        # When the key is absent the tag is left out and quda_laph's default, yes, applies.
+        ET.SubElement(e, "UseMultiSrcInverter").text = "yes" if cfg["use_multi_src_inverter"] else "no"
+    ET.SubElement(e, "NumSinksBeforeProject").text = _fmt(cfg["num_sinks_before_project"])
+    # One <Gamma> per inserted Dirac matrix, a product of factors read left to right. Their
+    # order sets the gamma index used in the output files' record keys.
+    gammas = ET.SubElement(e, "InsertionGammas")
+    for name in cfg["insertion_gammas"]:
+        ET.SubElement(gammas, "Gamma").text = str(name)  # str(): an unquoted yaml 1 is an int
+    for c in cfg["computations"]:
+        e.append(build_gen_computation_entry(c))
+    return e
+
+
+def build_gen_perambulator_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
+    """Build one LAPH_GENER_PERAMBULATORS <Task> from a `gen_perambulator_tasks` entry.
+
+    <QuarkPerambulatorInfo> holds the same blocks as for an ordinary perambulator task (see
+    build_perambulator_task()). <SmearedQuarkFileStub> is always set, so the task reads the
+    LapH eigenvectors from the files the job's SMEAR_QUARK_FIELD task wrote (or found already
+    on disk). <Verbosity>, <PrintCoefficients/> and <ReportGflops/> sit at Task level, as
+    in develop's LAPH_QUARK_PERAMBULATORS.
+    """
+    task = ET.Element("Task")
+    ET.SubElement(task, "Name").text = "LAPH_GENER_PERAMBULATORS"
+    qpi = ET.SubElement(task, "QuarkPerambulatorInfo")
+    qpi.append(build_gauge_config_info(ensemble, gauge_file, cfg, include_fermion_time_bc=True))
+    qpi.append(build_gluon_stout_smearing_info(ensemble))
+    qpi.append(build_quark_laph_smearing_info(ensemble))
+    ET.SubElement(qpi, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"].format(cfg=cfg)
+    qpi.append(build_quark_action_info(ensemble))
+    qpi.append(build_file_list_info(task_cfg["file_list"], cfg))
+    qpi.append(build_inverter_info(task_cfg["inverter"]))
+    if task_cfg.get("extra_solution_checks"):
+        ET.SubElement(qpi, "ExtraSolutionChecks")
+
+    task.append(build_gen_computation_set(task_cfg["computation_set"]))
+
+    if task_cfg.get("verbosity"):
+        ET.SubElement(task, "Verbosity").text = task_cfg["verbosity"]
+    if task_cfg.get("print_coefficients"):
+        ET.SubElement(task, "PrintCoefficients")
+    if task_cfg.get("report_gflops"):
+        ET.SubElement(task, "ReportGflops")
+    return task
+
+
+# ---------------------------------------------------------------------------
 # Top-level assembly
 # ---------------------------------------------------------------------------
 
@@ -373,6 +466,31 @@ def build_merge_xml(job: dict, ensemble: dict, paths_cfg: dict, cfg: int, root_v
     gauge_file = _gauge_file_for(paths_cfg, cfg)
     for task_cfg in job["merge_tasks"]:
         root.append(build_merge_task(task_cfg, ensemble, gauge_file, cfg))
+    return root
+
+
+def build_gen_perams_xml(
+    job: dict, ensemble: dict, paths_cfg: dict, variant: str, cfg: int, root_verbosity: str = "none"
+) -> ET.Element:
+    """Build the full quda_laph input of a `gen_perams` job.
+
+    Same layout as a `perams` job (and as the template aux/input_gen_perambulators_A653.xml):
+    SMEAR_GAUGE_FIELD, then SMEAR_QUARK_FIELD (which still depends on `variant` for its
+    optional Verbosity/PrintEigenvalues), then one LAPH_GENER_PERAMBULATORS task per
+    gen_perambulator_tasks entry. Both smearing tasks skip their work when their output files
+    already exist, so a gen_perams job that shares its smeared-field stubs with an earlier
+    perams job for the same config reuses those fields instead of recomputing them.
+    """
+    root = ET.Element("QudaLaph")
+    ET.SubElement(root, "EchoXML")
+    root.append(build_lattice_layout_info(ensemble))
+    root.append(build_quda_info(ensemble))
+    ET.SubElement(root, "Verbosity").text = root_verbosity
+    gauge_file = _gauge_file_for(paths_cfg, cfg)
+    root.append(build_smear_gauge_field_task(job, ensemble, gauge_file, cfg))
+    root.append(build_smear_quark_field_task(job, ensemble, gauge_file, variant, cfg))
+    for task_cfg in job["gen_perambulator_tasks"]:
+        root.append(build_gen_perambulator_task(task_cfg, job, ensemble, gauge_file, cfg))
     return root
 
 
