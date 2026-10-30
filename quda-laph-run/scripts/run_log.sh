@@ -27,18 +27,11 @@ init_run_log() {
 
     local matches=("$run_logs_dir"/*"_jobid_${SLURM_JOB_ID}.log")
     if [[ -e "${matches[0]}" ]]; then
-        # Newest by mtime, in the extremely unlikely case of a job-id-counter wraparound
-        # colliding with an old, never-pruned log from a previous era - see README.
+        # run_jobs.py already wrote the submission-time header for this job id, so the runtime
+        # block below is appended to that file. Newest by mtime, in the extremely unlikely case
+        # of a job-id-counter wraparound colliding with an old, never-pruned log from a previous
+        # era - see README.
         RUN_LOG_FILE="$(ls -t "${matches[@]}" | head -n1)"
-        {
-            echo ""
-            echo "--- Runtime (compute node) ---"
-            echo "Dispatched      : $(date -d "@$RUN_LOG_START_EPOCH" '+%Y-%m-%d %H:%M:%S %Z')"
-            echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
-            echo "Running as      : $(id -un)"
-            echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
-            echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
-        } >> "$RUN_LOG_FILE"
     else
         # No submission-time header found - most likely submitted directly via
         # `bash submit_job.sh` rather than run_jobs.py. Build the header from the RUN_LOG_*
@@ -60,15 +53,21 @@ init_run_log() {
             echo "Out path    : ${RUN_LOG_OUT_PATH:-<unset>}"
             echo "Log path    : ${RUN_LOG_LOG_PATH:-<unset>}"
             echo "GPU monitor : ${RUN_LOG_GPU_MONITOR:-<unset>}"
-            echo ""
-            echo "--- Runtime (compute node) ---"
-            echo "Dispatched      : $(date -d "@$RUN_LOG_START_EPOCH" '+%Y-%m-%d %H:%M:%S %Z')"
-            echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
-            echo "Running as      : $(id -un)"
-            echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
-            echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
         } >> "$RUN_LOG_FILE"
     fi
+
+    # Runtime block, written once for both cases above: it follows either run_jobs.py's
+    # submission-time header or the header just built from the RUN_LOG_* vars. Everything in it
+    # is only known here on the compute node, once SLURM has actually started the job.
+    {
+        echo ""
+        echo "--- Runtime (compute node) ---"
+        echo "Dispatched      : $(date -d "@$RUN_LOG_START_EPOCH" '+%Y-%m-%d %H:%M:%S %Z')"
+        echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
+        echo "Running as      : $(id -un)"
+        echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
+        echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
+    } >> "$RUN_LOG_FILE"
 
     trap 'finalize_run_log $?' EXIT
     # SLURM's walltime-warning signal - convert to a normal exit so the EXIT trap above fires

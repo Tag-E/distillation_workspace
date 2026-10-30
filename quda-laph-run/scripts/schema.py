@@ -50,6 +50,44 @@ def _fail(yaml_path: Path, message: str) -> None:
     sys.exit(1)
 
 
+# ---------------------------------------------------------------------------
+# Generic value checks, shared by every validator in this module
+#
+# yaml hands back whatever type was typed: `4` is an int, `4.0` a float, `"4"` a string, and
+# unquoted yes/no/true/false become bools. Values that end up in range(), in arithmetic, or
+# verbatim in the generated XML / SLURM script must really be integers, so these helpers check
+# that up front. A bad value then gives a one-line "<yaml>: <key> must be ..." message (via
+# _fail()) instead of a Python traceback, or a quda_laph error after the job has waited in the
+# queue.
+# ---------------------------------------------------------------------------
+
+
+def _is_int(value) -> bool:
+    """Return True for a yaml integer.
+
+    bool is a subclass of int in Python, so `isinstance(True, int)` is True; yaml turns
+    unquoted true/false/yes/no into bools, which must not pass as numbers here.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _require_int_in_range(value, low: int, high: int, label: str, yaml_path: Path) -> None:
+    """Fail unless `value` is an integer with low <= value < high (`high` is exclusive)."""
+    if not _is_int(value) or not low <= value < high:
+        _fail(yaml_path, f"{label} must be an integer in [{low}, {high - 1}], got {value!r}")
+
+
+def _require_positive_int(value, label: str, yaml_path: Path) -> None:
+    """Fail unless `value` is an integer >= 1.
+
+    Used for counts and sizes (nodes, GPUs per node, lattice extents, partitions per
+    dimension, number of LapH eigenvectors), where 0 or a negative number is never valid.
+    Bools are rejected, as in _is_int(), since yaml makes them from unquoted yes/no/true/false.
+    """
+    if not _is_int(value) or value < 1:
+        _fail(yaml_path, f"{label} must be a positive integer, got {value!r}")
+
+
 def padded_cfg(cfg: int) -> str:
     return f"{cfg:04d}"
 
@@ -71,6 +109,17 @@ def log_filename(name: str) -> str:
 
 
 def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> list:
+    """Return the list of gauge-configuration numbers to generate or submit jobs for.
+
+    The numbers come from the command line when --cfg N or --cfg-range MIN MAX STEP was given
+    (argparse has already turned those into ints), otherwise from the yaml: paths.cfg (one
+    number) or paths.cfg_range ({min, max, step}). A range follows Python's range(): `max` is
+    EXCLUSIVE and a negative step counts down. The resolved list is printed.
+
+    Exits via _fail() (message + sys.exit(1)) on bad input: both CLI overrides given, a step of
+    0, neither or both of cfg/cfg_range in the yaml, a missing or non-integer cfg/min/max/step,
+    or an empty resulting list.
+    """
     if cli_cfg is not None and cli_cfg_range is not None:
         _fail(yaml_path, "--cfg and --cfg-range cannot both be given")
 
@@ -94,12 +143,26 @@ def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> l
         if not has_cfg and not has_range:
             _fail(yaml_path, "paths: exactly one of 'cfg' or 'cfg_range' is required")
         if has_cfg:
-            cfg_list = [config["paths"]["cfg"]]
+            cfg = config["paths"]["cfg"]
+            # Must be a real integer: a float such as 2000.0 would get through here but crash
+            # later with a ValueError, when padded_cfg() formats it into the job/file names.
+            if not _is_int(cfg):
+                _fail(yaml_path, f"paths.cfg must be an integer, got {cfg!r}")
+            cfg_list = [cfg]
         else:
             cfg_range = config["paths"]["cfg_range"]
+            # Checked first so that the `key not in cfg_range` test below can't crash on e.g.
+            # `cfg_range: 2000`.
+            if not isinstance(cfg_range, dict):
+                _fail(yaml_path, f"paths.cfg_range must be a mapping {{min, max, step}}, got {cfg_range!r}")
             for key in ("min", "max", "step"):
                 if key not in cfg_range:
                     _fail(yaml_path, f"paths.cfg_range: missing required key '{key}'")
+                # range() below only accepts integers: a float such as 2100.0 makes it raise a
+                # TypeError, and a bool (yaml's `true`, which Python treats as 1) would silently
+                # be used as a number.
+                if not _is_int(cfg_range[key]):
+                    _fail(yaml_path, f"paths.cfg_range.{key} must be an integer, got {cfg_range[key]!r}")
             if cfg_range["step"] == 0:
                 _fail(yaml_path, "paths.cfg_range.step must not be 0")
             cfg_list = list(range(cfg_range["min"], cfg_range["max"], cfg_range["step"]))
@@ -123,9 +186,36 @@ def require(d: dict, dotted_key: str, yaml_path: Path, label: str = None):
     return node
 
 
-def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path) -> None:
+def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+    """Validate one perams `computations` entry or one checks `checks` entry.
+
+    Each entry becomes one <Computation> (perams) or <Check> (checks) in the XML: a source time
+    plus the source LapH eigenvector indices, given either as an explicit `indices` list or as
+    an inclusive `index_min`/`index_max` range (exactly one of the two).
+
+    The limits are the ones quda_laph itself enforces when it parses these tags
+    (PerambulatorHandler::setComputationSet and ::setChecks in perambulator_handler.cc, the
+    same on develop and ccmake_compat). It aborts on a source time outside [0, T) and on an
+    explicit index outside [0, n_eigs) - but only after the job has waited in the queue and run
+    both smearing tasks, so both are checked here. An index_min/index_max range, on the other
+    hand, is clamped to [0, n_eigs-1] by quda_laph itself, so it is only checked for being
+    integers (example.yaml's `index_max: 32` with 32 eigenvectors relies on that clamping).
+
+    Args:
+        entry: the yaml mapping for this computation/check.
+        where: dotted yaml location used in error messages.
+        yaml_path: the run_details yaml, for error messages.
+        n_time: temporal lattice extent T; source_time must be in [0, T).
+        n_eigs: number of LapH eigenvectors; every explicit index must be in [0, n_eigs).
+
+    Exits via _fail() (message + sys.exit(1)) on the first invalid value.
+    """
+    if not isinstance(entry, dict):
+        _fail(yaml_path, f"{where} must be a mapping, got {entry!r}")
     if "source_time" not in entry:
         _fail(yaml_path, f"{where}: missing required key 'source_time'")
+    _require_int_in_range(entry["source_time"], 0, n_time, f"{where}.source_time", yaml_path)
+
     has_indices = "indices" in entry
     has_range = "index_min" in entry or "index_max" in entry
     if has_indices and has_range:
@@ -138,14 +228,46 @@ def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path) -> No
     if has_range and ("index_min" not in entry or "index_max" not in entry):
         _fail(yaml_path, f"{where}: needs both 'index_min' and 'index_max'")
 
+    if has_indices:
+        indices = entry["indices"]
+        # A yaml list of ints, e.g. [12, 17, 23]. quda_laph aborts on an empty index set
+        # ("Empty src laph eigvec indices set"), and a string such as "12 17" would be written
+        # into the XML unchecked.
+        if not isinstance(indices, list) or not indices:
+            _fail(yaml_path, f"{where}.indices must be a non-empty list of integers, got {indices!r}")
+        for k, index in enumerate(indices):
+            _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
+    else:
+        # index_min/index_max (both present, checked above): integers only, no range check,
+        # since quda_laph clamps the range itself (see the docstring).
+        for key in ("index_min", "index_max"):
+            if not _is_int(entry[key]):
+                _fail(yaml_path, f"{where}.{key} must be an integer, got {entry[key]!r}")
+
 
 def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
+    """Validate the `slurm:` block of jobs[i] against the (already validated) lattice extents.
+
+    nodes, gpus_per_node and the four npartitions entries must be positive integers: they are
+    multiplied together, used as divisors of the lattice extents, and written verbatim into the
+    generated SLURM script (srun -n, --gres=gpu:N, -npartitions). Each npartitions entry must
+    divide the lattice extent of its dimension, and their product must equal the number of MPI
+    ranks, nodes * gpus_per_node (one rank per GPU). gpu_monitor, if given, must be a bool.
+    """
     where = f"jobs[{i}].slurm"
     nodes = require(job, "slurm.nodes", yaml_path, label=f"{where}.nodes")
+    _require_positive_int(nodes, f"{where}.nodes", yaml_path)
     gpus = require(job, "slurm.gpus_per_node", yaml_path, label=f"{where}.gpus_per_node")
+    _require_positive_int(gpus, f"{where}.gpus_per_node", yaml_path)
     npart = require(job, "slurm.npartitions", yaml_path, label=f"{where}.npartitions")
-    if len(npart) != 4:
-        _fail(yaml_path, f"{where}.npartitions must have exactly 4 entries (X Y Z T)")
+    # The list check comes first so that len() can't crash on e.g. `npartitions: 4`.
+    if not isinstance(npart, list) or len(npart) != 4:
+        _fail(yaml_path, f"{where}.npartitions must be a list of exactly 4 entries (X Y Z T), got {npart!r}")
+    # Every entry is checked before the divisibility loop below: a 0 there would raise a
+    # ZeroDivisionError, and a float such as 1.0 would pass `extent % part` but end up as "1.0"
+    # in the generated -npartitions argument.
+    for k, (dim_name, part) in enumerate(zip("XYZT", npart)):
+        _require_positive_int(part, f"{where}.npartitions[{k}] ({dim_name})", yaml_path)
     for dim_name, extent, part in zip("XYZT", extents, npart):
         if extent % part != 0:
             _fail(
@@ -180,7 +302,12 @@ def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:
         )
 
 
-def _validate_perambulator_task(task: dict, where: str, yaml_path: Path) -> None:
+def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+    """Validate one `perambulator_tasks` entry (one LAPH_QUARK_PERAMBULATORS task).
+
+    n_time (T) and n_eigs (number of LapH eigenvectors) bound each computation's source time
+    and explicit eigenvector indices - see validate_source_eigvec_entry().
+    """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
     require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
     require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
@@ -199,10 +326,17 @@ def _validate_perambulator_task(task: dict, where: str, yaml_path: Path) -> None
     if not computations:
         _fail(yaml_path, f"{where}.computation_set: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
-        validate_source_eigvec_entry(entry, f"{where}.computation_set.computations[{k}]", yaml_path)
+        validate_source_eigvec_entry(
+            entry, f"{where}.computation_set.computations[{k}]", yaml_path, n_time, n_eigs
+        )
 
 
-def _validate_check_task(task: dict, where: str, yaml_path: Path) -> None:
+def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+    """Validate one `check_tasks` entry (one LAPH_CHECK_PERAMBULATORS task).
+
+    n_time (T) and n_eigs (number of LapH eigenvectors) bound each check's source time and
+    explicit eigenvector indices - see validate_source_eigvec_entry().
+    """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
     require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
     require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
@@ -211,7 +345,7 @@ def _validate_check_task(task: dict, where: str, yaml_path: Path) -> None:
     if not checks:
         _fail(yaml_path, f"{where}: 'checks' must be a non-empty list")
     for k, entry in enumerate(checks):
-        validate_source_eigvec_entry(entry, f"{where}.checks[{k}]", yaml_path)
+        validate_source_eigvec_entry(entry, f"{where}.checks[{k}]", yaml_path, n_time, n_eigs)
 
 
 def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
@@ -256,21 +390,6 @@ _GAMMA_FACTOR_INDEX = {
     "gamma0": 4,
     "gamma5": 5,
 }
-
-
-def _is_int(value) -> bool:
-    """Return True for a yaml integer.
-
-    bool is a subclass of int in Python, so `isinstance(True, int)` is True; yaml turns
-    unquoted true/false/yes/no into bools, which must not pass as numbers here.
-    """
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _require_int_in_range(value, low: int, high: int, label: str, yaml_path: Path) -> None:
-    """Fail unless `value` is an integer with low <= value < high (`high` is exclusive)."""
-    if not _is_int(value) or not low <= value < high:
-        _fail(yaml_path, f"{label} must be an integer in [{low}, {high - 1}], got {value!r}")
 
 
 def _canonical_gamma_name(name, where: str, yaml_path: Path) -> str:
@@ -472,6 +591,16 @@ def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
 
 
 def validate_config(config: dict, yaml_path: Path) -> None:
+    """Check a loaded run_details yaml before anything is generated or submitted.
+
+    Covers the cluster/paths/ensemble keys every job needs, the lattice extents and number of
+    LapH eigenvectors, each job's slurm block and task parameters (per job type), that
+    gen_perams output stubs differ from ordinary perambulator stubs, and that job names are
+    unique. Returns nothing: the first problem found is printed as "<yaml>: <message>" and the
+    program exits with status 1 (via _fail()), so a bad yaml never produces partial output.
+    The config-number selection (paths.cfg / paths.cfg_range) is checked separately, by
+    resolve_cfg_list().
+    """
     for key in REQUIRED_CLUSTER_KEYS:
         require(config, f"cluster.{key}", yaml_path)
     gauge_file = require(config, "paths.gauge_config_file", yaml_path)
@@ -481,8 +610,24 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
     extents = config["ensemble"]["lattice_extents"]
-    if len(extents) != 4:
-        _fail(yaml_path, "ensemble.lattice_extents must have exactly 4 entries (X Y Z T)")
+    # The list check comes first so that len() can't crash on e.g. `lattice_extents: 64`.
+    if not isinstance(extents, list) or len(extents) != 4:
+        _fail(yaml_path, f"ensemble.lattice_extents must be a list of exactly 4 entries (X Y Z T), got {extents!r}")
+    # Every extent is a divisor target for the jobs' npartitions, T = extents[3] bounds every
+    # source/sink/insertion time, and all four are written verbatim into <XYZTExtents> - so each
+    # must be a positive integer (a string such as "64" would crash the `extent % part`
+    # divisibility check in _validate_job_slurm()).
+    for k, (dim_name, extent) in enumerate(zip("XYZT", extents)):
+        _require_positive_int(extent, f"ensemble.lattice_extents[{k}] ({dim_name})", yaml_path)
+
+    # The bounds that the perams, checks and gen_perams validators below check times and
+    # eigenvector indices against: every time in [0, T) with T = lattice_extents[3], every
+    # explicit LapH eigenvector index in [0, n_eigs). number_laph_eigvecs is checked here for
+    # every yaml, not only for ones with such jobs: every job type (merge too) writes it into
+    # <QuarkLaphSmearingInfo>, so every job needs a valid value anyway.
+    n_time = extents[3]
+    n_eigs = require(config, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
+    _require_positive_int(n_eigs, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
 
     exp_clover = config["ensemble"]["action"].get("exponential_clover", False)
     if not isinstance(exp_clover, bool):
@@ -514,7 +659,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             if not job["check_tasks"]:
                 _fail(yaml_path, f"{where}: 'check_tasks' must be a non-empty list")
             for j, task in enumerate(job["check_tasks"]):
-                _validate_check_task(task, f"{where}.check_tasks[{j}]", yaml_path)
+                _validate_check_task(task, f"{where}.check_tasks[{j}]", yaml_path, n_time, n_eigs)
         elif job_type == "merge":
             require(job, "merge_tasks", yaml_path, label=f"{where}.merge_tasks")
             if not job["merge_tasks"]:
@@ -529,11 +674,6 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             require(job, "gen_perambulator_tasks", yaml_path, label=f"{where}.gen_perambulator_tasks")
             if not job["gen_perambulator_tasks"]:
                 _fail(yaml_path, f"{where}: 'gen_perambulator_tasks' must be a non-empty list")
-            # The time and eigenvector ranges the computations are checked against.
-            n_time = extents[3]
-            n_eigs = require(config, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
-            if not _is_int(n_eigs) or n_eigs < 1:
-                _fail(yaml_path, f"ensemble.quark_laph_smearing.number_laph_eigvecs must be a positive integer, got {n_eigs!r}")
             for j, task in enumerate(job["gen_perambulator_tasks"]):
                 _validate_gen_perambulator_task(
                     task, f"{where}.gen_perambulator_tasks[{j}]", yaml_path, n_time, n_eigs
@@ -545,7 +685,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             if not job["perambulator_tasks"]:
                 _fail(yaml_path, f"{where}: 'perambulator_tasks' must be a non-empty list")
             for j, task in enumerate(job["perambulator_tasks"]):
-                _validate_perambulator_task(task, f"{where}.perambulator_tasks[{j}]", yaml_path)
+                _validate_perambulator_task(task, f"{where}.perambulator_tasks[{j}]", yaml_path, n_time, n_eigs)
 
     _check_gen_perams_stubs_distinct(jobs, yaml_path)
     check_unique_job_names(jobs, yaml_path)

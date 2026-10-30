@@ -1,9 +1,9 @@
 #!/bin/bash
 # Clone, configure, build, and install quda_laph (develop branch by default,
-# see --help; develop has LAPH_CHECK_PERAMBULATORS + LAPH_MERGE). The CMake
-# project root and several cache variable names differ between allow-listed
-# branches (develop vs. ccmake_compat) - see the per-branch case statement
-# below, which is the single source of truth for how each branch is
+# see --help; develop has LAPH_CHECK_PERAMBULATORS + LAPH_MERGE_PERAMBULATORS).
+# The CMake project root and several cache variable names differ between
+# allow-listed branches (develop vs. ccmake_compat) - see the per-branch case
+# statement below, which is the single source of truth for how each branch is
 # configured.
 #
 # Requires an existing QUDA install produced by quda-build/build-quda.sh

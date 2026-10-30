@@ -133,13 +133,18 @@ def main():
         print(f"Dry run OK - would generate {len(resolved)} job(s): {[n for _, _, n in resolved]}")
         return
 
+    # Root-level <Verbosity> of every generated XML (the QUDA-wide default; individual tasks can
+    # still override it with their own <Verbosity>). It comes from the yaml's top-level
+    # `verbosity` key, defaults to "none" when that key is absent, and is the same for every job
+    # and config, so it is read once here rather than on every pass of the loop below.
+    root_verbosity = config.get("verbosity", "none")
+
     for cfg, job, name in resolved:
         job_dir = jobs_root / name
         job_dir.mkdir(parents=True, exist_ok=True)
 
         xml_filename = f"in_params_{job['type']}_cfg{schema.padded_cfg(cfg)}.xml"
         xml_path = job_dir / xml_filename
-        root_verbosity = config.get("verbosity", "none")
         if job["type"] == "checks":
             root = xml_builders.build_checks_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
         elif job["type"] == "merge":

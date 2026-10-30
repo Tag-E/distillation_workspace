@@ -78,6 +78,9 @@ jobs:
           max_file_number: 200
         log_file_stub: cfg{cfg}_logfile
         checks:
+          # Same rules as the perams computations below: source_time in [0, T-1] (T =
+          # lattice_extents[3]), indices in [0, number_laph_eigvecs-1]; index_min/index_max
+          # may reach past the last eigenvector (quda_laph clamps the range).
           - {source_time: 8, indices: [12, 17, 23, 24, 25]}
           - {source_time: 12, index_min: 24, index_max: 32}
       - file_list:
@@ -118,6 +121,9 @@ jobs:
           num_sinks_in_project_batch: 4
           num_eigs_in_project_batch: 4
           computations:
+            # source_time must be in [0, T-1] (T = lattice_extents[3]) and each of `indices` in
+            # [0, number_laph_eigvecs-1] - generate_jobs.py checks both, as quda_laph would
+            # reject them. An index_min/index_max range is clamped to the eigenvectors that exist.
             - {source_time: 8, indices: [24, 27, 28]}
             - {source_time: 12, index_min: 29, index_max: 31}
       - file_list:
