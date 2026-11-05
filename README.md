@@ -217,7 +217,11 @@ Edit `run_details/my_run.yaml` — everything under `run_details/` except `examp
 git-ignored, so real account names/paths never need to touch GitHub. The file has four sections:
 
 - **`cluster`**: SLURM account/partition/wall-time defaults and the `QUDA_ENABLE_*`/thread-count
-  environment variables the generated job script exports.
+  environment variables the generated job script exports. `account` is the budget the core
+  hours are billed to, written to the job script as `#SBATCH --account=<account>` (Slurm's
+  `-A`/`--account`). It is required: `generate_jobs.py` and `run_jobs.py` both refuse a yaml
+  whose `account` is missing, empty, not a string, or still `example.yaml`'s `CHANGE_ME`
+  placeholder. The name may only use letters, digits, `_`, `.` and `-`.
 - **`paths`**: `gauge_config_file` (the real `.lime` gauge configuration path, with a `{cfg}`
   placeholder for the config number), `output_dir` (a scratch-space base directory — see
   [3. Submit the jobs](#3-submit-the-jobs) for why this is kept separate from `jobs/`), and

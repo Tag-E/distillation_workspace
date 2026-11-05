@@ -1,10 +1,24 @@
 """YAML loading, defaults, and validation for run_details/*.yaml."""
+import re
 import sys
 from pathlib import Path
 
 import yaml
 
 REQUIRED_CLUSTER_KEYS = ["account", "partition"]
+
+# The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
+# yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
+ACCOUNT_PLACEHOLDER = "CHANGE_ME"
+
+# Characters allowed in cluster.account. The value goes verbatim into `#SBATCH --account=...`
+# and into a double-quoted bash string (RUN_LOG_CLUSTER_ACCOUNT="..."), both in the generated
+# SLURM script (scripts/slurm_template.py). A space would cut the #SBATCH directive short, and a
+# quote, `$` or backtick would break or alter that bash line. Slurm account (JSC budget) names
+# only use letters, digits, `_`, `.` and `-`, so anything else is rejected. Used with
+# re.fullmatch(), which only succeeds if the WHOLE string matches (not just a prefix).
+_ACCOUNT_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
 REQUIRED_ENSEMBLE_KEYS = [
     "name",
     "lattice_extents",
@@ -184,6 +198,55 @@ def require(d: dict, dotted_key: str, yaml_path: Path, label: str = None):
             _fail(yaml_path, f"missing required key '{label or dotted_key}'")
         node = node[part]
     return node
+
+
+def _validate_cluster_account(config: dict, yaml_path: Path) -> None:
+    """Fail unless cluster.account names a real budget to bill the job's core hours to.
+
+    On the JSC systems every batch job is charged to a budget (compute project), selected with
+    Slurm's -A/--account option. The generated SLURM script carries it as
+    `#SBATCH --account=<cluster.account>` (scripts/slurm_template.py). Checking only that the key
+    exists, as require() does, is not enough. These would all get through and give a job script
+    that sbatch rejects (or that bills nothing sensible):
+      - `account: CHANGE_ME`, the example.yaml placeholder, never filled in;
+      - `account:` with nothing after it, which yaml loads as None, so `--account=None`;
+      - `account: ""`, which gives an empty `--account=`;
+      - unquoted yes/no/true/false or a number, which yaml loads as a bool or int, so e.g.
+        `--account=True`;
+      - a name with spaces or shell characters, which breaks the generated script (see
+        _ACCOUNT_RE).
+
+    Exits via _fail() (message + sys.exit(1)) on the first problem found.
+    """
+    # require() walks cluster -> account and fails with "missing required key 'cluster.account'"
+    # if either level is absent (or `cluster` isn't a mapping).
+    account = require(config, "cluster.account", yaml_path)
+
+    # Only a string is a valid name. yaml turns `account:` (no value) into None, unquoted
+    # yes/no/true/false into bools, and digits into ints, so say how to fix those.
+    if not isinstance(account, str):
+        _fail(
+            yaml_path,
+            f"cluster.account must be the name of the budget to bill (Slurm --account), "
+            f"got {account!r} - fill it in, and quote it if it is a number or yes/no/true/false",
+        )
+    if not account.strip():
+        _fail(yaml_path, "cluster.account is empty - set it to the budget to bill (Slurm --account)")
+
+    # Compared case-insensitively, so a half-edited `change_me` is caught too.
+    if account.strip().upper() == ACCOUNT_PLACEHOLDER:
+        _fail(
+            yaml_path,
+            f"cluster.account is still the placeholder {account!r} - replace it with the budget "
+            "to bill the core hours to (written to the job script as #SBATCH --account)",
+        )
+
+    if not _ACCOUNT_RE.fullmatch(account):
+        _fail(
+            yaml_path,
+            f"cluster.account {account!r} contains characters a Slurm account name can't have - "
+            "use only letters, digits, '_', '.' and '-' (no spaces or quotes)",
+        )
 
 
 def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
@@ -647,16 +710,20 @@ def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
 def validate_config(config: dict, yaml_path: Path) -> None:
     """Check a loaded run_details yaml before anything is generated or submitted.
 
-    Covers the cluster/paths/ensemble keys every job needs, the lattice extents and number of
-    LapH eigenvectors, each job's slurm block and task parameters (per job type), that
-    gen_perams output stubs differ from ordinary perambulator stubs, and that job names are
-    unique. Returns nothing: the first problem found is printed as "<yaml>: <message>" and the
-    program exits with status 1 (via _fail()), so a bad yaml never produces partial output.
-    The config-number selection (paths.cfg / paths.cfg_range) is checked separately, by
-    resolve_cfg_list().
+    Covers the cluster/paths/ensemble keys every job needs, that cluster.account names a real
+    budget (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()),
+    the lattice extents and number of LapH eigenvectors, each job's slurm block and task
+    parameters (per job type), that gen_perams output stubs differ from ordinary perambulator
+    stubs, and that job names are unique. Returns nothing: the first problem found is printed
+    as "<yaml>: <message>" and the program exits with status 1 (via _fail()), so a bad yaml
+    never produces partial output. The config-number selection (paths.cfg / paths.cfg_range)
+    is checked separately, by resolve_cfg_list().
     """
     for key in REQUIRED_CLUSTER_KEYS:
         require(config, f"cluster.{key}", yaml_path)
+    # Both generate_jobs.py and run_jobs.py come through here, so a yaml without a real budget
+    # can neither generate nor submit jobs.
+    _validate_cluster_account(config, yaml_path)
     gauge_file = require(config, "paths.gauge_config_file", yaml_path)
     if "{cfg}" not in gauge_file:
         _fail(yaml_path, "paths.gauge_config_file must contain a '{cfg}' placeholder")

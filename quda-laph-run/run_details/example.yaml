@@ -14,6 +14,10 @@
 verbosity: none
 
 cluster:
+  # Required: the budget (compute project) the core hours are billed to. Written into the job
+  # script as `#SBATCH --account=<account>` (Slurm's -A/--account option). generate_jobs.py and
+  # run_jobs.py refuse to run while this is missing, empty, or still CHANGE_ME. Use only
+  # letters, digits, '_', '.' and '-'.
   account: CHANGE_ME
   partition: dc-gpu-devel
   time: "00:10:00"
