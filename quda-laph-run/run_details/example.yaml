@@ -176,9 +176,11 @@ jobs:
   - type: gen_perams
     # Generalized perambulators J_G(t_f,t,t_i) = V^dag(t_f) M^-1(t_f,t) G M^-1(t,t_i) V(t_i):
     # a Dirac matrix G inserted on time slice t between source time t_i and sink time t_f
-    # (quda_laph task LAPH_GENER_PERAMBULATORS). This task only exists on quda_laph branches
-    # that add it - generate_jobs.py checks the installed binary for it and refuses
-    # otherwise. See "Running quda_laph jobs" in the README.
+    # (quda_laph task LAPH_GENER_PERAMBULATORS), plus the ordinary perambulators computed with
+    # the same inversions (see perambulator_file_list below). This task only exists on
+    # quda_laph branches that add it - generate_jobs.py checks the installed binary for it
+    # (in its version that also writes the ordinary perambulators) and refuses otherwise.
+    # See "Running quda_laph jobs" in the README.
     #
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
     # Both skip their work when their output files already exist, so using the same two
@@ -198,9 +200,21 @@ jobs:
       print_eigenvalues: true
     gen_perambulator_tasks:
       - file_list:
-          # Must differ from every stub used for ordinary perambulators (perams/checks/merge):
-          # the two kinds of file have different headers. generate_jobs.py checks this.
+          # Generalized perambulator files. Must differ from every stub used for ordinary
+          # perambulators (perams/checks/merge, and perambulator_file_list below): the two
+          # kinds of file have different headers. generate_jobs.py checks this.
           file_name_stub: quark_gen_perambs_{cfg}
+          min_file_number: 0
+          max_file_number: 1000
+        perambulator_file_list:
+          # Required. The task also computes the ordinary perambulators with the same
+          # inversions - tau(.,source_time) for the requested source eigvecs, and
+          # tau(.,sink_time) for all eigvecs whenever the sink leg is inverted - and writes
+          # them here, in the same format as a perams job (so checks/merge jobs can read them).
+          # This may be the same stub as a perams job's file_list (e.g. quark_perambs_{cfg}):
+          # records already on file are kept, not recomputed. But then never run the two jobs
+          # for the same config at the same time - both would write to the same files.
+          file_name_stub: quark_perambs_from_gen_{cfg}
           min_file_number: 0
           max_file_number: 1000
         inverter:
@@ -214,9 +228,14 @@ jobs:
           # Optional, default true. Written to the XML as yes/no (quda_laph reads anything
           # other than yes as "no").
           use_multi_src_inverter: true
-          # Number of sources inverted together before contracting: 1 .. 4*number_laph_eigvecs.
-          # (num_sinks_in_project_batch/num_eigs_in_project_batch don't exist for this task.)
+          # Number of sources inverted together before contracting and projecting:
+          # 1 .. 4*number_laph_eigvecs.
           num_sinks_before_project: 8
+          # Required. Tile sizes of the LapH projection of the ordinary perambulators, as in
+          # the perams job: solutions per tile (1 .. num_sinks_before_project) and
+          # eigenvectors per tile (1 .. number_laph_eigvecs).
+          num_sinks_in_project_batch: 8
+          num_eigs_in_project_batch: 8
           # Inserted Dirac matrices G, each a product of factors read left to right, from:
           # 1 gamma1 gamma2 gamma3 gamma4 gamma5 gammax gammay gammaz gammat gamma0(=gamma4).
           # Dirac-Pauli basis, gamma5 = gamma4 gamma1 gamma2 gamma3. The list order defines
@@ -227,6 +246,8 @@ jobs:
             # either a list (insertion_times) or an inclusive range (insertion_time_min/max).
             # Source eigvecs: indices, or index_min+index_max, or neither for all of them.
             # Consecutive computations with the same sink_time (and insertion times contained
-            # in the first one's) reuse the 4*nev sink-side inversions.
+            # in the first one's) reuse the 4*nev sink-side inversions. Ordinary perambulators
+            # written by these two: source time 0 with eigvecs 0-31 (source legs) and source
+            # time 12 with all eigvecs (sink leg).
             - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}
             - {source_time: 0, sink_time: 12, insertion_times: [2, 4, 6, 8, 10], index_min: 16, index_max: 31}

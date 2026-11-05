@@ -21,6 +21,12 @@ that neither upstream branch has. The one this generator knows about is
 LAPH_GENER_PERAMBULATORS (generalized perambulators, 'gen_perams' jobs), added on a private
 branch based on develop. Its presence is probed on its own (see require_task_supported()),
 because it says nothing about which schema variant the rest of the build follows.
+
+That task's input changed on the private branch itself: since quda_laph commit beacecc it
+also computes the ordinary perambulators and needs a <PerambulatorFileListInfo> block, which
+the earlier version of the task cannot read (it aborts on the second <FileListInfo>). The
+generator only writes the newer input, so a build of the task is also probed for the
+literal "PerambulatorFileListInfo", which only the newer version contains.
 """
 import os
 import subprocess
@@ -132,13 +138,34 @@ _EXTRA_TASKS = {
 }
 
 
+# Literals that must ALSO be in the binary for an extra task's input layout to be the one
+# xml_builders.py writes, mapped to a short description of the version that introduced it.
+# Checked only after the task name itself was found.
+#
+# "PerambulatorFileListInfo": the wrapper tag of the ordinary perambulator file list, which
+# LAPH_GENER_PERAMBULATORS requires since quda_laph commit beacecc ("Compute ordinary
+# perambulators together with the generalized ones"). It appears there as a tag name in
+# xml_tag_count()/FileListInfo() calls and inside several error messages. Its first 16 bytes,
+# "PerambulatorFile", occur nowhere in the earlier version of the task (commit 49eb768) nor
+# on develop, ccmake_compat or main (checked with git grep), so a build that has the task but
+# lacks this literal has the earlier input layout.
+_EXTRA_TASK_LAYOUT_PROBES = {
+    "gen_perams": (
+        "PerambulatorFileListInfo",
+        "the version that also computes the ordinary perambulators and needs "
+        "<PerambulatorFileListInfo> (quda_laph commit beacecc or later)",
+    ),
+}
+
+
 def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:
     """Exit with an explanation if the installed quda_laph can't run `job_type` jobs.
 
     Args:
         variant: the schema variant from detect_schema_variant() or the --variant override.
         job_type: a job's `type` from the run_details yaml (perams, checks, merge, gen_perams).
-        exec_path: the installed quda_laph executable, probed for the tasks in _EXTRA_TASKS.
+        exec_path: the installed quda_laph executable, probed for the tasks in _EXTRA_TASKS
+            and for the input-layout literals in _EXTRA_TASK_LAYOUT_PROBES.
     """
     task_name = _DEVELOP_ONLY_TASKS.get(job_type)
     if task_name and variant != "develop":
@@ -162,6 +189,23 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
             f"({task_name} is not registered in {exec_path}).\n"
             "It only exists on quda_laph branches that add it (based on develop). Rebuild from a\n"
             "local checkout of such a branch with:\n"
+            "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
+            "(see 'Building a private branch that adds tasks' in the README).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # The task is there; now check that it reads the input layout xml_builders.py writes.
+    # An older build of the task would only fail at run time, after the queue wait and the
+    # smearing tasks, so it is refused here instead.
+    layout_probe = _EXTRA_TASK_LAYOUT_PROBES.get(job_type)
+    if layout_probe and not binary_contains(exec_path, layout_probe[0]):
+        literal, version = layout_probe
+        print(
+            f"This quda_laph build has an older version of {task_name} than '{job_type}' jobs need.\n"
+            f"They need {version};\n"
+            f"'{literal}' is not in {exec_path}.\n"
+            "Update your local checkout of the branch and rebuild with:\n"
             "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
             "(see 'Building a private branch that adds tasks' in the README).",
             file=sys.stderr,

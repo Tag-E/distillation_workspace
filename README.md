@@ -234,11 +234,11 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   `type: gen_perams`, plus their own `slurm:` resources and task parameters), each applied to
   every resolved config
   number. Stub filenames the job reads/writes (`smeared_gauge_file_name`,
-  `smeared_quark_file_stub`, `file_list.file_name_stub`, `log_file_stub`,
-  `output_file_list.file_name_stub`, `input_file_lists[].file_name_stub`) accept the same
-  `{cfg}` placeholder as `gauge_config_file`. Each job's `slurm:` block also accepts an optional
-  `gpu_monitor: true` (default `false`) to log GPU utilization for that job's allocation — see
-  [Run logs](#run-logs).
+  `smeared_quark_file_stub`, `file_list.file_name_stub`, `perambulator_file_list.file_name_stub`,
+  `log_file_stub`, `output_file_list.file_name_stub`, `input_file_lists[].file_name_stub`)
+  accept the same `{cfg}` placeholder as `gauge_config_file`. Each job's `slurm:` block also
+  accepts an optional `gpu_monitor: true` (default `false`) to log GPU utilization for that job's
+  allocation — see [Run logs](#run-logs).
 
 `example.yaml`'s `jobs` exercise every field the generator understands — useful as a concrete
 worked example, including the `checks` job's two-way `SourceLaphEigvecIndices`/`IndexMin`+
@@ -304,6 +304,19 @@ for every task type, merge included.
 matrix Γ inserted on time slice `t` between the source time `t_i` and the sink time `t_f`. Each
 one runs quda_laph's `LAPH_GENER_PERAMBULATORS` task.
 
+The same task also writes the **ordinary perambulators** `τ(t', t₀) = V†(t') M⁻¹(t', t₀) V(t₀)`.
+It projects the solutions it already has onto the LapH eigenvectors, with no extra inversion:
+
+- `t₀ = source_time`, for the requested source eigenvectors (the source-leg solutions);
+- `t₀ = sink_time`, for all eigenvectors (the sink-leg solutions). These are written only when
+  the run actually inverts the sink leg. If all the generalized records of a computation are
+  already on file, the sink leg is skipped, and missing `τ(·, sink_time)` records are not filled in.
+
+They go to the separate `perambulator_file_list`, in the same file format as a `perams` job, so
+`checks` and `merge` jobs can read them. A source is inverted if either its generalized or its
+ordinary records are missing, and only the missing kind is written. Records already on file are
+kept.
+
 **That task exists only on quda_laph branches that add it** (it is not on upstream
 `develop` or `ccmake_compat`); see
 [Building a private branch that adds tasks](#building-a-private-branch-that-adds-tasks) for how to
@@ -313,6 +326,12 @@ build one. `generate_jobs.py` always checks the installed binary for the task, e
 for `LAPH_GENER_PERAM`, the first 16 bytes of the task name (see the probe description above).
 The task name is stored the same way as the `LAPH_CHECK_PERAMBULATORS` name that the variant
 probe finds, so a refusal means the task really is missing.
+
+The generated XML has the layout of quda_laph commit `beacecc` and later, where the task also
+writes the ordinary perambulators. An earlier build of the task (commit `49eb768`) aborts on that
+XML, because of the second `<FileListInfo>`. So `generate_jobs.py` also checks for
+`PerambulatorFile`, the first 16 bytes of the `PerambulatorFileListInfo` tag, which only the newer
+version contains. If that check fails, it refuses with a hint to update the checkout and rebuild.
 
 The job has the same shape as `perams`. It needs `smeared_gauge_file_name`,
 `smeared_quark_file_stub`, and an optional `smear_quark_field:`. Its input XML runs
@@ -325,13 +344,16 @@ The job has the same shape as `perams`. It needs `smeared_gauge_file_name`,
   smeared_gauge_file_name: ...
   smeared_quark_file_stub: ...
   gen_perambulator_tasks:
-    - file_list: {file_name_stub, min_file_number, max_file_number}
+    - file_list: {file_name_stub, min_file_number, max_file_number}               # generalized
+      perambulator_file_list: {file_name_stub, min_file_number, max_file_number}  # ordinary
       inverter: {name, ...}            # same as perams, incl. the optional mg_preconditioner
       extra_solution_checks: false     # optional
       verbosity: low                   # optional; print_coefficients, report_gflops likewise
       computation_set:
         use_multi_src_inverter: true   # optional, default true
         num_sinks_before_project: 8    # 1 .. 4*number_laph_eigvecs
+        num_sinks_in_project_batch: 8  # 1 .. num_sinks_before_project
+        num_eigs_in_project_batch: 8   # 1 .. number_laph_eigvecs
         insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
         computations:
           - {source_time, sink_time, insertion_times: [...], indices: [...]}
@@ -352,15 +374,25 @@ The job has the same shape as `perams`. It needs `smeared_gauge_file_name`,
   first one's) reuse the sink-side inversions.
 - **`use_multi_src_inverter`** must be a yaml boolean. It is written as `yes`/`no`, never as
   `true`/`false`: quda_laph treats any text other than yes/y as "no".
-- **`num_sinks_in_project_batch`/`num_eigs_in_project_batch`** don't exist for this task. If you
-  copy them over from a `perams` block, they are left out of the XML and a warning is printed.
-- **`file_list.file_name_stub`** must differ from every stub that `perams`/`checks`/`merge` jobs
-  in the same yaml use. Generalized and ordinary perambulator files have different headers, and
-  `generate_jobs.py` refuses a shared stub. Output is one file per (source time, sink time,
+- **`num_sinks_in_project_batch`/`num_eigs_in_project_batch`** are required. They are the tile
+  sizes for projecting the ordinary perambulators onto the LapH eigenvectors, with the same
+  meaning as in a `perams` job: solutions per tile (at most `num_sinks_before_project`) and
+  eigenvectors per tile (at most `number_laph_eigvecs`).
+- **`file_list.file_name_stub`** (generalized perambulators) must differ from every ordinary
+  perambulator stub in the same yaml, including the task's own `perambulator_file_list`. Ordinary
+  stubs are the ones used by `perams`/`checks`/`merge` jobs and by every `gen_perams`
+  `perambulator_file_list`. Generalized and ordinary perambulator files have different headers,
+  and `generate_jobs.py` refuses a shared stub. Output is one file per (source time, sink time,
   source spin). There is no check or merge task for these files yet.
+- **`perambulator_file_list.file_name_stub`** (ordinary perambulators, required) may be shared with
+  `perams`/`checks`/`merge` stubs, e.g. so that a `checks` job reads it, or so that all ordinary
+  perambulators of a config end up in one file list. Output is one file per (source time, source
+  spin), as for `perams`. If a `perams` job and a `gen_perams` job write the **same** stub, never
+  run them for the same config at the same time, because both would write to the same files.
 
-All of these rules are checked when the jobs are generated. They are the same errors quda_laph
-itself would raise, but only after the job had waited in the queue and done the smearing.
+All of these rules, except when to run the jobs, are checked when the jobs are generated. They are
+the same errors quda_laph itself would raise, but only after the job had waited in the queue and
+done the smearing.
 
 `SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` both skip their work when their output files already
 exist. So giving a `gen_perams` job the same `smeared_gauge_file_name`/`smeared_quark_file_stub`

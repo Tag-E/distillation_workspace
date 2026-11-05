@@ -334,6 +334,11 @@ def build_merge_task(task_cfg: dict, ensemble: dict, gauge_file: str, cfg: int) 
 # shape has no variant dependence. Tag names and placement follow doLaphGenerPerambulators()
 # in task_quark_perambulators.cc and GenPerambulatorHandler::setComputationSet() in
 # perambulator_handler.cc, as well as that branch's aux/input_gen_perambulators_A653.xml.
+#
+# The layout is the one of quda_laph commit beacecc and later, where the task also computes
+# the ordinary perambulators with the same inversions: <QuarkPerambulatorInfo> holds a second
+# file list (<PerambulatorFileListInfo>) and <ComputationSet> the two LapH-projection batch
+# sizes. Builds from before that commit can't read this layout; repo_paths.py refuses them.
 # ---------------------------------------------------------------------------
 
 
@@ -366,8 +371,9 @@ def build_gen_computation_entry(entry: dict) -> ET.Element:
 def build_gen_computation_set(cfg: dict) -> ET.Element:
     """Build the <ComputationSet> of a LAPH_GENER_PERAMBULATORS task from `computation_set`.
 
-    num_sinks_in_project_batch/num_eigs_in_project_batch are deliberately not written: this
-    task has no such batches (schema.py warns if they are given).
+    Tag order follows the A653 template: UseMultiSrcInverter, NumSinksBeforeProject,
+    NumSinksInProjectBatch, NumEigsInProjectBatch, InsertionGammas, then one <Computation> per
+    entry. (quda_laph looks the tags up by name, so the order is for readability only.)
     """
     e = ET.Element("ComputationSet")
     if "use_multi_src_inverter" in cfg:
@@ -376,7 +382,14 @@ def build_gen_computation_set(cfg: dict) -> ET.Element:
         # yaml bool is written as yes/no, never through _fmt() (which would give true/false).
         # When the key is absent the tag is left out and quda_laph's default, yes, applies.
         ET.SubElement(e, "UseMultiSrcInverter").text = "yes" if cfg["use_multi_src_inverter"] else "no"
+    # Number of sources inverted together, before the solutions are contracted (generalized
+    # perambulators) and projected onto the LapH eigenvectors (ordinary perambulators).
     ET.SubElement(e, "NumSinksBeforeProject").text = _fmt(cfg["num_sinks_before_project"])
+    # Tile sizes of that LapH projection (QUDA laphSinkProject): solutions per tile and
+    # eigenvectors per tile. Same tags and meaning as in LAPH_QUARK_PERAMBULATORS
+    # (build_computation_set()); quda_laph requires both for this task.
+    ET.SubElement(e, "NumSinksInProjectBatch").text = _fmt(cfg["num_sinks_in_project_batch"])
+    ET.SubElement(e, "NumEigsInProjectBatch").text = _fmt(cfg["num_eigs_in_project_batch"])
     # One <Gamma> per inserted Dirac matrix, a product of factors read left to right. Their
     # order sets the gamma index used in the output files' record keys.
     gammas = ET.SubElement(e, "InsertionGammas")
@@ -391,10 +404,20 @@ def build_gen_perambulator_task(task_cfg: dict, job: dict, ensemble: dict, gauge
     """Build one LAPH_GENER_PERAMBULATORS <Task> from a `gen_perambulator_tasks` entry.
 
     <QuarkPerambulatorInfo> holds the same blocks as for an ordinary perambulator task (see
-    build_perambulator_task()). <SmearedQuarkFileStub> is always set, so the task reads the
-    LapH eigenvectors from the files the job's SMEAR_QUARK_FIELD task wrote (or found already
-    on disk). <Verbosity>, <PrintCoefficients/> and <ReportGflops/> sit at Task level, as
-    in develop's LAPH_QUARK_PERAMBULATORS.
+    build_perambulator_task()), plus a second file list:
+      - <FileListInfo> (from `file_list`): the generalized perambulator files. quda_laph
+        reads it only among the DIRECT children of <QuarkPerambulatorInfo>, and requires
+        exactly one there;
+      - <PerambulatorFileListInfo><FileListInfo>...</FileListInfo></PerambulatorFileListInfo>
+        (from `perambulator_file_list`): the ordinary perambulator files that the task writes
+        with the same inversions, in the LAPH_QUARK_PERAMBULATORS format. The wrapper tag
+        keeps this second <FileListInfo> out of the direct children, so the two lists can't
+        be confused.
+    <SmearedQuarkFileStub> is always set, so the task reads the LapH eigenvectors from the
+    files the job's SMEAR_QUARK_FIELD task wrote (or found already on disk). <Verbosity>,
+    <PrintCoefficients/> and <ReportGflops/> sit at Task level, as in develop's
+    LAPH_QUARK_PERAMBULATORS. <PrintCoefficients/> now also prints the coefficients of the
+    ordinary perambulators.
     """
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "LAPH_GENER_PERAMBULATORS"
@@ -404,7 +427,11 @@ def build_gen_perambulator_task(task_cfg: dict, job: dict, ensemble: dict, gauge
     qpi.append(build_quark_laph_smearing_info(ensemble))
     ET.SubElement(qpi, "SmearedQuarkFileStub").text = job["smeared_quark_file_stub"].format(cfg=cfg)
     qpi.append(build_quark_action_info(ensemble))
+    # Generalized perambulator files: a direct child of <QuarkPerambulatorInfo>.
     qpi.append(build_file_list_info(task_cfg["file_list"], cfg))
+    # Ordinary perambulator files: the same <FileListInfo> shape, nested in its wrapper tag.
+    peramb_files = ET.SubElement(qpi, "PerambulatorFileListInfo")
+    peramb_files.append(build_file_list_info(task_cfg["perambulator_file_list"], cfg))
     qpi.append(build_inverter_info(task_cfg["inverter"]))
     if task_cfg.get("extra_solution_checks"):
         ET.SubElement(qpi, "ExtraSolutionChecks")
@@ -477,7 +504,9 @@ def build_gen_perams_xml(
     Same layout as a `perams` job (and as the template aux/input_gen_perambulators_A653.xml):
     SMEAR_GAUGE_FIELD, then SMEAR_QUARK_FIELD (which still depends on `variant` for its
     optional Verbosity/PrintEigenvalues), then one LAPH_GENER_PERAMBULATORS task per
-    gen_perambulator_tasks entry. Both smearing tasks skip their work when their output files
+    gen_perambulator_tasks entry. Each of those writes both the generalized perambulators and
+    the ordinary perambulators computed with the same inversions (see
+    build_gen_perambulator_task()). Both smearing tasks skip their work when their output files
     already exist, so a gen_perams job that shares its smeared-field stubs with an earlier
     perams job for the same config reuses those fields instead of recomputing them.
     """

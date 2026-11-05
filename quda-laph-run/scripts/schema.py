@@ -366,10 +366,19 @@ def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
 # gen_perams (LAPH_GENER_PERAMBULATORS) validation
 #
 # These checks reproduce the input errors quda_laph's own parser for this task raises at run
-# time (GenPerambulatorHandler::setComputationSet and ::parseInsertionGammas in
-# perambulator_handler.cc, on the generalized-perambulator branch). quda_laph only reaches
-# that parser after the job has waited in the queue and run SMEAR_GAUGE_FIELD and
-# SMEAR_QUARK_FIELD, so catching the same mistakes here saves that whole round trip.
+# time (doLaphGenerPerambulators in task_quark_perambulators.cc, and
+# GenPerambulatorHandler::setPerambulatorFileList, ::setComputationSet and
+# ::parseInsertionGammas in perambulator_handler.cc, on the generalized-perambulator branch).
+# quda_laph only reaches that parser after the job has waited in the queue and run
+# SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, so catching the same mistakes here saves that whole
+# round trip.
+#
+# Since quda_laph commit beacecc the task also computes the ORDINARY perambulators with the
+# same inversions (tau(.,t_i) for the requested source eigvecs, and tau(.,t_f) for all eigvecs
+# whenever the sink leg is inverted) and writes them in the LAPH_QUARK_PERAMBULATORS format.
+# That is why each task now needs a second file list (`perambulator_file_list`) and the two
+# LapH-projection batch sizes (`num_sinks_in_project_batch`, `num_eigs_in_project_batch`)
+# that ordinary perambulator tasks already have.
 # ---------------------------------------------------------------------------
 
 # Factor names allowed inside one <Gamma> of <InsertionGammas>, mapped to the basic Dirac
@@ -488,10 +497,28 @@ def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_t
 
     The file_list/inverter part is checked exactly as for a `perams` task; the
     computation_set part follows this task's own <ComputationSet> rules.
+
+    Two file lists are required:
+      - `file_list`: the generalized perambulator files (the <FileListInfo> that is a direct
+        child of <QuarkPerambulatorInfo>);
+      - `perambulator_file_list`: the ordinary perambulator files computed alongside (the
+        <FileListInfo> inside <PerambulatorFileListInfo>). quda_laph stops with an error if
+        this block is missing, because the ordinary perambulators are always computed.
+    That the two stubs differ is checked later, across all jobs, by
+    _check_gen_perams_stubs_distinct().
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
     require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
     require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
+    # The ordinary perambulator file list has the same three keys as `file_list`; require()
+    # walks the dotted path and fails with the full yaml location if any level is missing.
+    for key in ("file_name_stub", "min_file_number", "max_file_number"):
+        require(
+            task,
+            f"perambulator_file_list.{key}",
+            yaml_path,
+            label=f"{where}.perambulator_file_list.{key}",
+        )
     require(task, "inverter.name", yaml_path, label=f"{where}.inverter.name")
     if task["inverter"].get("mg_preconditioner"):
         _validate_mg_preconditioner(
@@ -503,12 +530,34 @@ def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_t
         _fail(yaml_path, f"{where}: missing required key 'computation_set'")
     cs_where = f"{where}.computation_set"
 
-    # Number of sources inverted together before contracting; quda_laph allows 1..4*n_eigs
-    # (4 spins times n_eigs eigenvectors is the largest set of sources there can be).
+    # Number of sources inverted together before contracting and projecting; quda_laph allows
+    # 1..4*n_eigs (4 spins times n_eigs eigenvectors is the largest set of sources there can be).
     if "num_sinks_before_project" not in comp_set:
         _fail(yaml_path, f"{cs_where}: missing required key 'num_sinks_before_project'")
+    num_sinks_before_project = comp_set["num_sinks_before_project"]
     _require_int_in_range(
-        comp_set["num_sinks_before_project"], 1, 4 * n_eigs + 1, f"{cs_where}.num_sinks_before_project", yaml_path
+        num_sinks_before_project, 1, 4 * n_eigs + 1, f"{cs_where}.num_sinks_before_project", yaml_path
+    )
+
+    # Tile sizes of the LapH projection of the ordinary perambulators (QUDA's laphSinkProject
+    # handles this many solutions and this many eigenvectors at a time on the GPU). Same
+    # meaning as in a `perams` task. quda_laph requires both and checks them right after
+    # NumSinksBeforeProject, in this order: eigenvectors per tile in 1..n_eigs, then solutions
+    # per tile in 1..NumSinksBeforeProject (a tile can't hold more solutions than one
+    # inversion batch produces). The upper bound passed to _require_int_in_range is exclusive,
+    # hence the "+ 1".
+    for key in ("num_sinks_in_project_batch", "num_eigs_in_project_batch"):
+        if key not in comp_set:
+            _fail(yaml_path, f"{cs_where}: missing required key '{key}'")
+    _require_int_in_range(
+        comp_set["num_eigs_in_project_batch"], 1, n_eigs + 1, f"{cs_where}.num_eigs_in_project_batch", yaml_path
+    )
+    _require_int_in_range(
+        comp_set["num_sinks_in_project_batch"],
+        1,
+        num_sinks_before_project + 1,
+        f"{cs_where}.num_sinks_in_project_batch (at most num_sinks_before_project)",
+        yaml_path,
     )
 
     # Must be a real bool: the XML builder writes it as yes/no, the only spelling quda_laph
@@ -519,17 +568,6 @@ def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_t
             yaml_path,
             f"{cs_where}.use_multi_src_inverter must be a boolean (true/false), got {multi_src!r}",
         )
-
-    # The projection-batch sizes of the ordinary perambulators don't exist for this task.
-    # quda_laph only prints a note when they are given, so skip them with a warning instead
-    # of failing (they are easy to bring along when copying a perams block).
-    for key in ("num_sinks_in_project_batch", "num_eigs_in_project_batch"):
-        if key in comp_set:
-            print(
-                f"Warning: {yaml_path}: {cs_where}.{key} is not used by LAPH_GENER_PERAMBULATORS "
-                "- it will not be written to the XML.",
-                file=sys.stderr,
-            )
 
     gammas = comp_set.get("insertion_gammas")
     if not isinstance(gammas, list) or not gammas:
@@ -561,6 +599,14 @@ def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
     other kind's handler aborts the job. Stubs are compared before {cfg} is filled in, which
     is the same for every config. Called after every job has been validated, so all the keys
     read here exist.
+
+    Ordinary perambulator stubs come from perams/checks/merge jobs and, since gen_perams jobs
+    also write ordinary perambulators, from every gen_perams task's `perambulator_file_list`.
+    So this also catches a task whose two stubs are equal (quda_laph's own
+    setPerambulatorFileList check), as well as a generalized stub that clashes with another
+    gen_perams task's ordinary stub. Ordinary stubs may be shared freely: a gen_perams task
+    can write its ordinary perambulators into the same file list as a perams job, and
+    checks/merge jobs can read it (same file format).
     """
     ordinary = {}  # file_name_stub -> yaml location where an ordinary-perambulator job uses it
     for i, job in enumerate(jobs):
@@ -575,6 +621,14 @@ def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
                 ordinary.setdefault(task["output_file_list"]["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
                 for entry in task["input_file_lists"]:
                     ordinary.setdefault(entry["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
+        elif job["type"] == "gen_perams":
+            # The ordinary perambulators that LAPH_GENER_PERAMBULATORS computes alongside the
+            # generalized ones go to this second file list.
+            for j, task in enumerate(job["gen_perambulator_tasks"]):
+                ordinary.setdefault(
+                    task["perambulator_file_list"]["file_name_stub"],
+                    f"jobs[{i}].gen_perambulator_tasks[{j}].perambulator_file_list",
+                )
 
     for i, job in enumerate(jobs):
         if job["type"] != "gen_perams":
