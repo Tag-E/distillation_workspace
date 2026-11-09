@@ -119,7 +119,7 @@ def detect_schema_variant(exec_path: Path) -> SchemaVariant:
         f"(LAPH_CHECK_PERAMBULATORS {'present' if has_checks else 'absent'}, "
         f"PrintCoefficients {'present' if has_print_coeffs else 'absent'}). "
         "Falling back to the more conservative ccmake_compat XML shape for 'perams' jobs; "
-        "'checks' jobs will still be refused.",
+        "'checks' and 'merge' jobs will still be refused.",
         file=sys.stderr,
     )
     return "unknown"

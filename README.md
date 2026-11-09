@@ -581,11 +581,14 @@ needed. To build something else, pass options:
 hatch for pinning something not yet registered as a known-good commit.
 
 `--interactive` asks exactly one question, with one option per allow-listed branch × {stable,
-latest} plus a trailing "private fork" entry — e.g. for `quda-laph-build` that's `develop
-(stable)`, `develop (latest)`, `ccmake_compat (stable)`, `ccmake_compat (latest)`, and `private
-fork`, in that order. "stable" means the known-good pinned commit registered for that branch in
-`aux_scripts/versions.sh`; a branch with no known-good commit registered only shows "latest".
-`develop (stable)` is always listed first and is what running with no flags/menu at all builds.
+latest} plus two trailing entries, "private fork" and "local copy" — e.g. for `quda-laph-build`
+that's `develop (stable)`, `develop (latest)`, `ccmake_compat (stable)`, `ccmake_compat
+(latest)`, `private fork` and `local copy`, in that order. "local copy" builds from a directory
+on disk instead of cloning (see [Building from a local directory instead of
+cloning](#building-from-a-local-directory-instead-of-cloning)). "stable" means the known-good
+pinned commit registered for that branch in `aux_scripts/versions.sh`; a branch with no
+known-good commit registered only shows "latest". `develop (stable)` is always listed first and
+is what running with no flags/menu at all builds.
 
 To build against a personal fork (e.g. while actively patching QUDA or quda_laph), either add a
 named entry to `aux_scripts/versions.sh`'s `*_REMOTES` map, or pass `--repo-url` directly:

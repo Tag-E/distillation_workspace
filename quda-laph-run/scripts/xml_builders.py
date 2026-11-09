@@ -298,7 +298,7 @@ def build_perambulator_task(
     return task
 
 
-def build_check_task(task_cfg: dict, job: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
+def build_check_task(task_cfg: dict, ensemble: dict, gauge_file: str, cfg: int) -> ET.Element:
     task = ET.Element("Task")
     ET.SubElement(task, "Name").text = "LAPH_CHECK_PERAMBULATORS"
     qpi = ET.SubElement(task, "QuarkPerambulatorInfo")
@@ -480,7 +480,7 @@ def build_checks_xml(job: dict, ensemble: dict, paths_cfg: dict, cfg: int, root_
     ET.SubElement(root, "Verbosity").text = root_verbosity
     gauge_file = _gauge_file_for(paths_cfg, cfg)
     for task_cfg in job["check_tasks"]:
-        root.append(build_check_task(task_cfg, job, ensemble, gauge_file, cfg))
+        root.append(build_check_task(task_cfg, ensemble, gauge_file, cfg))
     return root
 
 

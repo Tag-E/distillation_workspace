@@ -34,11 +34,22 @@ REQUIRED_ENSEMBLE_KEYS = [
 
 
 def load_yaml(path: Path) -> dict:
+    """Load a run_details yaml file and return its top-level mapping.
+
+    yaml.safe_load() only builds plain dicts, lists and scalars (it never constructs arbitrary
+    Python objects), and returns None for an empty file. That None is turned into {} so the
+    caller can always treat the result as a dict; validate_config() then reports what's missing.
+    """
     with open(path) as f:
         return yaml.safe_load(f) or {}
 
 
 def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:
+    """Return the yaml file to use: `explicit` (the --yaml argument, None when not given) if set.
+
+    Otherwise picks the only *.yaml in `run_details_dir`, never example.yaml itself. Exits with
+    a message if there is no candidate, or more than one: guessing could run the wrong ensemble.
+    """
     if explicit:
         return explicit
     candidates = sorted(p for p in run_details_dir.glob("*.yaml") if p.name != "example.yaml")
@@ -60,6 +71,11 @@ def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:
 
 
 def _fail(yaml_path: Path, message: str) -> None:
+    """Print "<yaml_path>: <message>" to stderr and exit with status 1; never returns.
+
+    Every check in this module stops through here, so a bad yaml gives one readable line
+    instead of a Python traceback.
+    """
     print(f"{yaml_path}: {message}", file=sys.stderr)
     sys.exit(1)
 
@@ -103,22 +119,37 @@ def _require_positive_int(value, label: str, yaml_path: Path) -> None:
 
 
 def padded_cfg(cfg: int) -> str:
+    """Return the config number zero-padded to at least 4 digits (42 -> "0042", 2000 -> "2000").
+
+    Used in every job, run-directory and XML file name, so that names sort by config number.
+    """
     return f"{cfg:04d}"
 
 
 def xml_filename(job: dict, cfg: int) -> str:
+    """Return the file name of `job`'s quda_laph input XML for config `cfg`.
+
+    E.g. "in_params_perams_cfg2000.xml": built from the job's type, not its name.
+    """
     return f"in_params_{job['type']}_cfg{padded_cfg(cfg)}.xml"
 
 
 def sh_filename(name: str) -> str:
+    """Return the file name of the generated SLURM script of the job `name`.
+
+    `name` is the job's resolved name from resolve_job_dir_name(), e.g. "perams_cfg2000",
+    giving "in_job_perams_cfg2000.sh".
+    """
     return f"in_job_{name}.sh"
 
 
 def out_filename(name: str) -> str:
+    """Return the file name SLURM writes the job script's own output to (#SBATCH --output)."""
     return f"{name}.out"
 
 
 def log_filename(name: str) -> str:
+    """Return the file name that quda_laph's stdout and stderr (the srun line) are redirected to."""
     return f"{name}.log"
 
 
@@ -192,6 +223,13 @@ def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> l
 
 
 def require(d: dict, dotted_key: str, yaml_path: Path, label: str = None):
+    """Return the value at `dotted_key` (e.g. "cluster.account") in the nested mapping `d`.
+
+    Walks one level per dot-separated part. If a level is missing, or the value above it is not
+    a mapping, it exits via _fail() with "missing required key '<key>'". `label` replaces the
+    key in that message, e.g. to name the full yaml location "jobs[0].slurm.nodes" when `d` is
+    a single job.
+    """
     node = d
     for part in dotted_key.split("."):
         if not isinstance(node, dict) or part not in node:
@@ -352,6 +390,10 @@ def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
 
 
 def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:
+    """Validate a task's optional `inverter.mg_preconditioner` block (QUDA multigrid settings).
+
+    It needs `num_levels` and `levels`, with no more `levels` entries than num_levels.
+    """
     if "num_levels" not in mg or "levels" not in mg:
         _fail(yaml_path, f"{where}: mg_preconditioner needs 'num_levels' and 'levels'")
     # Levels not given explicitly fall back to quda_laph's own built-in defaults (all
@@ -412,6 +454,12 @@ def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n
 
 
 def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
+    """Validate one `merge_tasks` entry (one LAPH_MERGE_PERAMBULATORS task).
+
+    The task merges several perambulator file lists into one: `output_file_list` and every
+    entry of the non-empty `input_file_lists` need file_name_stub, min_file_number and
+    max_file_number.
+    """
     require(task, "output_file_list.file_name_stub", yaml_path, label=f"{where}.output_file_list.file_name_stub")
     require(task, "output_file_list.min_file_number", yaml_path, label=f"{where}.output_file_list.min_file_number")
     require(task, "output_file_list.max_file_number", yaml_path, label=f"{where}.output_file_list.max_file_number")
@@ -813,16 +861,25 @@ def validate_config(config: dict, yaml_path: Path) -> None:
 
 
 def _template_key(job: dict) -> str:
+    """Return the job's `name`, or its `type` when no name (or an empty one) is given."""
     return job.get("name") or job["type"]
 
 
 def resolve_job_dir_name(job: dict, cfg: int) -> str:
+    """Return the job's resolved name for config `cfg`: "<name or type>_cfgNNNN".
+
+    It names the job's folder jobs/<name>/, its script, .out and .log files (sh_filename()
+    etc.), and is the default SLURM job name.
+    """
     return f"{_template_key(job)}_cfg{padded_cfg(cfg)}"
 
 
 def check_unique_job_names(jobs, yaml_path: Path) -> None:
-    # Dedup at the template level (name-or-type), independent of cfg: the same template
-    # list is applied to every resolved cfg, so a collision at one cfg is a collision at all.
+    """Fail if two job templates would get the same name (explicit `name`, else `type`).
+
+    Checked at the template level, independent of cfg: the same template list is applied to
+    every resolved cfg, so a collision at one cfg is a collision at all of them.
+    """
     seen = {}
     for job in jobs:
         key = _template_key(job)
