@@ -1,0 +1,52 @@
+{#
+  ==============================================================================================
+  task_laph_quark_perambulators.xml.jinja - quda_laph task LAPH_QUARK_PERAMBULATORS
+  ==============================================================================================
+  Macro only: importing this file writes nothing. Computes ordinary quark perambulators; one
+  such task per entry of a perams job's perambulator_tasks (`task` below). Conventions: see
+  the header of ../input_file.xml.jinja.
+
+  Where the optional verbosity / print_coefficients settings go depends on the build's
+  schema variant (see scripts/repo_paths.py):
+    - develop: <Verbosity> and the flag <PrintCoefficients/> are children of <Task>, after
+      <ComputationSet>.
+    - ccmake_compat (and unknown): <Verbosity> sits INSIDE <QuarkPerambulatorInfo>, and
+      there is no <PrintCoefficients/> - coefficients are printed only at verbosity "full".
+      print_coefficients without "full" is therefore dropped, and
+      scripts/render.py:warn_ignored_options() says so on stderr.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+{% from "input_file_xml_imports/inverter_info.xml.jinja" import inverter_info %}
+{% from "input_file_xml_imports/computation_sets.xml.jinja" import computation_set %}
+
+{% macro laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg) %}
+<Task>
+  <Name>LAPH_QUARK_PERAMBULATORS</Name>
+  <QuarkPerambulatorInfo>
+    {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=true) }}
+    {{ info.gluon_stout_smearing_info(ensemble) }}
+    {{ info.quark_laph_smearing_info(ensemble) }}
+    {# The LapH eigenvectors written by this job's SMEAR_QUARK_FIELD task. #}
+    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+    {{ info.quark_action_info(ensemble) }}
+    {# The perambulator files this task writes. #}
+    {{ info.file_list_info(task.file_list, cfg) }}
+    {{ inverter_info(task.inverter) }}
+    {% if variant != "develop" and task.get("verbosity") %}
+    <Verbosity>{{ task.verbosity }}</Verbosity>
+    {% endif %}
+    {% if task.get("extra_solution_checks") %}
+    <ExtraSolutionChecks/>
+    {% endif %}
+  </QuarkPerambulatorInfo>
+  {{ computation_set(task.computation_set) }}
+  {% if variant == "develop" %}
+  {% if task.get("verbosity") %}
+  <Verbosity>{{ task.verbosity }}</Verbosity>
+  {% endif %}
+  {% if task.get("print_coefficients") %}
+  <PrintCoefficients/>
+  {% endif %}
+  {% endif %}
+</Task>
+{% endmacro %}

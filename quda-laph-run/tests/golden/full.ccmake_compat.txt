@@ -1,0 +1,952 @@
+===== jobs/perams_cfg2000/in_params_perams_cfg2000.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>32 32 32 64</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>double</CUDAPrecision>
+    <CUDASloppyPrecision>single</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>medium</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+      <ConfigNumber>2000</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2000</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+      <ConfigNumber>2000</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2000</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+      <NumberLaphEigvecs>32</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>smeared_quark_field_2000</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>200</MaxIterations>
+      <KrylovDimension>64</KrylovDimension>
+      <ChebyshevOrder>8</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>0.5</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+        <ConfigNumber>2000</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2000</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_perambs_2000</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+      </InverterInfo>
+      <Verbosity>low</Verbosity>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>4</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>4</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>4</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>8</SourceTime>
+        <SourceLaphEigvecIndices>24 27 28</SourceLaphEigvecIndices>
+      </Computation>
+      <Computation>
+        <SourceTime>12</SourceTime>
+        <SourceLaphEigvecIndexMin>29</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+        <ConfigNumber>2000</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2000</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_perambs_2000</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+        <MGPreconditioner>
+          <NumLevels>2</NumLevels>
+          <Level0>
+            <XYZTBlockExtents>4 4 4 4</XYZTBlockExtents>
+          </Level0>
+        </MGPreconditioner>
+      </InverterInfo>
+      <Verbosity>none</Verbosity>
+      <ExtraSolutionChecks />
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>4</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>4</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>4</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>8</SourceTime>
+        <SourceLaphEigvecIndices>12 17 25</SourceLaphEigvecIndices>
+      </Computation>
+      <Computation>
+        <SourceTime>12</SourceTime>
+        <SourceLaphEigvecIndexMin>26</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>28</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+  </Task>
+</QudaLaph>
+===== jobs/perams_cfg2000/in_job_perams_cfg2000.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/perams_cfg2000/submit_job.sh
+#SBATCH -J perams_cfg2000
+#SBATCH -t 04:00:00
+#SBATCH --partition=dc-gpu-devel
+#SBATCH --account=testproj
+#SBATCH -N 4
+#SBATCH --gres=gpu:4
+#SBATCH --chdir=/fake/scratch/full/cfg2000
+#SBATCH --output=/fake/scratch/full/cfg2000/perams_cfg2000.out
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=someone@example.org
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="perams"
+RUN_LOG_CFG="2000"
+RUN_LOG_NAME="perams_cfg2000"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/full.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/full/cfg2000"
+RUN_LOG_XML_PATH="/fake/scratch/full/cfg2000/in_params_perams_cfg2000.xml"
+RUN_LOG_SH_PATH="/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/full/cfg2000/perams_cfg2000.out"
+RUN_LOG_LOG_PATH="/fake/scratch/full/cfg2000/perams_cfg2000.log"
+RUN_LOG_CLUSTER_ACCOUNT="testproj"
+RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/full/cfg2000/in_params_perams_cfg2000.xml"
+NPARTITIONS="2 2 2 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 16 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/full/cfg2000/perams_cfg2000.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/perams_cfg2000/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/full/cfg2000"
+cp "/fake/repo/quda-laph-run/jobs/perams_cfg2000/in_params_perams_cfg2000.xml" "/fake/scratch/full/cfg2000/in_params_perams_cfg2000.xml"
+cp "/fake/repo/quda-laph-run/jobs/perams_cfg2000/in_job_perams_cfg2000.sh" "/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh"
+
+echo sbatch "/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of perams_cfg2000 (job id 1000001) =====
+======================================================================
+Run log: perams_cfg2000  (job id 1000001)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
+Cfg         : 2000
+Job type    : perams
+Cluster     : account=testproj partition=dc-gpu-devel
+Run dir     : /fake/scratch/full/cfg2000
+XML path    : /fake/scratch/full/cfg2000/in_params_perams_cfg2000.xml
+Script path : /fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh
+Out path (SBATCH --output)       : /fake/scratch/full/cfg2000/perams_cfg2000.out
+Log path (program stdout+stderr) : /fake/scratch/full/cfg2000/perams_cfg2000.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg2000/submit_job.sh
+======================================================================
+===== stderr while rendering jobs/perams_cfg2000/in_params_perams_cfg2000.xml =====
+Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this quda_laph build (ccmake_compat) - skipping.
+Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_compat) unless verbosity is 'full' (got 'low') - coefficients will not be printed.
+Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_compat) unless verbosity is 'full' (got 'none') - coefficients will not be printed.
+===== jobs/gen_perams_cfg2000/in_params_gen_perams_cfg2000.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>32 32 32 64</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>double</CUDAPrecision>
+    <CUDASloppyPrecision>single</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>medium</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+      <ConfigNumber>2000</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2000</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+      <ConfigNumber>2000</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2000</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+      <NumberLaphEigvecs>32</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>smeared_quark_field_2000</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>200</MaxIterations>
+      <KrylovDimension>64</KrylovDimension>
+      <ChebyshevOrder>8</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>0.5</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+  </Task>
+  <Task>
+    <Name>LAPH_GENER_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2000.lime</FileName>
+        <ConfigNumber>2000</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2000</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_gen_perambs_2000</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <PerambulatorFileListInfo>
+        <FileListInfo>
+          <FileNameStub>quark_perambs_from_gen_2000</FileNameStub>
+          <MinFileNumber>0</MinFileNumber>
+          <MaxFileNumber>1000</MaxFileNumber>
+        </FileListInfo>
+      </PerambulatorFileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+      </InverterInfo>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <UseMultiSrcInverter>yes</UseMultiSrcInverter>
+      <NumSinksBeforeProject>8</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionGammas>
+        <Gamma>gamma4</Gamma>
+        <Gamma>gamma3 gamma5</Gamma>
+        <Gamma>1</Gamma>
+      </InsertionGammas>
+      <Computation>
+        <SourceTime>0</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimeMin>2</InsertionTimeMin>
+        <InsertionTimeMax>10</InsertionTimeMax>
+        <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+      </Computation>
+      <Computation>
+        <SourceTime>0</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimes>2 4 6 8 10</InsertionTimes>
+        <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+    <Verbosity>low</Verbosity>
+  </Task>
+</QudaLaph>
+===== jobs/gen_perams_cfg2000/in_job_gen_perams_cfg2000.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/gen_perams_cfg2000/submit_job.sh
+#SBATCH -J gen_perams_cfg2000
+#SBATCH -t 04:00:00
+#SBATCH --partition=dc-gpu-devel
+#SBATCH --account=testproj
+#SBATCH -N 4
+#SBATCH --gres=gpu:4
+#SBATCH --chdir=/fake/scratch/full/cfg2000
+#SBATCH --output=/fake/scratch/full/cfg2000/gen_perams_cfg2000.out
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=someone@example.org
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="gen_perams"
+RUN_LOG_CFG="2000"
+RUN_LOG_NAME="gen_perams_cfg2000"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/full.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/full/cfg2000"
+RUN_LOG_XML_PATH="/fake/scratch/full/cfg2000/in_params_gen_perams_cfg2000.xml"
+RUN_LOG_SH_PATH="/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/full/cfg2000/gen_perams_cfg2000.out"
+RUN_LOG_LOG_PATH="/fake/scratch/full/cfg2000/gen_perams_cfg2000.log"
+RUN_LOG_CLUSTER_ACCOUNT="testproj"
+RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/full/cfg2000/in_params_gen_perams_cfg2000.xml"
+NPARTITIONS="2 2 2 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 16 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/full/cfg2000/gen_perams_cfg2000.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/gen_perams_cfg2000/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/full/cfg2000"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg2000/in_params_gen_perams_cfg2000.xml" "/fake/scratch/full/cfg2000/in_params_gen_perams_cfg2000.xml"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg2000/in_job_gen_perams_cfg2000.sh" "/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh"
+
+echo sbatch "/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of gen_perams_cfg2000 (job id 1000002) =====
+======================================================================
+Run log: gen_perams_cfg2000  (job id 1000002)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
+Cfg         : 2000
+Job type    : gen_perams
+Cluster     : account=testproj partition=dc-gpu-devel
+Run dir     : /fake/scratch/full/cfg2000
+XML path    : /fake/scratch/full/cfg2000/in_params_gen_perams_cfg2000.xml
+Script path : /fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh
+Out path (SBATCH --output)       : /fake/scratch/full/cfg2000/gen_perams_cfg2000.out
+Log path (program stdout+stderr) : /fake/scratch/full/cfg2000/gen_perams_cfg2000.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg2000/submit_job.sh
+======================================================================
+===== stderr while rendering jobs/gen_perams_cfg2000/in_params_gen_perams_cfg2000.xml =====
+Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this quda_laph build (ccmake_compat) - skipping.
+===== jobs/perams_cfg2004/in_params_perams_cfg2004.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>32 32 32 64</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>double</CUDAPrecision>
+    <CUDASloppyPrecision>single</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>medium</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+      <ConfigNumber>2004</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2004</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+      <ConfigNumber>2004</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2004</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+      <NumberLaphEigvecs>32</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>smeared_quark_field_2004</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>200</MaxIterations>
+      <KrylovDimension>64</KrylovDimension>
+      <ChebyshevOrder>8</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>0.5</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+        <ConfigNumber>2004</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2004</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_perambs_2004</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+      </InverterInfo>
+      <Verbosity>low</Verbosity>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>4</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>4</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>4</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>8</SourceTime>
+        <SourceLaphEigvecIndices>24 27 28</SourceLaphEigvecIndices>
+      </Computation>
+      <Computation>
+        <SourceTime>12</SourceTime>
+        <SourceLaphEigvecIndexMin>29</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+        <ConfigNumber>2004</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2004</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_perambs_2004</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+        <MGPreconditioner>
+          <NumLevels>2</NumLevels>
+          <Level0>
+            <XYZTBlockExtents>4 4 4 4</XYZTBlockExtents>
+          </Level0>
+        </MGPreconditioner>
+      </InverterInfo>
+      <Verbosity>none</Verbosity>
+      <ExtraSolutionChecks />
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>4</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>4</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>4</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>8</SourceTime>
+        <SourceLaphEigvecIndices>12 17 25</SourceLaphEigvecIndices>
+      </Computation>
+      <Computation>
+        <SourceTime>12</SourceTime>
+        <SourceLaphEigvecIndexMin>26</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>28</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+  </Task>
+</QudaLaph>
+===== jobs/perams_cfg2004/in_job_perams_cfg2004.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/perams_cfg2004/submit_job.sh
+#SBATCH -J perams_cfg2004
+#SBATCH -t 04:00:00
+#SBATCH --partition=dc-gpu-devel
+#SBATCH --account=testproj
+#SBATCH -N 4
+#SBATCH --gres=gpu:4
+#SBATCH --chdir=/fake/scratch/full/cfg2004
+#SBATCH --output=/fake/scratch/full/cfg2004/perams_cfg2004.out
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=someone@example.org
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="perams"
+RUN_LOG_CFG="2004"
+RUN_LOG_NAME="perams_cfg2004"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/full.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/full/cfg2004"
+RUN_LOG_XML_PATH="/fake/scratch/full/cfg2004/in_params_perams_cfg2004.xml"
+RUN_LOG_SH_PATH="/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/full/cfg2004/perams_cfg2004.out"
+RUN_LOG_LOG_PATH="/fake/scratch/full/cfg2004/perams_cfg2004.log"
+RUN_LOG_CLUSTER_ACCOUNT="testproj"
+RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/full/cfg2004/in_params_perams_cfg2004.xml"
+NPARTITIONS="2 2 2 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 16 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/full/cfg2004/perams_cfg2004.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/perams_cfg2004/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/full/cfg2004"
+cp "/fake/repo/quda-laph-run/jobs/perams_cfg2004/in_params_perams_cfg2004.xml" "/fake/scratch/full/cfg2004/in_params_perams_cfg2004.xml"
+cp "/fake/repo/quda-laph-run/jobs/perams_cfg2004/in_job_perams_cfg2004.sh" "/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh"
+
+echo sbatch "/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of perams_cfg2004 (job id 1000003) =====
+======================================================================
+Run log: perams_cfg2004  (job id 1000003)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
+Cfg         : 2004
+Job type    : perams
+Cluster     : account=testproj partition=dc-gpu-devel
+Run dir     : /fake/scratch/full/cfg2004
+XML path    : /fake/scratch/full/cfg2004/in_params_perams_cfg2004.xml
+Script path : /fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh
+Out path (SBATCH --output)       : /fake/scratch/full/cfg2004/perams_cfg2004.out
+Log path (program stdout+stderr) : /fake/scratch/full/cfg2004/perams_cfg2004.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg2004/submit_job.sh
+======================================================================
+===== stderr while rendering jobs/perams_cfg2004/in_params_perams_cfg2004.xml =====
+Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this quda_laph build (ccmake_compat) - skipping.
+Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_compat) unless verbosity is 'full' (got 'low') - coefficients will not be printed.
+Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_compat) unless verbosity is 'full' (got 'none') - coefficients will not be printed.
+===== jobs/gen_perams_cfg2004/in_params_gen_perams_cfg2004.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>32 32 32 64</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>double</CUDAPrecision>
+    <CUDASloppyPrecision>single</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>medium</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+      <ConfigNumber>2004</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2004</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens-name</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+      <ConfigNumber>2004</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>20</LinkIterations>
+      <LinkStapleWeight>0.1</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>smeared_gauge_field_2004</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+      <NumberLaphEigvecs>32</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>smeared_quark_field_2004</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>200</MaxIterations>
+      <KrylovDimension>64</KrylovDimension>
+      <ChebyshevOrder>8</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>0.5</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+  </Task>
+  <Task>
+    <Name>LAPH_GENER_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens-name</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/cfg_2004.lime</FileName>
+        <ConfigNumber>2004</ConfigNumber>
+        <FermionTimeBC>antiperiodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs>32</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>smeared_quark_field_2004</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>ud</Flavor>
+        <Kappa>0.125407574618</Kappa>
+        <clovCoeff>1</clovCoeff>
+        <TimeBC>antiperiodic</TimeBC>
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>quark_gen_perambs_2004</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1000</MaxFileNumber>
+      </FileListInfo>
+      <PerambulatorFileListInfo>
+        <FileListInfo>
+          <FileNameStub>quark_perambs_from_gen_2004</FileNameStub>
+          <MinFileNumber>0</MinFileNumber>
+          <MaxFileNumber>1000</MaxFileNumber>
+        </FileListInfo>
+      </PerambulatorFileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+      </InverterInfo>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <UseMultiSrcInverter>yes</UseMultiSrcInverter>
+      <NumSinksBeforeProject>8</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionGammas>
+        <Gamma>gamma4</Gamma>
+        <Gamma>gamma3 gamma5</Gamma>
+        <Gamma>1</Gamma>
+      </InsertionGammas>
+      <Computation>
+        <SourceTime>0</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimeMin>2</InsertionTimeMin>
+        <InsertionTimeMax>10</InsertionTimeMax>
+        <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+      </Computation>
+      <Computation>
+        <SourceTime>0</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimes>2 4 6 8 10</InsertionTimes>
+        <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+    <Verbosity>low</Verbosity>
+  </Task>
+</QudaLaph>
+===== jobs/gen_perams_cfg2004/in_job_gen_perams_cfg2004.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/gen_perams_cfg2004/submit_job.sh
+#SBATCH -J gen_perams_cfg2004
+#SBATCH -t 04:00:00
+#SBATCH --partition=dc-gpu-devel
+#SBATCH --account=testproj
+#SBATCH -N 4
+#SBATCH --gres=gpu:4
+#SBATCH --chdir=/fake/scratch/full/cfg2004
+#SBATCH --output=/fake/scratch/full/cfg2004/gen_perams_cfg2004.out
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=someone@example.org
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="gen_perams"
+RUN_LOG_CFG="2004"
+RUN_LOG_NAME="gen_perams_cfg2004"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/full.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/full/cfg2004"
+RUN_LOG_XML_PATH="/fake/scratch/full/cfg2004/in_params_gen_perams_cfg2004.xml"
+RUN_LOG_SH_PATH="/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/full/cfg2004/gen_perams_cfg2004.out"
+RUN_LOG_LOG_PATH="/fake/scratch/full/cfg2004/gen_perams_cfg2004.log"
+RUN_LOG_CLUSTER_ACCOUNT="testproj"
+RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/full/cfg2004/in_params_gen_perams_cfg2004.xml"
+NPARTITIONS="2 2 2 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 16 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/full/cfg2004/gen_perams_cfg2004.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/gen_perams_cfg2004/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/full/cfg2004"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg2004/in_params_gen_perams_cfg2004.xml" "/fake/scratch/full/cfg2004/in_params_gen_perams_cfg2004.xml"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg2004/in_job_gen_perams_cfg2004.sh" "/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh"
+
+echo sbatch "/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of gen_perams_cfg2004 (job id 1000004) =====
+======================================================================
+Run log: gen_perams_cfg2004  (job id 1000004)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
+Cfg         : 2004
+Job type    : gen_perams
+Cluster     : account=testproj partition=dc-gpu-devel
+Run dir     : /fake/scratch/full/cfg2004
+XML path    : /fake/scratch/full/cfg2004/in_params_gen_perams_cfg2004.xml
+Script path : /fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh
+Out path (SBATCH --output)       : /fake/scratch/full/cfg2004/gen_perams_cfg2004.out
+Log path (program stdout+stderr) : /fake/scratch/full/cfg2004/gen_perams_cfg2004.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg2004/submit_job.sh
+======================================================================
+===== stderr while rendering jobs/gen_perams_cfg2004/in_params_gen_perams_cfg2004.xml =====
+Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this quda_laph build (ccmake_compat) - skipping.

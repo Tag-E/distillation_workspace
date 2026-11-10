@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#     "pyyaml",
+#     "jinja2",
+# ]
+# ///
+"""Regression tests for every file quda-laph-run renders from a run_details yaml.
+
+What is tested
+--------------
+For each fixture yaml in tests/fixtures/ and each quda_laph schema variant (develop,
+ccmake_compat), the test renders, for every (config number, job) pair:
+  - the quda_laph input XML           (jinja_templates/input_file.xml.jinja),
+  - the SLURM batch script            (jinja_templates/slurm_job.sh.jinja),
+  - the submit_job.sh helper          (jinja_templates/submit_job.sh.jinja),
+  - the submission-time run-log header (jinja_templates/run_log_header.log.jinja),
+  - and any warnings printed to stderr while rendering the XML.
+All of it is concatenated into one text, under "===== <what> =====" separator lines, and
+compared byte for byte with tests/golden/<fixture>.<variant>.txt.
+
+The golden files were first produced by the pre-Jinja code (ElementTree XML builders and
+f-string shell scripts), so passing this test means the templates write exactly what that
+code wrote. From now on they pin the current output: any template or rendering change that
+alters a generated file shows up here as a diff.
+
+Fixed fake paths (/fake/repo, /fake/scratch/...) and a fixed submission time, host, user
+and job ids make the output independent of where and when the test runs.
+
+Usage (from quda-laph-run/)
+---------------------------
+    python3 -m unittest discover tests        # run every test
+    python3 tests/test_render.py              # run this file's tests
+    fyn run tests/test_render.py              # same, with fyn installing pyyaml + jinja2
+    python3 tests/test_render.py --update     # rewrite tests/golden/ after an INTENTIONAL
+                                              # output change - then review `git diff`
+"""
+import contextlib
+import difflib
+import io
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+TESTS_DIR = Path(__file__).resolve().parent
+# quda-laph-run/, put on sys.path so that `from scripts import ...` works however the test is
+# started (the same trick generate_jobs.py and run_jobs.py use).
+RUN_PACKAGE_DIR = TESTS_DIR.parent
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
+
+from scripts import repo_paths, schema  # noqa: E402  (import after the sys.path change above)
+
+FIXTURES_DIR = TESTS_DIR / "fixtures"
+GOLDEN_DIR = TESTS_DIR / "golden"
+
+# Every fixture is rendered for every variant. "unknown" (a build matching neither signature)
+# is rendered exactly like ccmake_compat - the templates only ever test `variant == "develop"`
+# - so it needs no golden file of its own.
+FIXTURES = ["full", "edge"]
+VARIANTS = ["develop", "ccmake_compat"]
+
+# generate_jobs.py refuses these job types on a non-develop build (see
+# repo_paths.require_task_supported()), so they are only rendered for develop, as in real use.
+DEVELOP_ONLY_JOB_TYPES = {"checks", "merge"}
+
+# Deterministic stand-ins for everything that depends on the machine or the moment.
+FAKE_REPO_ROOT = Path("/fake/repo")
+SUBMITTED_AT = datetime(2026, 1, 2, 3, 4, 5)
+SUBMIT_HOSTNAME = "login01.fake"
+SUBMIT_USER = "tester"
+FIRST_JOBID = 1000001
+
+
+def golden_path(fixture: str, variant: str) -> Path:
+    """Return the golden file holding the expected output of one (fixture, variant) case."""
+    return GOLDEN_DIR / f"{fixture}.{variant}.txt"
+
+
+def render_case(fixture: str, variant: str, backend) -> str:
+    """Render every file of one (fixture, variant) case and return them as one text.
+
+    Args:
+        fixture: name of a yaml in tests/fixtures/ (without ".yaml").
+        variant: quda_laph schema variant to render for ("develop" or "ccmake_compat").
+        backend: object providing render_input_xml(), render_slurm_script(),
+            render_submit_script() and render_run_log_header() with the signatures of
+            scripts/render.py. In the tests this is the scripts.render module itself; passing
+            another object lets the same harness drive a different implementation (that is
+            how the golden files were first produced from the pre-Jinja code).
+
+    The steps mirror generate_jobs.py (job and file names, run directory) and run_jobs.py
+    (run-log header), but with the fixed fake paths and submission details defined above.
+    """
+    fixture_path = FIXTURES_DIR / f"{fixture}.yaml"
+    config = schema.load_yaml(fixture_path)
+    # validate_config() exits (SystemExit) on a bad fixture, which unittest reports as an error.
+    # resolve_cfg_list() prints the resolved list; that chatter is swallowed here.
+    with contextlib.redirect_stdout(io.StringIO()):
+        schema.validate_config(config, fixture_path)
+        cfg_list = schema.resolve_cfg_list(config, fixture_path, None, None)
+
+    # Where the yaml, the binary and jobs/ would live in a checkout at FAKE_REPO_ROOT.
+    yaml_path = FAKE_REPO_ROOT / "quda-laph-run" / "run_details" / f"{fixture}.yaml"
+    quda_exec = repo_paths.quda_laph_exec_path(FAKE_REPO_ROOT)
+    jobs_root = FAKE_REPO_ROOT / "quda-laph-run" / "jobs"
+    output_dir = Path(config["paths"]["output_dir"])
+
+    sections = []  # (title, file content) pairs, in generation order
+    jobid = FIRST_JOBID
+    for cfg in cfg_list:
+        # Shared by all jobs of this config, exactly as in generate_jobs.py.
+        run_dir = output_dir / schema.run_dir_name(cfg)
+        run_dir_abs = run_dir.resolve()
+        for job in config["jobs"]:
+            if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
+                continue
+            name = schema.resolve_job_dir_name(job, cfg)
+            job_dir = jobs_root / name
+            xml_filename = schema.xml_filename(job, cfg)
+            sh_filename = schema.sh_filename(name)
+
+            # The XML renderer prints its ccmake_compat warnings to stderr: capture them, so
+            # that their text and order are checked too.
+            warnings = io.StringIO()
+            with contextlib.redirect_stderr(warnings):
+                xml_text = backend.render_input_xml(config, job, cfg, variant)
+
+            slurm_text = backend.render_slurm_script(
+                job, config["cluster"], name, cfg, variant, FAKE_REPO_ROOT, quda_exec, run_dir, yaml_path
+            )
+            submit_text = backend.render_submit_script(job_dir, run_dir, xml_filename, name)
+            header_text = backend.render_run_log_header(
+                jobid=str(jobid),
+                name=name,
+                job=job,
+                cluster=config["cluster"],
+                cfg=cfg,
+                yaml_path=yaml_path,
+                run_dir=run_dir,
+                xml_path=run_dir_abs / xml_filename,
+                sh_path=run_dir_abs / sh_filename,
+                out_path=run_dir_abs / schema.out_filename(name),
+                log_path=run_dir_abs / schema.log_filename(name),
+                sbatch_cmd=[str(job_dir / "submit_job.sh")],
+                submitted_at=SUBMITTED_AT,
+                hostname=SUBMIT_HOSTNAME,
+                user=SUBMIT_USER,
+            )
+
+            sections += [
+                (f"jobs/{name}/{xml_filename}", xml_text),
+                (f"jobs/{name}/{sh_filename}", slurm_text),
+                (f"jobs/{name}/submit_job.sh", submit_text),
+                (f"run_logs/ header of {name} (job id {jobid})", header_text),
+            ]
+            if warnings.getvalue():
+                sections.append((f"stderr while rendering jobs/{name}/{xml_filename}", warnings.getvalue()))
+            jobid += 1
+
+    # Each file's content is copied verbatim, so a missing or extra trailing newline shows up
+    # as a separator line glued to (or pushed away from) the end of that file.
+    return "".join(f"===== {title} =====\n{body}" for title, body in sections)
+
+
+def _render_backend():
+    """Return the module under test. Imported here, not at the top, so that importing this
+    file (e.g. to reuse render_case()) works even before scripts/render.py exists."""
+    from scripts import render
+
+    return render
+
+
+class GoldenOutputTest(unittest.TestCase):
+    """Every rendered file must match tests/golden/ byte for byte."""
+
+    def test_rendered_files_match_golden(self):
+        backend = _render_backend()
+        for fixture in FIXTURES:
+            for variant in VARIANTS:
+                # subTest() reports each failing case separately instead of stopping at the first.
+                with self.subTest(fixture=fixture, variant=variant):
+                    expected = golden_path(fixture, variant).read_text()
+                    actual = render_case(fixture, variant, backend)
+                    if actual != expected:
+                        diff = "".join(
+                            difflib.unified_diff(
+                                expected.splitlines(keepends=True),
+                                actual.splitlines(keepends=True),
+                                fromfile=str(golden_path(fixture, variant)),
+                                tofile="rendered now",
+                            )
+                        )
+                        self.fail(
+                            "rendered output differs from the golden file (if the change is "
+                            "intentional, run `python3 tests/test_render.py --update`):\n" + diff
+                        )
+
+
+class ExampleYamlTest(unittest.TestCase):
+    """run_details/example.yaml documents every option, so it must always render."""
+
+    def test_example_yaml_renders_for_every_job_and_variant(self):
+        backend = _render_backend()
+        example_path = RUN_PACKAGE_DIR / "run_details" / "example.yaml"
+        config = schema.load_yaml(example_path)
+        # The example ships with the CHANGE_ME placeholder, which validate_config() refuses on
+        # purpose; put a real-looking account in, in memory only.
+        config["cluster"]["account"] = "testproj"
+        with contextlib.redirect_stdout(io.StringIO()):
+            schema.validate_config(config, example_path)
+        for variant in VARIANTS:
+            for job in config["jobs"]:
+                if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
+                    continue
+                with self.subTest(variant=variant, job_type=job["type"]):
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        xml_text = backend.render_input_xml(config, job, 2000, variant)
+                    self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
+
+
+class RunLogHeaderFileTest(unittest.TestCase):
+    """run_log.write_run_log_header() names the file as run_log.sh expects and fills it in."""
+
+    def test_file_name_and_content(self):
+        from scripts import run_log
+
+        job = {"type": "perams", "slurm": {"gpu_monitor": True}}
+        cluster = {"account": "testproj", "partition": "booster"}
+        paths = {key: Path(f"/fake/scratch/cfg0042/{key}") for key in ("xml", "sh", "out", "log")}
+        with tempfile.TemporaryDirectory() as tmp:
+            # Replace the clock, host and user lookups with fixed values: mock.patch swaps
+            # the named attribute for the duration of the `with` block.
+            with mock.patch.object(run_log, "datetime") as fake_datetime, mock.patch(
+                "socket.gethostname", return_value=SUBMIT_HOSTNAME
+            ), mock.patch("getpass.getuser", return_value=SUBMIT_USER):
+                fake_datetime.now.return_value = SUBMITTED_AT
+                header_path = run_log.write_run_log_header(
+                    run_logs_dir=Path(tmp) / "run_logs",
+                    jobid="777",
+                    name="perams_cfg0042",
+                    job=job,
+                    cluster=cluster,
+                    cfg=42,
+                    yaml_path=Path("/fake/repo/quda-laph-run/run_details/x.yaml"),
+                    run_dir=Path("/fake/scratch/cfg0042"),
+                    xml_path=paths["xml"],
+                    sh_path=paths["sh"],
+                    out_path=paths["out"],
+                    log_path=paths["log"],
+                    sbatch_cmd=["/fake/repo/quda-laph-run/jobs/perams_cfg0042/submit_job.sh"],
+                )
+            # run_log.sh finds the file by globbing for "*_jobid_<jobid>.log".
+            self.assertEqual(header_path.name, "time_20260102_030405_jobid_777.log")
+            content = header_path.read_text()
+        self.assertIn("Run log: perams_cfg0042  (job id 777)\n", content)
+        self.assertIn("Submitted   : 2026-01-02 03:04:05\n", content)
+        self.assertIn(f"Submitted from (login node) : {SUBMIT_HOSTNAME}\n", content)
+        self.assertIn("GPU monitor : True\n", content)
+        self.assertTrue(content.endswith("=" * 70 + "\n"))
+
+
+class XmlTextTest(unittest.TestCase):
+    """xml_text() turns yaml values into XML text the way quda_laph itself would write them."""
+
+    def test_formatting(self):
+        xml_text = _render_backend().xml_text
+        cases = [
+            (True, "true"),
+            (False, "false"),
+            (42, "42"),
+            ("gamma4", "gamma4"),
+            (200.0, "200"),  # %.12g drops a ".0" that carries no information
+            (0.1, "0.1"),
+            (0.1254075746175069, "0.125407574618"),  # rounded to 12 significant digits
+            (2.0951078761080555, "2.09510787611"),
+            (1.0e-12, "1.0e-12"),  # ".0" put back into a bare-integer mantissa
+            (2.5e-12, "2.5e-12"),
+            (1.0e20, "1.0e+20"),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                self.assertEqual(xml_text(value), expected)
+
+
+def update_golden_files() -> None:
+    """Rewrite every golden file from the current templates (the --update option)."""
+    backend = _render_backend()
+    GOLDEN_DIR.mkdir(exist_ok=True)
+    for fixture in FIXTURES:
+        for variant in VARIANTS:
+            path = golden_path(fixture, variant)
+            path.write_text(render_case(fixture, variant, backend))
+            print(f"Wrote {path}")
+
+
+if __name__ == "__main__":
+    if "--update" in sys.argv[1:]:
+        update_golden_files()
+    else:
+        unittest.main()

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+{#
+  ==============================================================================================
+  input_file.xml.jinja - quda_laph input XML of ONE job for ONE gauge configuration
+  ==============================================================================================
+  Rendered by scripts/render.py:render_input_xml() into
+  jobs/<name>/in_params_<type>_cfg<NNNN>.xml (see "Running quda_laph jobs" in the README).
+
+  Variables passed in:
+    config   the whole run_details yaml, already checked by scripts/schema.py:validate_config()
+    job      the entry of config.jobs being rendered
+    cfg      the gauge-configuration number (an int, e.g. 2000); fills every {cfg} placeholder
+    variant  schema variant of the installed quda_laph build: "develop", "ccmake_compat" or
+             "unknown" (see scripts/repo_paths.py). Only `variant == "develop"` is ever tested;
+             the other two get the more conservative ccmake_compat layout.
+
+  How this template and those in input_file_xml_imports/ are written:
+    - Each block of XML is a macro (a template function) with explicit arguments, imported
+      below. Tag names and placement follow quda_laph's own source (source/task_*.cc,
+      include/inverter_info.h) on both buildable branches; quda_laph finds tags by name, so
+      their order is for readability.
+    - `mapping.key` reads a REQUIRED yaml key and `mapping.get("key")` an OPTIONAL one. A
+      missing required key or a typo stops generation with an error naming it, instead of
+      silently writing an empty tag.
+    - Every {{ value }} is formatted and escaped automatically (scripts/render.py:xml_text()):
+      true/false for booleans, floats rounded to quda_laph's own 12 significant digits, and
+      & < > escaped. So a template simply writes <Kappa>{{ action.kappa }}</Kappa>.
+    - {cfg} placeholders in yaml file names are filled with Python's str.format():
+      `stub.format(cfg=cfg)`.
+    - Indentation and blank lines here do not matter: render.py parses the rendered text and
+      re-indents it (2 spaces per level) before writing it. A mistake that breaks the XML
+      therefore stops generation rather than producing a broken input file.
+    - Jinja comments like this block never reach the generated file.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+{% from "input_file_xml_imports/task_smear_gauge_field.xml.jinja" import smear_gauge_field_task %}
+{% from "input_file_xml_imports/task_smear_quark_field.xml.jinja" import smear_quark_field_task %}
+{% from "input_file_xml_imports/task_laph_quark_perambulators.xml.jinja" import laph_quark_perambulators_task %}
+{% from "input_file_xml_imports/task_laph_check_perambulators.xml.jinja" import laph_check_perambulators_task %}
+{% from "input_file_xml_imports/task_laph_merge_perambulators.xml.jinja" import laph_merge_perambulators_task %}
+{% from "input_file_xml_imports/task_laph_gener_perambulators.xml.jinja" import laph_gener_perambulators_task %}
+{% set ensemble = config.ensemble %}
+{# The gauge configuration of this config number, e.g. /data/cfgs/cfg_2000.lime. #}
+{% set gauge_file = config.paths.gauge_config_file.format(cfg=cfg) %}
+<QudaLaph>
+  {# Makes quda_laph echo this whole input into its log. #}
+  <EchoXML/>
+  {{ info.lattice_layout_info(ensemble) }}
+  {{ info.quda_info(ensemble) }}
+  {#
+    QUDA-wide default verbosity (the yaml's optional top-level `verbosity`, default "none").
+    Single tasks can still override it with a <Verbosity> of their own.
+  #}
+  <Verbosity>{{ config.get("verbosity", "none") }}</Verbosity>
+
+  {% if job.type in ("perams", "gen_perams") %}
+  {#
+    Both kinds of perambulator job first smear the gauge field and compute the LapH
+    eigenvectors. Each smearing task skips its work when its output files already exist, so
+    a job that shares these two stubs with an earlier job of the same config reuses that
+    job's smeared fields instead of recomputing them.
+  #}
+  {{ smear_gauge_field_task(job, ensemble, gauge_file, cfg) }}
+  {{ smear_quark_field_task(job, ensemble, gauge_file, variant, cfg) }}
+  {% endif %}
+
+  {% if job.type == "perams" %}
+  {# One LAPH_QUARK_PERAMBULATORS task per perambulator_tasks entry. #}
+  {% for task in job.perambulator_tasks %}
+  {{ laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg) }}
+  {% endfor %}
+
+  {% elif job.type == "gen_perams" %}
+  {# One LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry. #}
+  {% for task in job.gen_perambulator_tasks %}
+  {{ laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg) }}
+  {% endfor %}
+
+  {% elif job.type == "checks" %}
+  {# One LAPH_CHECK_PERAMBULATORS task per check_tasks entry (develop builds only). #}
+  {% for task in job.check_tasks %}
+  {{ laph_check_perambulators_task(task, ensemble, gauge_file, cfg) }}
+  {% endfor %}
+
+  {% elif job.type == "merge" %}
+  {# One LAPH_MERGE_PERAMBULATORS task per merge_tasks entry (develop builds only). #}
+  {% for task in job.merge_tasks %}
+  {{ laph_merge_perambulators_task(task, ensemble, gauge_file, cfg) }}
+  {% endfor %}
+  {% endif %}
+</QudaLaph>

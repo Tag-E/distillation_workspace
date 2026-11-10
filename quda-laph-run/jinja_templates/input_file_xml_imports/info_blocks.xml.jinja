@@ -1,0 +1,116 @@
+{#
+  ==============================================================================================
+  info_blocks.xml.jinja - the *Info blocks that several quda_laph tasks share
+  ==============================================================================================
+  Macros only: importing this file writes nothing. Each macro writes one XML block from the
+  yaml section passed to it, and has the same tag layout on the develop and ccmake_compat
+  branches of quda_laph. Conventions (required vs. optional keys, automatic formatting,
+  {cfg} placeholders): see the header of ../input_file.xml.jinja.
+#}
+
+{# The global lattice size, "X Y Z T", from ensemble.lattice_extents (e.g. [32, 32, 32, 64]). #}
+{% macro lattice_layout_info(ensemble) %}
+<LatticeLayoutInfo>
+  <XYZTExtents>{{ ensemble.lattice_extents | join(" ") }}</XYZTExtents>
+</LatticeLayoutInfo>
+{% endmacro %}
+
+
+{# Floating-point precisions of the host code and of QUDA's (sloppy) GPU solves. #}
+{% macro quda_info(ensemble) %}
+<QudaInfo>
+  <CPUPrecision>{{ ensemble.cpu_precision }}</CPUPrecision>
+  <CUDAPrecision>{{ ensemble.cuda_precision }}</CUDAPrecision>
+  <CUDASloppyPrecision>{{ ensemble.cuda_sloppy_precision }}</CUDASloppyPrecision>
+</QudaInfo>
+{% endmacro %}
+
+
+{#
+  Which gauge configuration to read.
+    gauge_file               paths.gauge_config_file with {cfg} already filled in
+    cfg                      the config number, written unpadded (42, not the 0042 of the
+                             job and file names), like the real .lime file names
+    include_fermion_time_bc  true for the perambulator tasks, which read the fermion time
+                             boundary condition here; the two smearing tasks don't.
+#}
+{% macro gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc) %}
+<GaugeConfigurationInfo>
+  <EnsembleName>{{ ensemble.name }}</EnsembleName>
+  <FileFormat>{{ ensemble.file_format }}</FileFormat>
+  <ConfigType>{{ ensemble.config_type }}</ConfigType>
+  <FileName>{{ gauge_file }}</FileName>
+  <ConfigNumber>{{ cfg }}</ConfigNumber>
+  {% if include_fermion_time_bc %}
+  <FermionTimeBC>{{ ensemble.action.fermion_time_bc }}</FermionTimeBC>
+  {% endif %}
+</GaugeConfigurationInfo>
+{% endmacro %}
+
+
+{# Stout smearing of the gauge links (ensemble.gluon_stout_smearing). #}
+{% macro gluon_stout_smearing_info(ensemble) %}
+{% set smearing = ensemble.gluon_stout_smearing %}
+<GluonStoutSmearingInfo>
+  <LinkIterations>{{ smearing.link_iterations }}</LinkIterations>
+  <LinkStapleWeight>{{ smearing.link_staple_weight }}</LinkStapleWeight>
+</GluonStoutSmearingInfo>
+{% endmacro %}
+
+
+{# LapH quark smearing: eigenvalue cutoff and number of LapH eigenvectors (ensemble.quark_laph_smearing). #}
+{% macro quark_laph_smearing_info(ensemble) %}
+{% set smearing = ensemble.quark_laph_smearing %}
+<QuarkLaphSmearingInfo>
+  <LaphSigmaCutoff>{{ smearing.laph_sigma_cutoff }}</LaphSigmaCutoff>
+  <NumberLaphEigvecs>{{ smearing.number_laph_eigvecs }}</NumberLaphEigvecs>
+</QuarkLaphSmearingInfo>
+{% endmacro %}
+
+
+{#
+  The fermion action (ensemble.action). Note the yaml key clover_coeff becomes <clovCoeff>,
+  quda_laph's own spelling. <ExponentialClover/> (exponentiated Sheikholeslami-Wohlert clover
+  term) is an empty flag tag, written only when action.exponential_clover is true.
+#}
+{% macro quark_action_info(ensemble) %}
+{% set action = ensemble.action %}
+<QuarkActionInfo>
+  <Name>{{ action.name }}</Name>
+  <Flavor>{{ action.flavor }}</Flavor>
+  <Kappa>{{ action.kappa }}</Kappa>
+  <clovCoeff>{{ action.clover_coeff }}</clovCoeff>
+  <TimeBC>{{ action.fermion_time_bc }}</TimeBC>
+  {% if action.get("exponential_clover") %}
+  <ExponentialClover/>
+  {% endif %}
+</QuarkActionInfo>
+{% endmacro %}
+
+
+{# Eigensolver settings for the LapH eigenvectors (ensemble.eigensolver), used by SMEAR_QUARK_FIELD. #}
+{% macro laph_eigen_solver_info(ensemble) %}
+{% set solver = ensemble.eigensolver %}
+<LaphEigenSolverInfo>
+  <ResidualTolerance>{{ solver.residual_tolerance }}</ResidualTolerance>
+  <MaxIterations>{{ solver.max_iterations }}</MaxIterations>
+  <KrylovDimension>{{ solver.krylov_dimension }}</KrylovDimension>
+  <ChebyshevOrder>{{ solver.chebyshev_order }}</ChebyshevOrder>
+  <MaxEigenvalue>{{ solver.max_eigenvalue }}</MaxEigenvalue>
+  <CutoffEigenvalue>{{ solver.cutoff_eigenvalue }}</CutoffEigenvalue>
+</LaphEigenSolverInfo>
+{% endmacro %}
+
+
+{#
+  A set of numbered data files, <stub>.<n> for n = min .. max, that a task reads or writes
+  (perambulators, generalized perambulators, merge inputs/outputs). `file_list` is a yaml
+  mapping with file_name_stub (may contain {cfg}), min_file_number and max_file_number.
+#}
+{% macro file_list_info(file_list, cfg) %}
+<FileListInfo>
+  <FileNameStub>{{ file_list.file_name_stub.format(cfg=cfg) }}</FileNameStub>
+  <MinFileNumber>{{ file_list.min_file_number }}</MinFileNumber>
+  <MaxFileNumber>{{ file_list.max_file_number }}</MaxFileNumber>
+</FileListInfo>
+{% endmacro %}

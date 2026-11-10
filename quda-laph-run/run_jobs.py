@@ -3,17 +3,19 @@
 # requires-python = ">=3.9"
 # dependencies = [
 #     "pyyaml",
+#     "jinja2",
 # ]
 # ///
 """Submit every job generated for a given run_details/*.yaml file.
 
 Usage (with fyn - a community fork of uv that reads the PEP 723 "script" block above and installs
-pyyaml into a cached, isolated environment for you, so no venv/pip step is needed; install fyn
-itself once with `python3 -m pip install --user fyn`):
+pyyaml and jinja2 into a cached, isolated environment for you, so no venv/pip step is needed;
+install fyn itself once with `python3 -m pip install --user fyn`):
     fyn run run_jobs.py [--yaml run_details/my_run.yaml] [--dry-run]
                          [--cfg N | --cfg-range MIN MAX STEP]
 
-Usage (plain python3, if pyyaml is already importable):
+Usage (plain python3, if pyyaml and jinja2 are already importable - jinja2 renders the run-log
+header, from jinja_templates/run_log_header.log.jinja):
     ./run_jobs.py [--yaml run_details/my_run.yaml] [--dry-run] [--cfg N | --cfg-range MIN MAX STEP]
 
 For every (config number, job template) pair resolved from the yaml (same resolution as
@@ -69,7 +71,7 @@ def main():
 
     resolved = []
     for cfg in cfg_list:
-        run_dir = output_dir / f"cfg{schema.padded_cfg(cfg)}"
+        run_dir = output_dir / schema.run_dir_name(cfg)
         for job in job_templates:
             name = schema.resolve_job_dir_name(job, cfg)
             resolved.append((cfg, job, name, jobs_root / name / "submit_job.sh", run_dir))

@@ -60,6 +60,9 @@ ensemble:
     clover_coeff: 1.0
     fermion_time_bc: antiperiodic
     exponential_clover: false  # optional, default false; true = exponentiated SW clover term
+  # Settings of the eigensolver that computes the LapH eigenvectors (all six keys). Required when
+  # the yaml has a perams or gen_perams job, whose SMEAR_QUARK_FIELD task runs it; a yaml with
+  # only checks/merge jobs may leave the whole block out.
   eigensolver:
     residual_tolerance: 1.0e-12
     max_iterations: 200

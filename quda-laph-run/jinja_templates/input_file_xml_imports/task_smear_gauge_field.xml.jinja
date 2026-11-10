@@ -1,0 +1,20 @@
+{#
+  ==============================================================================================
+  task_smear_gauge_field.xml.jinja - quda_laph task SMEAR_GAUGE_FIELD
+  ==============================================================================================
+  Macro only: importing this file writes nothing. First task of every perams and gen_perams
+  job: stout-smears the gauge configuration and stores the smeared field in
+  job.smeared_gauge_file_name (with {cfg} filled in). quda_laph skips the work when that
+  file already exists. Same layout on develop and ccmake_compat. Conventions: see the header
+  of ../input_file.xml.jinja.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+
+{% macro smear_gauge_field_task(job, ensemble, gauge_file, cfg) %}
+<Task>
+  <Name>SMEAR_GAUGE_FIELD</Name>
+  {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=false) }}
+  {{ info.gluon_stout_smearing_info(ensemble) }}
+  <SmearedGaugeFileName>{{ job.smeared_gauge_file_name.format(cfg=cfg) }}</SmearedGaugeFileName>
+</Task>
+{% endmacro %}

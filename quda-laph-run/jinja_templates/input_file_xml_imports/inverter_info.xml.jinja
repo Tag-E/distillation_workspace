@@ -1,0 +1,75 @@
+{#
+  ==============================================================================================
+  inverter_info.xml.jinja - <InverterInfo>: the Dirac-matrix solver of a perambulator task
+  ==============================================================================================
+  Macros only: importing this file writes nothing. Used by LAPH_QUARK_PERAMBULATORS and
+  LAPH_GENER_PERAMBULATORS, from a task's `inverter` yaml block. Every tag except the solver
+  <Name> (and <NumLevels> inside <MGPreconditioner>) is optional: a key missing from the yaml
+  leaves its tag out, and quda_laph then uses its own built-in default. Conventions: see the
+  header of ../input_file.xml.jinja.
+
+  The helper macros come first: a macro can only call macros defined above it in its file.
+#}
+
+{#
+  One multigrid level, <Level0>, <Level1>, ... (`index` counts from 0), from one entry of
+  mg_preconditioner.levels. xyzt_block_extents is a list such as [4, 4, 4, 4], written as
+  "4 4 4 4"; its entries are written as Python prints them, not through the float rounding.
+#}
+{% macro mg_level(level, index) %}
+<Level{{ index }}>
+  {% if "xyzt_block_extents" in level %}<XYZTBlockExtents>{{ level.xyzt_block_extents | join(" ") }}</XYZTBlockExtents>{% endif %}
+  {% if "null_space_dim" in level %}<NullSpaceDim>{{ level.null_space_dim }}</NullSpaceDim>{% endif %}
+  {% if "null_space_solve_steps" in level %}<NullSpaceSolveSteps>{{ level.null_space_solve_steps }}</NullSpaceSolveSteps>{% endif %}
+  {% if "coarse_solver_tolerance" in level %}<CoarseSolverTolerance>{{ level.coarse_solver_tolerance }}</CoarseSolverTolerance>{% endif %}
+  {% if "coarse_solver_max_iterations" in level %}<CoarseSolverMaxIterations>{{ level.coarse_solver_max_iterations }}</CoarseSolverMaxIterations>{% endif %}
+  {% if "num_pre_smooth" in level %}<NumPreSmooth>{{ level.num_pre_smooth }}</NumPreSmooth>{% endif %}
+  {% if "num_post_smooth" in level %}<NumPostSmooth>{{ level.num_post_smooth }}</NumPostSmooth>{% endif %}
+  {% if "trlm_deflation" in level %}
+  {# Thick-restarted Lanczos deflation of this level's coarse solve. #}
+  {% set trlm = level.trlm_deflation %}
+  <TRLMDeflation>
+    {% if "num_vectors" in trlm %}<NumVectors>{{ trlm.num_vectors }}</NumVectors>{% endif %}
+    {% if "tolerance" in trlm %}<Tolerance>{{ trlm.tolerance }}</Tolerance>{% endif %}
+    {% if "max_iterations" in trlm %}<MaxIterations>{{ trlm.max_iterations }}</MaxIterations>{% endif %}
+    {% if "chebyshev_order" in trlm %}<ChebyshevOrder>{{ trlm.chebyshev_order }}</ChebyshevOrder>{% endif %}
+    {% if "cutoff_eigenvalue" in trlm %}<CutoffEigenvalue>{{ trlm.cutoff_eigenvalue }}</CutoffEigenvalue>{% endif %}
+  </TRLMDeflation>
+  {% endif %}
+</Level{{ index }}>
+{% endmacro %}
+
+
+{#
+  QUDA multigrid preconditioner (inverter.mg_preconditioner). num_levels is required; the
+  `levels` list may have fewer entries than num_levels (levels not given use quda_laph's
+  defaults - schema.py only rejects MORE entries than levels).
+#}
+{% macro mg_preconditioner(mg) %}
+<MGPreconditioner>
+  <NumLevels>{{ mg.num_levels }}</NumLevels>
+  {% for level in mg.levels %}
+  {{ mg_level(level, loop.index0) }}
+  {% endfor %}
+  {% if "load_null_vectors" in mg %}<LoadNullVectors>{{ mg.load_null_vectors }}</LoadNullVectors>{% endif %}
+  {% if "generate_all_levels" in mg %}<GenerateAllLevels>{{ mg.generate_all_levels }}</GenerateAllLevels>{% endif %}
+  {% if "pre_ortho_null_vectors" in mg %}<PreOrthoNullVectors>{{ mg.pre_ortho_null_vectors }}</PreOrthoNullVectors>{% endif %}
+  {% if "post_ortho_null_vectors" in mg %}<PostOrthoNullVectors>{{ mg.post_ortho_null_vectors }}</PostOrthoNullVectors>{% endif %}
+  {% if "run_verify" in mg %}<RunVerify>{{ mg.run_verify }}</RunVerify>{% endif %}
+  {% if "verbosity" in mg %}<Verbosity>{{ mg.verbosity }}</Verbosity>{% endif %}
+</MGPreconditioner>
+{% endmacro %}
+
+
+{# The solver (inverter.name, e.g. GCR_MULTIGRID) and its optional settings. #}
+{% macro inverter_info(inverter) %}
+<InverterInfo>
+  <Name>{{ inverter.name }}</Name>
+  {% if "tolerance" in inverter %}<Tolerance>{{ inverter.tolerance }}</Tolerance>{% endif %}
+  {% if "max_iterations" in inverter %}<MaxIterations>{{ inverter.max_iterations }}</MaxIterations>{% endif %}
+  {% if "nkrylov" in inverter %}<NKrylov>{{ inverter.nkrylov }}</NKrylov>{% endif %}
+  {% if inverter.get("mg_preconditioner") %}
+  {{ mg_preconditioner(inverter.mg_preconditioner) }}
+  {% endif %}
+</InverterInfo>
+{% endmacro %}

@@ -1,0 +1,891 @@
+===== jobs/peramsMG_cfg0007/in_params_perams_cfg0007.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>24 24 24 48</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>single</CUDAPrecision>
+    <CUDASloppyPrecision>half</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>none</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+      <ConfigNumber>7</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>10</LinkIterations>
+      <LinkStapleWeight>0.125</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>sg_7&amp;&lt;&gt;</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+      <ConfigNumber>7</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>10</LinkIterations>
+      <LinkStapleWeight>0.125</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>sg_7&amp;&lt;&gt;</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+      <NumberLaphEigvecs>16</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>300</MaxIterations>
+      <KrylovDimension>48</KrylovDimension>
+      <ChebyshevOrder>12</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>1000</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+    <Verbosity>high</Verbosity>
+    <PrintEigenvalues />
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>10</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+        <Tolerance>1.0e-10</Tolerance>
+        <MaxIterations>5000</MaxIterations>
+        <NKrylov>20</NKrylov>
+        <MGPreconditioner>
+          <NumLevels>3</NumLevels>
+          <Level0>
+            <XYZTBlockExtents>4 4 4 4.0</XYZTBlockExtents>
+            <NullSpaceDim>24</NullSpaceDim>
+            <NullSpaceSolveSteps>500</NullSpaceSolveSteps>
+            <CoarseSolverTolerance>0.25</CoarseSolverTolerance>
+            <CoarseSolverMaxIterations>12</CoarseSolverMaxIterations>
+            <NumPreSmooth>0</NumPreSmooth>
+            <NumPostSmooth>8</NumPostSmooth>
+            <TRLMDeflation>
+              <NumVectors>64</NumVectors>
+              <Tolerance>1.0e-06</Tolerance>
+              <MaxIterations>1000</MaxIterations>
+              <ChebyshevOrder>20</ChebyshevOrder>
+              <CutoffEigenvalue>0.3</CutoffEigenvalue>
+            </TRLMDeflation>
+          </Level0>
+          <Level1>
+            <XYZTBlockExtents>2 2 2 2</XYZTBlockExtents>
+            <NullSpaceDim>32</NullSpaceDim>
+          </Level1>
+          <LoadNullVectors>false</LoadNullVectors>
+          <GenerateAllLevels>true</GenerateAllLevels>
+          <PreOrthoNullVectors>true</PreOrthoNullVectors>
+          <PostOrthoNullVectors>false</PostOrthoNullVectors>
+          <RunVerify>true</RunVerify>
+          <Verbosity>summarize</Verbosity>
+        </MGPreconditioner>
+      </InverterInfo>
+      <ExtraSolutionChecks />
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>8</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>4</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>2</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>0</SourceTime>
+        <SourceLaphEigvecIndices>0 15</SourceLaphEigvecIndices>
+      </Computation>
+      <Computation>
+        <SourceTime>47</SourceTime>
+        <SourceLaphEigvecIndexMin>3</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>99</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+    <Verbosity>low</Verbosity>
+    <PrintCoefficients />
+  </Task>
+  <Task>
+    <Name>LAPH_QUARK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>11</MinFileNumber>
+        <MaxFileNumber>20</MaxFileNumber>
+      </FileListInfo>
+      <InverterInfo>
+        <Name>BICGSTAB</Name>
+        <Tolerance>1e-9</Tolerance>
+      </InverterInfo>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>1</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>1</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>1</NumEigsInProjectBatch>
+      <Computation>
+        <SourceTime>5</SourceTime>
+        <SourceLaphEigvecIndices>7</SourceLaphEigvecIndices>
+      </Computation>
+    </ComputationSet>
+    <Verbosity>full</Verbosity>
+    <PrintCoefficients />
+  </Task>
+</QudaLaph>
+===== jobs/peramsMG_cfg0007/in_job_peramsMG_cfg0007.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/peramsMG_cfg0007/submit_job.sh
+#SBATCH -J my-perams
+#SBATCH -t 00:10:00
+#SBATCH --partition=booster
+#SBATCH --account=edge.proj-1
+#SBATCH -N 2
+#SBATCH --gres=gpu:4
+#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --output=/fake/scratch/edge/cfg0007/peramsMG_cfg0007.out
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="perams"
+RUN_LOG_CFG="7"
+RUN_LOG_NAME="peramsMG_cfg0007"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/edge.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/edge/cfg0007"
+RUN_LOG_XML_PATH="/fake/scratch/edge/cfg0007/in_params_perams_cfg0007.xml"
+RUN_LOG_SH_PATH="/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/edge/cfg0007/peramsMG_cfg0007.out"
+RUN_LOG_LOG_PATH="/fake/scratch/edge/cfg0007/peramsMG_cfg0007.log"
+RUN_LOG_CLUSTER_ACCOUNT="edge.proj-1"
+RUN_LOG_CLUSTER_PARTITION="booster"
+RUN_LOG_GPU_MONITOR="true"
+RUN_LOG_QUDA_LAPH_VARIANT="develop"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1,2,3
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/edge/cfg0007/in_params_perams_cfg0007.xml"
+NPARTITIONS="1 2 2 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+GPU_CSV="/fake/scratch/edge/cfg0007/gpu_usage_${SLURM_JOB_ID}.csv"
+nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw --format=csv -l 5 > "$GPU_CSV" &
+NVIDIA_SMI_PID=$!
+srun -n 8 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/edge/cfg0007/peramsMG_cfg0007.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+kill "$NVIDIA_SMI_PID" 2>/dev/null || true
+exit $SRUN_EXIT
+===== jobs/peramsMG_cfg0007/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/edge/cfg0007"
+cp "/fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/in_params_perams_cfg0007.xml" "/fake/scratch/edge/cfg0007/in_params_perams_cfg0007.xml"
+cp "/fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/in_job_peramsMG_cfg0007.sh" "/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh"
+
+echo sbatch "/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of peramsMG_cfg0007 (job id 1000001) =====
+======================================================================
+Run log: peramsMG_cfg0007  (job id 1000001)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
+Cfg         : 7
+Job type    : perams
+Cluster     : account=edge.proj-1 partition=booster
+Run dir     : /fake/scratch/edge/cfg0007
+XML path    : /fake/scratch/edge/cfg0007/in_params_perams_cfg0007.xml
+Script path : /fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/peramsMG_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/peramsMG_cfg0007.log
+GPU monitor : True
+Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
+======================================================================
+===== jobs/gen_perams_cfg0007/in_params_gen_perams_cfg0007.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>24 24 24 48</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>single</CUDAPrecision>
+    <CUDASloppyPrecision>half</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>none</Verbosity>
+  <Task>
+    <Name>SMEAR_GAUGE_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+      <ConfigNumber>7</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>10</LinkIterations>
+      <LinkStapleWeight>0.125</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>sg_7</SmearedGaugeFileName>
+  </Task>
+  <Task>
+    <Name>SMEAR_QUARK_FIELD</Name>
+    <GaugeConfigurationInfo>
+      <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+      <FileFormat>SZINQIO</FileFormat>
+      <ConfigType>WilsonImproved</ConfigType>
+      <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+      <ConfigNumber>7</ConfigNumber>
+    </GaugeConfigurationInfo>
+    <GluonStoutSmearingInfo>
+      <LinkIterations>10</LinkIterations>
+      <LinkStapleWeight>0.125</LinkStapleWeight>
+    </GluonStoutSmearingInfo>
+    <SmearedGaugeFileName>sg_7</SmearedGaugeFileName>
+    <QuarkLaphSmearingInfo>
+      <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+      <NumberLaphEigvecs>16</NumberLaphEigvecs>
+    </QuarkLaphSmearingInfo>
+    <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+    <LaphEigenSolverInfo>
+      <ResidualTolerance>1.0e-12</ResidualTolerance>
+      <MaxIterations>300</MaxIterations>
+      <KrylovDimension>48</KrylovDimension>
+      <ChebyshevOrder>12</ChebyshevOrder>
+      <MaxEigenvalue>15</MaxEigenvalue>
+      <CutoffEigenvalue>1000</CutoffEigenvalue>
+    </LaphEigenSolverInfo>
+  </Task>
+  <Task>
+    <Name>LAPH_GENER_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>gp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>5</MaxFileNumber>
+      </FileListInfo>
+      <PerambulatorFileListInfo>
+        <FileListInfo>
+          <FileNameStub>pp_7</FileNameStub>
+          <MinFileNumber>0</MinFileNumber>
+          <MaxFileNumber>5</MaxFileNumber>
+        </FileListInfo>
+      </PerambulatorFileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+        <MGPreconditioner>
+          <NumLevels>2</NumLevels>
+          <Level0>
+            <XYZTBlockExtents>4 4 4 4</XYZTBlockExtents>
+          </Level0>
+        </MGPreconditioner>
+      </InverterInfo>
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <UseMultiSrcInverter>no</UseMultiSrcInverter>
+      <NumSinksBeforeProject>16</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>16</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>16</NumEigsInProjectBatch>
+      <InsertionGammas>
+        <Gamma>1</Gamma>
+        <Gamma>gamma0 gamma5</Gamma>
+        <Gamma>gammax</Gamma>
+      </InsertionGammas>
+      <Computation>
+        <SourceTime>3</SourceTime>
+        <SinkTime>9</SinkTime>
+        <InsertionTimes>4 5 8</InsertionTimes>
+      </Computation>
+      <Computation>
+        <SourceTime>3</SourceTime>
+        <SinkTime>9</SinkTime>
+        <InsertionTimeMin>4</InsertionTimeMin>
+        <InsertionTimeMax>8</InsertionTimeMax>
+        <SourceLaphEigvecIndices>1 2</SourceLaphEigvecIndices>
+      </Computation>
+    </ComputationSet>
+    <PrintCoefficients />
+    <ReportGflops />
+  </Task>
+  <Task>
+    <Name>LAPH_GENER_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>gp2_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>5</MaxFileNumber>
+      </FileListInfo>
+      <PerambulatorFileListInfo>
+        <FileListInfo>
+          <FileNameStub>pp2_7</FileNameStub>
+          <MinFileNumber>0</MinFileNumber>
+          <MaxFileNumber>5</MaxFileNumber>
+        </FileListInfo>
+      </PerambulatorFileListInfo>
+      <InverterInfo>
+        <Name>GCR_MULTIGRID</Name>
+      </InverterInfo>
+      <ExtraSolutionChecks />
+    </QuarkPerambulatorInfo>
+    <ComputationSet>
+      <NumSinksBeforeProject>4</NumSinksBeforeProject>
+      <NumSinksInProjectBatch>2</NumSinksInProjectBatch>
+      <NumEigsInProjectBatch>3</NumEigsInProjectBatch>
+      <InsertionGammas>
+        <Gamma>gamma5</Gamma>
+      </InsertionGammas>
+      <Computation>
+        <SourceTime>40</SourceTime>
+        <SinkTime>2</SinkTime>
+        <InsertionTimes>0</InsertionTimes>
+        <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>7</SourceLaphEigvecIndexMax>
+      </Computation>
+    </ComputationSet>
+    <Verbosity>none</Verbosity>
+  </Task>
+</QudaLaph>
+===== jobs/gen_perams_cfg0007/in_job_gen_perams_cfg0007.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/gen_perams_cfg0007/submit_job.sh
+#SBATCH -J gen_perams_cfg0007
+#SBATCH -t 00:10:00
+#SBATCH --partition=booster
+#SBATCH --account=edge.proj-1
+#SBATCH -N 1
+#SBATCH --gres=gpu:2
+#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --output=/fake/scratch/edge/cfg0007/gen_perams_cfg0007.out
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="gen_perams"
+RUN_LOG_CFG="7"
+RUN_LOG_NAME="gen_perams_cfg0007"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/edge.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/edge/cfg0007"
+RUN_LOG_XML_PATH="/fake/scratch/edge/cfg0007/in_params_gen_perams_cfg0007.xml"
+RUN_LOG_SH_PATH="/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/edge/cfg0007/gen_perams_cfg0007.out"
+RUN_LOG_LOG_PATH="/fake/scratch/edge/cfg0007/gen_perams_cfg0007.log"
+RUN_LOG_CLUSTER_ACCOUNT="edge.proj-1"
+RUN_LOG_CLUSTER_PARTITION="booster"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="develop"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0,1
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/edge/cfg0007/in_params_gen_perams_cfg0007.xml"
+NPARTITIONS="1 1 1 2"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 2 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/edge/cfg0007/gen_perams_cfg0007.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/gen_perams_cfg0007/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/edge/cfg0007"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg0007/in_params_gen_perams_cfg0007.xml" "/fake/scratch/edge/cfg0007/in_params_gen_perams_cfg0007.xml"
+cp "/fake/repo/quda-laph-run/jobs/gen_perams_cfg0007/in_job_gen_perams_cfg0007.sh" "/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh"
+
+echo sbatch "/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of gen_perams_cfg0007 (job id 1000002) =====
+======================================================================
+Run log: gen_perams_cfg0007  (job id 1000002)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
+Cfg         : 7
+Job type    : gen_perams
+Cluster     : account=edge.proj-1 partition=booster
+Run dir     : /fake/scratch/edge/cfg0007
+XML path    : /fake/scratch/edge/cfg0007/in_params_gen_perams_cfg0007.xml
+Script path : /fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/gen_perams_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/gen_perams_cfg0007.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0007/submit_job.sh
+======================================================================
+===== jobs/chk_cfg0007/in_params_checks_cfg0007.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>24 24 24 48</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>single</CUDAPrecision>
+    <CUDASloppyPrecision>half</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>none</Verbosity>
+  <Task>
+    <Name>LAPH_CHECK_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>10</MaxFileNumber>
+      </FileListInfo>
+    </QuarkPerambulatorInfo>
+    <CheckSet>
+      <Check>
+        <SourceTime>1</SourceTime>
+        <SourceLaphEigvecIndices>3</SourceLaphEigvecIndices>
+      </Check>
+    </CheckSet>
+    <LogFileStub>log_7&amp;</LogFileStub>
+  </Task>
+</QudaLaph>
+===== jobs/chk_cfg0007/in_job_chk_cfg0007.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/chk_cfg0007/submit_job.sh
+#SBATCH -J chk_cfg0007
+#SBATCH -t 00:05:00
+#SBATCH --partition=booster
+#SBATCH --account=edge.proj-1
+#SBATCH -N 1
+#SBATCH --gres=gpu:1
+#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --output=/fake/scratch/edge/cfg0007/chk_cfg0007.out
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="checks"
+RUN_LOG_CFG="7"
+RUN_LOG_NAME="chk_cfg0007"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/edge.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/edge/cfg0007"
+RUN_LOG_XML_PATH="/fake/scratch/edge/cfg0007/in_params_checks_cfg0007.xml"
+RUN_LOG_SH_PATH="/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/edge/cfg0007/chk_cfg0007.out"
+RUN_LOG_LOG_PATH="/fake/scratch/edge/cfg0007/chk_cfg0007.log"
+RUN_LOG_CLUSTER_ACCOUNT="edge.proj-1"
+RUN_LOG_CLUSTER_PARTITION="booster"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="develop"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/edge/cfg0007/in_params_checks_cfg0007.xml"
+NPARTITIONS="1 1 1 1"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 1 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/edge/cfg0007/chk_cfg0007.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/chk_cfg0007/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/edge/cfg0007"
+cp "/fake/repo/quda-laph-run/jobs/chk_cfg0007/in_params_checks_cfg0007.xml" "/fake/scratch/edge/cfg0007/in_params_checks_cfg0007.xml"
+cp "/fake/repo/quda-laph-run/jobs/chk_cfg0007/in_job_chk_cfg0007.sh" "/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh"
+
+echo sbatch "/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of chk_cfg0007 (job id 1000003) =====
+======================================================================
+Run log: chk_cfg0007  (job id 1000003)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
+Cfg         : 7
+Job type    : checks
+Cluster     : account=edge.proj-1 partition=booster
+Run dir     : /fake/scratch/edge/cfg0007
+XML path    : /fake/scratch/edge/cfg0007/in_params_checks_cfg0007.xml
+Script path : /fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/chk_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/chk_cfg0007.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/chk_cfg0007/submit_job.sh
+======================================================================
+===== jobs/mrg_cfg0007/in_params_merge_cfg0007.xml =====
+<?xml version="1.0" encoding="UTF-8"?>
+<QudaLaph>
+  <EchoXML />
+  <LatticeLayoutInfo>
+    <XYZTExtents>24 24 24 48</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+    <CPUPrecision>double</CPUPrecision>
+    <CUDAPrecision>single</CUDAPrecision>
+    <CUDASloppyPrecision>half</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>none</Verbosity>
+  <Task>
+    <Name>LAPH_MERGE_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>20</MaxFileNumber>
+      </FileListInfo>
+    </QuarkPerambulatorInfo>
+    <InputFileListInfos>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>10</MaxFileNumber>
+      </FileListInfo>
+    </InputFileListInfos>
+  </Task>
+  <Task>
+    <Name>LAPH_MERGE_PERAMBULATORS</Name>
+    <QuarkPerambulatorInfo>
+      <GaugeConfigurationInfo>
+        <EnsembleName>ens&lt;&amp;&gt;"q'</EnsembleName>
+        <FileFormat>SZINQIO</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/fake/cfgs/run A&amp;B/cfg_7.lime</FileName>
+        <ConfigNumber>7</ConfigNumber>
+        <FermionTimeBC>periodic</FermionTimeBC>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+        <LinkIterations>10</LinkIterations>
+        <LinkStapleWeight>0.125</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
+        <NumberLaphEigvecs>16</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <QuarkActionInfo>
+        <Name>WILSON_CLOVER</Name>
+        <Flavor>s</Flavor>
+        <Kappa>0.13675</Kappa>
+        <clovCoeff>2.09510787611</clovCoeff>
+        <TimeBC>periodic</TimeBC>
+        <ExponentialClover />
+      </QuarkActionInfo>
+      <FileListInfo>
+        <FileNameStub>pp_all_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>3</MaxFileNumber>
+      </FileListInfo>
+    </QuarkPerambulatorInfo>
+    <InputFileListInfos>
+      <FileListInfo>
+        <FileNameStub>pp_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1</MaxFileNumber>
+      </FileListInfo>
+      <FileListInfo>
+        <FileNameStub>pp2_7</FileNameStub>
+        <MinFileNumber>0</MinFileNumber>
+        <MaxFileNumber>1</MaxFileNumber>
+      </FileListInfo>
+    </InputFileListInfos>
+  </Task>
+</QudaLaph>
+===== jobs/mrg_cfg0007/in_job_mrg_cfg0007.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Do not sbatch this file directly from jobs/ - it expects its input XML already
+# copied alongside it in the run directory below (--chdir). Submit with:
+#   bash jobs/mrg_cfg0007/submit_job.sh
+#SBATCH -J mrg_cfg0007
+#SBATCH -t 00:10:00
+#SBATCH --partition=booster
+#SBATCH --account=edge.proj-1
+#SBATCH -N 1
+#SBATCH --gres=gpu:1
+#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --output=/fake/scratch/edge/cfg0007/mrg_cfg0007.out
+
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
+RUN_LOGS_DIR="/fake/repo/quda-laph-run/run_logs"
+RUN_LOG_JOB_TYPE="merge"
+RUN_LOG_CFG="7"
+RUN_LOG_NAME="mrg_cfg0007"
+RUN_LOG_YAML_PATH="/fake/repo/quda-laph-run/run_details/edge.yaml"
+RUN_LOG_RUN_DIR="/fake/scratch/edge/cfg0007"
+RUN_LOG_XML_PATH="/fake/scratch/edge/cfg0007/in_params_merge_cfg0007.xml"
+RUN_LOG_SH_PATH="/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh"
+RUN_LOG_OUT_PATH="/fake/scratch/edge/cfg0007/mrg_cfg0007.out"
+RUN_LOG_LOG_PATH="/fake/scratch/edge/cfg0007/mrg_cfg0007.log"
+RUN_LOG_CLUSTER_ACCOUNT="edge.proj-1"
+RUN_LOG_CLUSTER_PARTITION="booster"
+RUN_LOG_GPU_MONITOR="false"
+RUN_LOG_QUDA_LAPH_VARIANT="develop"
+source "/fake/repo/quda-laph-run/scripts/run_log.sh"
+init_run_log "$RUN_LOGS_DIR"
+
+export QUDA_ENABLE_P2P=0
+export QUDA_ENABLE_GDR=1
+export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
+
+export CUDA_VISIBLE_DEVICES=0
+export OPENBLAS_NUM_THREADS=16
+export OMP_NUM_THREADS=16
+
+EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+in="/fake/scratch/edge/cfg0007/in_params_merge_cfg0007.xml"
+NPARTITIONS="1 1 1 1"
+
+echo "START  "$(date "+%Y-%m-%dT%H:%M")
+srun -n 1 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& "/fake/scratch/edge/cfg0007/mrg_cfg0007.log"
+SRUN_EXIT=$?
+echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
+exit $SRUN_EXIT
+===== jobs/mrg_cfg0007/submit_job.sh =====
+#!/bin/bash
+# Auto-generated by quda-laph-run/generate_jobs.py - do not edit by hand.
+# Makes the shared run directory, copies this job's input xml + slurm script into
+# it, then submits that copy - so the run directory stays self-contained even if
+# jobs/ is regenerated later, and the heavy physics output never lands in jobs/.
+set -euo pipefail
+
+mkdir -p "/fake/scratch/edge/cfg0007"
+cp "/fake/repo/quda-laph-run/jobs/mrg_cfg0007/in_params_merge_cfg0007.xml" "/fake/scratch/edge/cfg0007/in_params_merge_cfg0007.xml"
+cp "/fake/repo/quda-laph-run/jobs/mrg_cfg0007/in_job_mrg_cfg0007.sh" "/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh"
+
+echo sbatch "/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh"
+JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh")
+echo "Submitted batch job $JOBID"
+echo "JOBID=$JOBID"
+===== run_logs/ header of mrg_cfg0007 (job id 1000004) =====
+======================================================================
+Run log: mrg_cfg0007  (job id 1000004)
+Submitted   : 2026-01-02 03:04:05
+Submitted from (login node) : login01.fake
+User        : tester
+Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
+Cfg         : 7
+Job type    : merge
+Cluster     : account=edge.proj-1 partition=booster
+Run dir     : /fake/scratch/edge/cfg0007
+XML path    : /fake/scratch/edge/cfg0007/in_params_merge_cfg0007.xml
+Script path : /fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/mrg_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/mrg_cfg0007.log
+GPU monitor : False
+Submitted via : /fake/repo/quda-laph-run/jobs/mrg_cfg0007/submit_job.sh
+======================================================================

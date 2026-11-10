@@ -13,10 +13,11 @@ ACCOUNT_PLACEHOLDER = "CHANGE_ME"
 
 # Characters allowed in cluster.account. The value goes verbatim into `#SBATCH --account=...`
 # and into a double-quoted bash string (RUN_LOG_CLUSTER_ACCOUNT="..."), both in the generated
-# SLURM script (scripts/slurm_template.py). A space would cut the #SBATCH directive short, and a
-# quote, `$` or backtick would break or alter that bash line. Slurm account (JSC budget) names
-# only use letters, digits, `_`, `.` and `-`, so anything else is rejected. Used with
-# re.fullmatch(), which only succeeds if the WHOLE string matches (not just a prefix).
+# SLURM script (jinja_templates/slurm_job.sh.jinja, which inserts values without any quoting).
+# A space would cut the #SBATCH directive short, and a quote, `$` or backtick would break or
+# alter that bash line. Slurm account (JSC budget) names only use letters, digits, `_`, `.`
+# and `-`, so anything else is rejected. Used with re.fullmatch(), which only succeeds if the
+# WHOLE string matches (not just a prefix).
 _ACCOUNT_RE = re.compile(r"[A-Za-z0-9_.-]+")
 
 REQUIRED_ENSEMBLE_KEYS = [
@@ -30,6 +31,35 @@ REQUIRED_ENSEMBLE_KEYS = [
     "gluon_stout_smearing",
     "quark_laph_smearing",
     "action",
+]
+
+# The keys inside three of the ensemble blocks above, mapped from block name to key list. The XML
+# templates write every one of them unconditionally (jinja_templates/input_file_xml_imports/
+# info_blocks.xml.jinja). Every job type has at least one perambulator task (LAPH_QUARK_,
+# LAPH_CHECK_, LAPH_MERGE_ or LAPH_GENER_PERAMBULATORS), and each of those writes
+# <GluonStoutSmearingInfo>, <QuarkLaphSmearingInfo>, <QuarkActionInfo> and the FermionTimeBC of
+# <GaugeConfigurationInfo>, so these keys are required for every yaml. Without this check a
+# missing key would pass validation and only stop generation later, with a template error.
+# Optional keys (action.exponential_clover) are not listed.
+REQUIRED_ENSEMBLE_BLOCK_KEYS = {
+    "gluon_stout_smearing": ["link_iterations", "link_staple_weight"],
+    "quark_laph_smearing": ["laph_sigma_cutoff", "number_laph_eigvecs"],
+    "action": ["name", "flavor", "kappa", "clover_coeff", "fermion_time_bc"],
+}
+
+# ensemble.eigensolver: settings of the eigensolver that computes the LapH eigenvectors, written to
+# <LaphEigenSolverInfo>. Only the SMEAR_QUARK_FIELD task reads them, and only these job types run
+# that task, so the block is required only when the yaml has such a job: a yaml with only checks
+# and/or merge jobs (which read perambulators already on disk) may leave it out. All six keys are
+# written unconditionally, so all six are required.
+EIGENSOLVER_JOB_TYPES = ("perams", "gen_perams")
+REQUIRED_EIGENSOLVER_KEYS = [
+    "residual_tolerance",
+    "max_iterations",
+    "krylov_dimension",
+    "chebyshev_order",
+    "max_eigenvalue",
+    "cutoff_eigenvalue",
 ]
 
 
@@ -124,6 +154,15 @@ def padded_cfg(cfg: int) -> str:
     Used in every job, run-directory and XML file name, so that names sort by config number.
     """
     return f"{cfg:04d}"
+
+
+def run_dir_name(cfg: int) -> str:
+    """Return the name of config `cfg`'s run directory under paths.output_dir, e.g. "cfg2000".
+
+    All jobs of one config share this directory: submit_job.sh copies each job's input XML and
+    SLURM script into it, and quda_laph writes its output there.
+    """
+    return f"cfg{padded_cfg(cfg)}"
 
 
 def xml_filename(job: dict, cfg: int) -> str:
@@ -243,9 +282,9 @@ def _validate_cluster_account(config: dict, yaml_path: Path) -> None:
 
     On the JSC systems every batch job is charged to a budget (compute project), selected with
     Slurm's -A/--account option. The generated SLURM script carries it as
-    `#SBATCH --account=<cluster.account>` (scripts/slurm_template.py). Checking only that the key
-    exists, as require() does, is not enough. These would all get through and give a job script
-    that sbatch rejects (or that bills nothing sensible):
+    `#SBATCH --account=<cluster.account>` (jinja_templates/slurm_job.sh.jinja). Checking only
+    that the key exists, as require() does, is not enough. These would all get through and give
+    a job script that sbatch rejects (or that bills nothing sensible):
       - `account: CHANGE_ME`, the example.yaml placeholder, never filled in;
       - `account:` with nothing after it, which yaml loads as None, so `--account=None`;
       - `account: ""`, which gives an empty `--account=`;
@@ -755,17 +794,61 @@ def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
                 )
 
 
+def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Path) -> None:
+    """Fail unless ensemble.eigensolver holds every key that SMEAR_QUARK_FIELD needs.
+
+    Called for each job of a type in EIGENSOLVER_JOB_TYPES (perams, gen_perams). Their
+    SMEAR_QUARK_FIELD task computes the LapH eigenvectors with these settings, which the
+    template writes into <LaphEigenSolverInfo> (all of REQUIRED_EIGENSOLVER_KEYS, always). The
+    message names the job that needs the block, because a yaml with only checks/merge jobs may
+    leave it out, so "missing" alone would not explain why it is required here.
+
+    Args:
+        config: the whole yaml (its `ensemble` is already known to be a mapping).
+        where: yaml location of the job, e.g. "jobs[1]", for the error message.
+        job_type: the job's type, for the error message.
+        yaml_path: the run_details yaml, for the error message.
+    """
+    # Why the block is needed, appended to every message below.
+    reason = (
+        f"needed by {where} ({job_type} job), whose SMEAR_QUARK_FIELD task computes the LapH "
+        "eigenvectors with these settings"
+    )
+    solver = config["ensemble"].get("eigensolver")
+    # None: the key is absent, or written as `eigensolver:` with nothing after it.
+    if solver is None:
+        _fail(yaml_path, f"missing required key 'ensemble.eigensolver' - {reason}")
+    # Checked before the key loop below, because `key not in solver` would crash on e.g. 5.
+    if not isinstance(solver, dict):
+        _fail(
+            yaml_path,
+            f"ensemble.eigensolver must be a mapping with the keys "
+            f"{', '.join(REQUIRED_EIGENSOLVER_KEYS)}, got {solver!r} - {reason}",
+        )
+    for key in REQUIRED_EIGENSOLVER_KEYS:
+        if key not in solver:
+            _fail(yaml_path, f"missing required key 'ensemble.eigensolver.{key}' - {reason}")
+
+
 def validate_config(config: dict, yaml_path: Path) -> None:
     """Check a loaded run_details yaml before anything is generated or submitted.
 
-    Covers the cluster/paths/ensemble keys every job needs, that cluster.account names a real
-    budget (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()),
-    the lattice extents and number of LapH eigenvectors, each job's slurm block and task
-    parameters (per job type), that gen_perams output stubs differ from ordinary perambulator
-    stubs, and that job names are unique. Returns nothing: the first problem found is printed
-    as "<yaml>: <message>" and the program exits with status 1 (via _fail()), so a bad yaml
-    never produces partial output. The config-number selection (paths.cfg / paths.cfg_range)
-    is checked separately, by resolve_cfg_list().
+    Covers the cluster/paths/ensemble keys every job needs (down to the keys inside the
+    ensemble's gluon_stout_smearing, quark_laph_smearing and action blocks, plus the eigensolver
+    block when a perams or gen_perams job needs it), that cluster.account names a real budget
+    (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), the
+    lattice extents and number of LapH eigenvectors, each job's slurm block and task parameters
+    (per job type), that gen_perams output stubs differ from ordinary perambulator stubs, and
+    that job names are unique.
+
+    Every yaml key that the templates in jinja_templates/ read without a default is checked
+    here, so a yaml that passes always renders: a missing key is reported as a one-line
+    "missing required key" message, never as a template error halfway through generation.
+
+    Returns nothing: the first problem found is printed as "<yaml>: <message>" and the program
+    exits with status 1 (via _fail()), so a bad yaml never produces partial output. The
+    config-number selection (paths.cfg / paths.cfg_range) is checked separately, by
+    resolve_cfg_list().
     """
     for key in REQUIRED_CLUSTER_KEYS:
         require(config, f"cluster.{key}", yaml_path)
@@ -778,6 +861,11 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     require(config, "paths.output_dir", yaml_path)
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
+    # The keys inside those blocks (see REQUIRED_ENSEMBLE_BLOCK_KEYS). require() also fails,
+    # with the same "missing required key" message, if a block is not a mapping at all.
+    for block, keys in REQUIRED_ENSEMBLE_BLOCK_KEYS.items():
+        for key in keys:
+            require(config, f"ensemble.{block}.{key}", yaml_path)
     extents = config["ensemble"]["lattice_extents"]
     # The list check comes first so that len() can't crash on e.g. `lattice_extents: 64`.
     if not isinstance(extents, list) or len(extents) != 4:
@@ -822,6 +910,10 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             )
 
         _validate_job_slurm(job, extents, i, yaml_path)
+
+        # perams/gen_perams jobs compute the LapH eigenvectors: they need ensemble.eigensolver.
+        if job_type in EIGENSOLVER_JOB_TYPES:
+            _require_eigensolver(config, where, job_type, yaml_path)
 
         if job_type == "checks":
             require(job, "check_tasks", yaml_path, label=f"{where}.check_tasks")

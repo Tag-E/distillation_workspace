@@ -1,0 +1,35 @@
+{#
+  ==============================================================================================
+  task_smear_quark_field.xml.jinja - quda_laph task SMEAR_QUARK_FIELD
+  ==============================================================================================
+  Macro only: importing this file writes nothing. Second task of every perams and gen_perams
+  job: computes the LapH eigenvectors of the smeared gauge field and stores them under
+  job.smeared_quark_file_stub (with {cfg} filled in). quda_laph skips the work when those
+  files already exist. Conventions: see the header of ../input_file.xml.jinja.
+
+  Depends on the build's schema variant: only develop reads the optional <Verbosity> and
+  <PrintEigenvalues/> (from the job's optional smear_quark_field block). On other builds both
+  are left out, and scripts/render.py:warn_ignored_options() says so on stderr.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+
+{% macro smear_quark_field_task(job, ensemble, gauge_file, variant, cfg) %}
+{% set smear = job.get("smear_quark_field") or {} %}
+<Task>
+  <Name>SMEAR_QUARK_FIELD</Name>
+  {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=false) }}
+  {{ info.gluon_stout_smearing_info(ensemble) }}
+  <SmearedGaugeFileName>{{ job.smeared_gauge_file_name.format(cfg=cfg) }}</SmearedGaugeFileName>
+  {{ info.quark_laph_smearing_info(ensemble) }}
+  <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+  {{ info.laph_eigen_solver_info(ensemble) }}
+  {% if variant == "develop" %}
+  {% if smear.get("verbosity") %}
+  <Verbosity>{{ smear.verbosity }}</Verbosity>
+  {% endif %}
+  {% if smear.get("print_eigenvalues") %}
+  <PrintEigenvalues/>
+  {% endif %}
+  {% endif %}
+</Task>
+{% endmacro %}

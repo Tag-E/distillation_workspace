@@ -44,6 +44,7 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml
   - [1. Write a run_details yaml](#1-write-a-run_details-yaml)
     - [gen_perams jobs](#gen_perams-jobs)
   - [2. Generate the jobs](#2-generate-the-jobs)
+    - [Templates](#templates)
   - [3. Submit the jobs](#3-submit-the-jobs)
 - [Cleaning up](#cleaning-up)
 - [Build configuration logs](#build-configuration-logs)
@@ -86,7 +87,15 @@ distillation_workspace/
 └── quda-laph-run/
     ├── generate_jobs.py       # reads a run_details yaml, writes jobs/<name>/{xml,sh,submit_job.sh}
     ├── run_jobs.py            # submits every job generated for a given run_details yaml
-    ├── scripts/               # yaml validation, XML building, SLURM script rendering, run-log helpers
+    ├── scripts/               # yaml validation (schema.py), template rendering (render.py),
+    │                          # quda_laph build detection, run-log helpers
+    ├── jinja_templates/       # the layout of every generated file - see "Templates" below
+    │   ├── input_file.xml.jinja
+    │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
+    │   ├── slurm_job.sh.jinja
+    │   ├── submit_job.sh.jinja
+    │   └── run_log_header.log.jinja
+    ├── tests/                 # regression tests: fixture yamls + golden outputs of every template
     ├── run_details/
     │   ├── example.yaml       # documented template - copy this, don't edit it in place
     │   └── *.yaml             # your own run configs - git-ignored (account names, paths, ...)
@@ -94,12 +103,13 @@ distillation_workspace/
     └── run_logs/              # per-job submission/status logs - see "Run logs", git-ignored
 ```
 
-Only these scripts (and, under `quda-laph-run/`, `scripts/*.py`, `scripts/*.sh`, and
-`run_details/example.yaml`) are version-controlled. Running the build scripts creates `source/`,
-`build/`, and `install/` subdirectories (plus QUDA's `quda_resources/` autotuning cache, and
-`compile.log`/`compile_logs/` — see [Build configuration logs](#build-configuration-logs)) in each
-package directory; running the job scripts creates `jobs/` and `run_logs/` under `quda-laph-run/`
-(see [Run logs](#run-logs)). All of these are generated artifacts and are git-ignored.
+Only these scripts (and, under `quda-laph-run/`, `scripts/*.py`, `scripts/*.sh`,
+`jinja_templates/`, `tests/`, and `run_details/example.yaml`) are version-controlled. Running the
+build scripts creates `source/`, `build/`, and `install/` subdirectories (plus QUDA's
+`quda_resources/` autotuning cache, and `compile.log`/`compile_logs/` — see
+[Build configuration logs](#build-configuration-logs)) in each package directory; running the job
+scripts creates `jobs/` and `run_logs/` under `quda-laph-run/` (see [Run logs](#run-logs)). All of
+these are generated artifacts and are git-ignored.
 
 ## Requirements
 
@@ -178,11 +188,12 @@ be committed to GitHub) live in one git-ignored yaml instead of hand-edited XML/
 It requires quda_laph to already be built (step 4 above); `generate_jobs.py`/`run_jobs.py` check
 for this themselves and tell you to run `build-quda-laph.sh` first if it isn't.
 
-Both scripts are plain Python but depend on `pyyaml`; rather than requiring a manual venv, they
+Both scripts are plain Python but depend on `pyyaml` (to read the yaml) and `jinja2` (to fill
+in the [templates](#templates) of the generated files); rather than requiring a manual venv, they
 carry inline [PEP 723](https://peps.python.org/pep-0723/) dependency metadata that
 [`fyn`](https://github.com/duriantaco/fyn) (a community fork of [`uv`](https://docs.astral.sh/uv/))
 reads automatically, so `fyn run <script>.py` just works with no setup step: fyn installs
-`pyyaml` into a cached, isolated environment and runs the script in it.
+`pyyaml` and `jinja2` into a cached, isolated environment and runs the script in it.
 
 JURECA has no `fyn` module, so install it once on the login node with
 `python3 -m pip install --user fyn` (`ml Python` first if `python3 -m pip` isn't available).
@@ -204,7 +215,8 @@ variables as uv (e.g. `UV_CACHE_DIR`), but keeps its own cache in `~/.cache/fyn`
 **Using fyn is strongly advised.** If you can't use it, uv works too: the metadata block is the
 PEP 723 standard rather than anything fyn-specific, so `uv run <script>.py` behaves the same way.
 As a last resort, `./generate_jobs.py`/`./run_jobs.py` also work directly with a plain `python3`
-that already has `pyyaml` importable.
+that already has `pyyaml` and `jinja2` importable (any `jinja2` from 2.11 on; the templates are
+tested with both 2.11 and 3.x).
 
 ### 1. Write a `run_details` yaml
 
@@ -230,7 +242,11 @@ git-ignored, so real account names/paths never need to touch GitHub. The file ha
   with `--cfg N` or `--cfg-range MIN MAX STEP` without editing the yaml (a warning is printed
   when this happens; passing both is an error, as is the yaml having both or neither).
 - **`ensemble`**: the physics — lattice extents, action, smearing, eigensolver parameters —
-  shared by every job for this ensemble. `action` accepts an optional `exponential_clover: true`
+  shared by every job for this ensemble. Every key shown in `example.yaml` is required, except
+  `exponential_clover` and the `eigensolver` block: that one is needed only when the yaml has a
+  `perams` or `gen_perams` job, whose `SMEAR_QUARK_FIELD` task computes the LapH eigenvectors
+  with it. `generate_jobs.py` and `run_jobs.py` report any missing key before generating or
+  submitting anything. `action` accepts an optional `exponential_clover: true`
   (default `false`) to use the exponentiated Sheikholeslami-Wohlert clover term instead of the
   linear one — it needs a QUDA built with the default clover options (no `--clover-dynamic` /
   `--clover-reconstruct`); see [Notes and caveats](#notes-and-caveats).
@@ -439,6 +455,62 @@ that tolerance, so a later `checks`/`merge` job (or a second `perams` job append
 file-list stub) reading that file would abort with `"header ... does not match info in current
 Handler"`, even though the physics parameters are actually identical. Rounding to 12 significant
 digits before it ever reaches quda_laph avoids this class of failure entirely, at every task type.
+(The rounding is done by `xml_text()` in `scripts/render.py`, for every value the XML templates
+write.)
+
+#### Templates
+
+Every generated file is a [Jinja](https://jinja.palletsprojects.com/) template in
+`quda-laph-run/jinja_templates/`, filled in from the yaml by `scripts/render.py` — so to see (or
+change) what a generated file looks like, open its template:
+
+| Generated file | Template |
+| --- | --- |
+| `jobs/<name>/in_params_<type>_cfg<NNNN>.xml` | `input_file.xml.jinja`, which imports the blocks in `input_file_xml_imports/` |
+| `jobs/<name>/in_job_<name>.sh` | `slurm_job.sh.jinja` |
+| `jobs/<name>/submit_job.sh` | `submit_job.sh.jinja` |
+| `run_logs/time_<ts>_jobid_<id>.log` (submission-time header) | `run_log_header.log.jinja` |
+
+The XML is split into small pieces: `input_file.xml.jinja` is only the `<QudaLaph>` skeleton
+that picks the tasks of the job's type, and `input_file_xml_imports/` holds one file per
+quda_laph task (`task_smear_gauge_field.xml.jinja`, `task_laph_quark_perambulators.xml.jinja`,
+...) plus three libraries of the blocks those tasks share (`info_blocks.xml.jinja`,
+`inverter_info.xml.jinja`, `computation_sets.xml.jinja`). Each piece is a Jinja *macro* (a
+template function with explicit arguments), so every file states what it needs. The places where
+the XML depends on the quda_laph build (`develop` vs. `ccmake_compat`, see
+[Run logs](#run-logs)) are visible as `{% if variant == "develop" %}` blocks.
+
+A few conventions, also explained in each template's header comment:
+
+- `mapping.key` reads a **required** yaml key, `mapping.get("key", default)` an **optional** one.
+  A template that reads a missing key (e.g. a typo) stops generation with an error naming it,
+  rather than writing an empty value.
+- In the XML templates every `{{ value }}` is formatted and escaped automatically (booleans as
+  `true`/`false`, floats rounded as described above, `&`/`<`/`>` escaped). The rendered XML is
+  then parsed and re-indented (two spaces per level) before it is written. So the indentation
+  inside the templates doesn't matter, and a template edit that breaks the XML stops generation
+  instead of writing a broken input file.
+- The shell templates are written out exactly as they look: their lines that hold only a
+  `{% ... %}` tag or a `{# ... #}` comment vanish from the output, everything else is copied
+  verbatim.
+
+After editing a template (or `scripts/schema.py`), run the tests:
+
+```bash
+cd quda-laph-run
+python3 -m unittest discover tests    # with fyn: fyn run tests/test_render.py, fyn run tests/test_schema.py
+```
+
+- `tests/test_render.py` renders every file for two fixture yamls (`tests/fixtures/`), for both
+  quda_laph variants, and compares the result byte for byte with `tests/golden/`. A failure
+  prints the diff. If the change was intentional, refresh the golden files with
+  `python3 tests/test_render.py --update` and review the change with `git diff` before
+  committing it.
+- `tests/test_schema.py` checks that the yaml validation covers everything the templates need:
+  it deletes each key of the fixture yamls in turn, and every yaml that `scripts/schema.py`
+  still accepts must render. So if a template starts reading a new yaml key, this test fails
+  until the key is either required in `schema.py` or read with a default (`.get("key", default)`)
+  in the template.
 
 ### 3. Submit the jobs
 
@@ -532,8 +604,8 @@ job actually runs on:
    submission-time login node), and the quda_laph schema variant (`develop`/`ccmake_compat`)
    that `generate_jobs.py` detected the installed binary as when it built this job's input XML
    (see [2. Generate the jobs](#2-generate-the-jobs) — `perams` jobs' XML shape genuinely
-   depends on this, via `xml_builders.py`'s `variant` argument, as does the `SMEAR_QUARK_FIELD`
-   task of `perams`/`gen_perams` jobs). If a job is submitted directly
+   depends on this, via the `variant` checks in the [XML templates](#templates), as does the
+   `SMEAR_QUARK_FIELD` task of `perams`/`gen_perams` jobs). If a job is submitted directly
    with `bash jobs/<name>/submit_job.sh` (see [3. Submit the jobs](#3-submit-the-jobs)) instead
    of through `run_jobs.py`, there is no header to find yet — `run_log.sh` builds one from
    scratch instead, using metadata `generate_jobs.py` already baked into the script, so both

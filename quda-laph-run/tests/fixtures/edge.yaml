@@ -1,0 +1,226 @@
+# Regression-test fixture (tests/test_render.py): a valid run_details yaml full of edge cases.
+#
+# Each of these targets a specific branch of the templates or of the value formatting:
+#   - no root-level `verbosity` (-> "none"), and a cluster block with only the required keys
+#     plus a mail_type without a mail_user (-> no mail lines; every other cluster default used);
+#   - characters that XML must escape (& < > " ') in names, paths and stubs;
+#   - floats with more than 12 significant digits, 1.0e-12-style exponents, integers written
+#     as floats (300.0), a float inside a block-extents list (written verbatim as "4.0"),
+#     and an unquoted 1e-9, which yaml reads as a STRING (no decimal point);
+#   - a full multigrid preconditioner (every level field, TRLM deflation, every top-level
+#     field), exponential clover, gpu_monitor, explicit job `name:` and `slurm.job_name`;
+#   - a perams job whose settings trigger both ccmake_compat warnings, and a second task with
+#     verbosity "full" that does not trigger one;
+#   - gen_perams tasks with use_multi_src_inverter false and absent, insertion_times lists,
+#     an unquoted integer gamma (1), no/explicit/ranged source indices, report_gflops, a job
+#     without smear_quark_field and without slurm.time (-> the "00:10:00" default).
+#
+# The paths below never have to exist: the test only renders text from them.
+
+cluster:
+  account: edge.proj-1
+  partition: booster
+  mail_type: END
+
+paths:
+  gauge_config_file: "/fake/cfgs/run A&B/cfg_{cfg}.lime"
+  output_dir: "/fake/scratch/edge"
+  cfg: 7
+
+ensemble:
+  name: "ens<&>\"q'"
+  lattice_extents: [24, 24, 24, 48]
+  file_format: SZINQIO
+  config_type: WilsonImproved
+  cpu_precision: double
+  cuda_precision: single
+  cuda_sloppy_precision: half
+  gluon_stout_smearing:
+    link_iterations: 10
+    link_staple_weight: 0.125000000000001
+  quark_laph_smearing:
+    laph_sigma_cutoff: 0.5
+    number_laph_eigvecs: 16
+  action:
+    name: WILSON_CLOVER
+    flavor: s
+    kappa: 0.13675
+    clover_coeff: 2.0951078761080555
+    fermion_time_bc: periodic
+    exponential_clover: true
+  eigensolver:
+    residual_tolerance: 1.0e-12
+    max_iterations: 300.0
+    krylov_dimension: 48
+    chebyshev_order: 12
+    max_eigenvalue: 15
+    cutoff_eigenvalue: 1.0e+3
+
+jobs:
+  - type: perams
+    name: peramsMG
+    slurm:
+      nodes: 2
+      gpus_per_node: 4
+      npartitions: [1, 2, 2, 2]
+      gpu_monitor: true
+      job_name: my-perams
+    smeared_gauge_file_name: "sg_{cfg}&<>"
+    smeared_quark_file_stub: sq_{cfg}
+    smear_quark_field:
+      verbosity: high
+      print_eigenvalues: true
+    perambulator_tasks:
+      - file_list:
+          file_name_stub: "pp_{cfg}"
+          min_file_number: 0
+          max_file_number: 10
+        inverter:
+          name: GCR_MULTIGRID
+          tolerance: 1.0e-10
+          max_iterations: 5000
+          nkrylov: 20
+          mg_preconditioner:
+            num_levels: 3
+            levels:
+              - xyzt_block_extents: [4, 4, 4, 4.0]
+                null_space_dim: 24
+                null_space_solve_steps: 500
+                coarse_solver_tolerance: 0.25
+                coarse_solver_max_iterations: 12
+                num_pre_smooth: 0
+                num_post_smooth: 8
+                trlm_deflation:
+                  num_vectors: 64
+                  tolerance: 1.0e-6
+                  max_iterations: 1000
+                  chebyshev_order: 20
+                  cutoff_eigenvalue: 0.3
+              - {xyzt_block_extents: [2, 2, 2, 2], null_space_dim: 32}
+            load_null_vectors: false
+            generate_all_levels: true
+            pre_ortho_null_vectors: true
+            post_ortho_null_vectors: false
+            run_verify: true
+            verbosity: summarize
+        extra_solution_checks: true
+        verbosity: low
+        print_coefficients: true
+        computation_set:
+          num_sinks_before_project: 8
+          num_sinks_in_project_batch: 4
+          num_eigs_in_project_batch: 2
+          computations:
+            - {source_time: 0, indices: [0, 15]}
+            - {source_time: 47, index_min: 3, index_max: 99}
+      - file_list:
+          file_name_stub: "pp_{cfg}"
+          min_file_number: 11
+          max_file_number: 20
+        inverter:
+          name: BICGSTAB
+          tolerance: 1e-9
+        verbosity: full
+        print_coefficients: true
+        computation_set:
+          num_sinks_before_project: 1
+          num_sinks_in_project_batch: 1
+          num_eigs_in_project_batch: 1
+          computations:
+            - {source_time: 5, indices: [7]}
+
+  - type: gen_perams
+    slurm:
+      nodes: 1
+      gpus_per_node: 2
+      npartitions: [1, 1, 1, 2]
+    smeared_gauge_file_name: sg_{cfg}
+    smeared_quark_file_stub: sq_{cfg}
+    gen_perambulator_tasks:
+      - file_list:
+          file_name_stub: "gp_{cfg}"
+          min_file_number: 0
+          max_file_number: 5
+        perambulator_file_list:
+          file_name_stub: "pp_{cfg}"
+          min_file_number: 0
+          max_file_number: 5
+        inverter:
+          name: GCR_MULTIGRID
+          mg_preconditioner:
+            num_levels: 2
+            levels:
+              - {xyzt_block_extents: [4, 4, 4, 4]}
+        print_coefficients: true
+        report_gflops: true
+        computation_set:
+          use_multi_src_inverter: false
+          num_sinks_before_project: 16
+          num_sinks_in_project_batch: 16
+          num_eigs_in_project_batch: 16
+          insertion_gammas: [1, "gamma0 gamma5", gammax]
+          computations:
+            - {source_time: 3, sink_time: 9, insertion_times: [4, 5, 8]}
+            - {source_time: 3, sink_time: 9, insertion_time_min: 4, insertion_time_max: 8, indices: [1, 2]}
+      - file_list:
+          file_name_stub: "gp2_{cfg}"
+          min_file_number: 0
+          max_file_number: 5
+        perambulator_file_list:
+          file_name_stub: "pp2_{cfg}"
+          min_file_number: 0
+          max_file_number: 5
+        inverter:
+          name: GCR_MULTIGRID
+        extra_solution_checks: true
+        verbosity: none
+        computation_set:
+          num_sinks_before_project: 4
+          num_sinks_in_project_batch: 2
+          num_eigs_in_project_batch: 3
+          insertion_gammas: ["gamma5"]
+          computations:
+            - {source_time: 40, sink_time: 2, insertion_times: [0], index_min: 0, index_max: 7}
+
+  - type: checks
+    name: chk
+    slurm:
+      nodes: 1
+      gpus_per_node: 1
+      time: "00:05:00"
+      npartitions: [1, 1, 1, 1]
+    check_tasks:
+      - file_list:
+          file_name_stub: "pp_{cfg}"
+          min_file_number: 0
+          max_file_number: 10
+        log_file_stub: "log_{cfg}&"
+        checks:
+          - {source_time: 1, indices: [3]}
+
+  - type: merge
+    name: mrg
+    slurm:
+      nodes: 1
+      gpus_per_node: 1
+      npartitions: [1, 1, 1, 1]
+    merge_tasks:
+      - output_file_list:
+          file_name_stub: "pp_{cfg}"
+          min_file_number: 0
+          max_file_number: 20
+        input_file_lists:
+          - file_name_stub: "pp_{cfg}"
+            min_file_number: 0
+            max_file_number: 10
+      - output_file_list:
+          file_name_stub: "pp_all_{cfg}"
+          min_file_number: 0
+          max_file_number: 3
+        input_file_lists:
+          - file_name_stub: "pp_{cfg}"
+            min_file_number: 0
+            max_file_number: 1
+          - file_name_stub: "pp2_{cfg}"
+            min_file_number: 0
+            max_file_number: 1

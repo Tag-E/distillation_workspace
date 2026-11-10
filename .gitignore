@@ -40,10 +40,11 @@
 /common/*
 !/common/*.sh
 
-# quda-laph-run/: track the generation and submission scripts and their python package,
-# plus the example yaml; everything else (real run_details/*.yaml - sensitive - and all of
-# jobs/ - generated output) stays ignored via the /quda-laph-run/* rule below with no
-# exception for it.
+# quda-laph-run/: track the generation and submission scripts and their python package, the
+# Jinja templates of every generated file, the regression tests (code, fixture yamls and golden
+# outputs), plus the example yaml; everything else (real run_details/*.yaml - sensitive - and
+# all of jobs/ - generated output - and python's __pycache__/ folders) stays ignored via the
+# /quda-laph-run/* rules below with no exception for it.
 /quda-laph-run/*
 !/quda-laph-run/generate_jobs.py
 !/quda-laph-run/run_jobs.py
@@ -51,6 +52,12 @@
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py
 !/quda-laph-run/scripts/*.sh
+!/quda-laph-run/jinja_templates/
+!/quda-laph-run/tests/
+/quda-laph-run/tests/*
+!/quda-laph-run/tests/*.py
+!/quda-laph-run/tests/fixtures/
+!/quda-laph-run/tests/golden/
 !/quda-laph-run/run_details/
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml

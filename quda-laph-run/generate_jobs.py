@@ -3,18 +3,19 @@
 # requires-python = ">=3.9"
 # dependencies = [
 #     "pyyaml",
+#     "jinja2",
 # ]
 # ///
 """Generate quda_laph SLURM job scripts + XML input from a run_details/*.yaml file.
 
 Usage (with fyn - a community fork of uv that reads the PEP 723 "script" block above and installs
-pyyaml into a cached, isolated environment for you, so no venv/pip step is needed; install fyn
-itself once with `python3 -m pip install --user fyn`):
+pyyaml and jinja2 into a cached, isolated environment for you, so no venv/pip step is needed;
+install fyn itself once with `python3 -m pip install --user fyn`):
     fyn run generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                               [--cfg N | --cfg-range MIN MAX STEP]
                               [--variant develop|ccmake_compat]
 
-Usage (plain python3, if pyyaml is already importable):
+Usage (plain python3, if pyyaml and jinja2 are already importable):
     ./generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                         [--cfg N | --cfg-range MIN MAX STEP]
                         [--variant develop|ccmake_compat]
@@ -22,8 +23,9 @@ Usage (plain python3, if pyyaml is already importable):
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
 templates (any mix of perams, gen_perams, checks and merge). For every (config number, job
-template) pair it writes a jobs/<name>/ folder containing exactly 3 files: the quda_laph input
-XML, the SLURM submission script, and a submit_job.sh that copies both into the shared scratch
+template) pair it writes a jobs/<name>/ folder containing exactly 3 files, each rendered from
+a Jinja template in jinja_templates/ (see scripts/render.py): the quda_laph input XML, the
+SLURM submission script, and a submit_job.sh that copies both into the shared scratch
 run directory (paths.output_dir) and submits from there - automatically pointed at this repo's
 own quda-laph-build install and adapted to whichever quda_laph branch is built (detected by
 probing the installed binary; pass
@@ -36,7 +38,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import repo_paths, schema, slurm_template, xml_builders
+from scripts import render, repo_paths, schema
 
 HERE = Path(__file__).resolve().parent
 
@@ -133,45 +135,35 @@ def main():
         print(f"Dry run OK - would generate {len(resolved)} job(s): {[n for _, _, n in resolved]}")
         return
 
-    # Root-level <Verbosity> of every generated XML (the QUDA-wide default; individual tasks can
-    # still override it with their own <Verbosity>). It comes from the yaml's top-level
-    # `verbosity` key, defaults to "none" when that key is absent, and is the same for every job
-    # and config, so it is read once here rather than on every pass of the loop below.
-    root_verbosity = config.get("verbosity", "none")
-
     for cfg, job, name in resolved:
         job_dir = jobs_root / name
         job_dir.mkdir(parents=True, exist_ok=True)
+        # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files
+        # a perams job of the same cfg wrote there.
+        run_dir = output_dir / schema.run_dir_name(cfg)
 
-        xml_filename = f"in_params_{job['type']}_cfg{schema.padded_cfg(cfg)}.xml"
+        # The quda_laph input XML (jinja_templates/input_file.xml.jinja). The template picks
+        # the tasks from the job's type and adapts tag placement to the build's variant;
+        # render_input_xml() also prints any warning about options this build ignores.
+        xml_filename = schema.xml_filename(job, cfg)
         xml_path = job_dir / xml_filename
-        if job["type"] == "checks":
-            root = xml_builders.build_checks_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
-        elif job["type"] == "merge":
-            root = xml_builders.build_merge_xml(job, config["ensemble"], config["paths"], cfg, root_verbosity)
-        elif job["type"] == "gen_perams":
-            root = xml_builders.build_gen_perams_xml(
-                job, config["ensemble"], config["paths"], variant, cfg, root_verbosity
-            )
-        else:
-            root = xml_builders.build_perams_xml(
-                job, config["ensemble"], config["paths"], variant, cfg, root_verbosity
-            )
-        xml_builders.write_xml(root, xml_path)
+        xml_path.write_text(render.render_input_xml(config, job, cfg, variant))
 
-        run_dir = output_dir / f"cfg{schema.padded_cfg(cfg)}"  # shared across job types for this cfg
-
-        sh_path = job_dir / f"in_job_{name}.sh"
+        # The SLURM batch script (jinja_templates/slurm_job.sh.jinja). 0o755 = rwxr-xr-x:
+        # executable, like any shell script, though sbatch would not need that.
+        sh_path = job_dir / schema.sh_filename(name)
         sh_path.write_text(
-            slurm_template.render_slurm_script(
-                job, config["cluster"], repo_root, quda_exec, run_dir, xml_filename, name,
-                cfg, yaml_path, variant,
+            render.render_slurm_script(
+                job, config["cluster"], name, cfg, variant, repo_root, quda_exec, run_dir, yaml_path
             )
         )
         os.chmod(sh_path, 0o755)
 
+        # The helper that copies both files into run_dir and submits from there
+        # (jinja_templates/submit_job.sh.jinja). It must be executable: run_jobs.py runs it
+        # directly, not through `bash`.
         submit_path = job_dir / "submit_job.sh"
-        submit_path.write_text(slurm_template.render_submit_script(job_dir, run_dir, xml_filename, name))
+        submit_path.write_text(render.render_submit_script(job_dir, run_dir, xml_filename, name))
         os.chmod(submit_path, 0o755)
 
         print(f"Generated {job_dir}/")

@@ -1,0 +1,28 @@
+{#
+  ==============================================================================================
+  task_laph_check_perambulators.xml.jinja - quda_laph task LAPH_CHECK_PERAMBULATORS
+  ==============================================================================================
+  Macro only: importing this file writes nothing. Re-checks stored ordinary perambulators;
+  one such task per entry of a checks job's check_tasks (`task` below). The task exists only
+  on develop builds (generate_jobs.py refuses checks jobs elsewhere), so there is no variant
+  dependence here. Conventions: see the header of ../input_file.xml.jinja.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+{% from "input_file_xml_imports/computation_sets.xml.jinja" import check_set %}
+
+{% macro laph_check_perambulators_task(task, ensemble, gauge_file, cfg) %}
+<Task>
+  <Name>LAPH_CHECK_PERAMBULATORS</Name>
+  <QuarkPerambulatorInfo>
+    {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=true) }}
+    {{ info.gluon_stout_smearing_info(ensemble) }}
+    {{ info.quark_laph_smearing_info(ensemble) }}
+    {{ info.quark_action_info(ensemble) }}
+    {# The perambulator files to check. #}
+    {{ info.file_list_info(task.file_list, cfg) }}
+  </QuarkPerambulatorInfo>
+  {{ check_set(task.checks) }}
+  {# Stub of the log files the check results are written to. #}
+  <LogFileStub>{{ task.log_file_stub.format(cfg=cfg) }}</LogFileStub>
+</Task>
+{% endmacro %}

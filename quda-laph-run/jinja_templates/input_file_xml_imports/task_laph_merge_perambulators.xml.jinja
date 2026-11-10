@@ -1,0 +1,30 @@
+{#
+  ==============================================================================================
+  task_laph_merge_perambulators.xml.jinja - quda_laph task LAPH_MERGE_PERAMBULATORS
+  ==============================================================================================
+  Macro only: importing this file writes nothing. Merges several perambulator file lists into
+  one; one such task per entry of a merge job's merge_tasks (`task` below). The task exists
+  only on develop builds (generate_jobs.py refuses merge jobs elsewhere), so there is no
+  variant dependence here. Conventions: see the header of ../input_file.xml.jinja.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+
+{% macro laph_merge_perambulators_task(task, ensemble, gauge_file, cfg) %}
+<Task>
+  <Name>LAPH_MERGE_PERAMBULATORS</Name>
+  <QuarkPerambulatorInfo>
+    {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=true) }}
+    {{ info.gluon_stout_smearing_info(ensemble) }}
+    {{ info.quark_laph_smearing_info(ensemble) }}
+    {{ info.quark_action_info(ensemble) }}
+    {# The merged OUTPUT file list. #}
+    {{ info.file_list_info(task.output_file_list, cfg) }}
+  </QuarkPerambulatorInfo>
+  {# The file lists to merge, one <FileListInfo> each. #}
+  <InputFileListInfos>
+    {% for input_file_list in task.input_file_lists %}
+    {{ info.file_list_info(input_file_list, cfg) }}
+    {% endfor %}
+  </InputFileListInfos>
+</Task>
+{% endmacro %}

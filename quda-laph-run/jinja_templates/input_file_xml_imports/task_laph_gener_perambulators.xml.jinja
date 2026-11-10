@@ -1,0 +1,72 @@
+{#
+  ==============================================================================================
+  task_laph_gener_perambulators.xml.jinja - quda_laph task LAPH_GENER_PERAMBULATORS
+  ==============================================================================================
+  Macro only: importing this file writes nothing. Computes generalized perambulators
+    J_G(t_f, t, t_i) = V^dag(t_f) M^-1(t_f, t) G M^-1(t, t_i) V(t_i),
+  i.e. a Dirac matrix G inserted on time slice t between source time t_i and sink time t_f,
+  and, with the same inversions, the ordinary perambulators. One such task per entry of a
+  gen_perams job's gen_perambulator_tasks (`task` below). Conventions: see the header of
+  ../input_file.xml.jinja.
+
+  The task exists only on quda_laph branches that add it (based on develop), so its XML has
+  no variant dependence. Tag names and placement follow doLaphGenerPerambulators() in
+  task_quark_perambulators.cc, GenPerambulatorHandler::setComputationSet() in
+  perambulator_handler.cc, and that branch's aux/input_gen_perambulators_A653.xml. The layout
+  is the one of quda_laph commit beacecc and later, where the task also computes the ordinary
+  perambulators: <QuarkPerambulatorInfo> holds a second file list
+  (<PerambulatorFileListInfo>) and <ComputationSet> the two LapH-projection batch sizes.
+  Builds from before that commit can't read this layout; scripts/repo_paths.py refuses them.
+#}
+{% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
+{% from "input_file_xml_imports/inverter_info.xml.jinja" import inverter_info %}
+{% from "input_file_xml_imports/computation_sets.xml.jinja" import gen_computation_set %}
+
+{% macro laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg) %}
+<Task>
+  <Name>LAPH_GENER_PERAMBULATORS</Name>
+  <QuarkPerambulatorInfo>
+    {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=true) }}
+    {{ info.gluon_stout_smearing_info(ensemble) }}
+    {{ info.quark_laph_smearing_info(ensemble) }}
+    {#
+      Always set, so the task reads the LapH eigenvectors from the files this job's
+      SMEAR_QUARK_FIELD task wrote (or found already on disk).
+    #}
+    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+    {{ info.quark_action_info(ensemble) }}
+    {#
+      The GENERALIZED perambulator files (task.file_list). quda_laph looks for this
+      <FileListInfo> only among the DIRECT children of <QuarkPerambulatorInfo>, and requires
+      exactly one there.
+    #}
+    {{ info.file_list_info(task.file_list, cfg) }}
+    {#
+      The ORDINARY perambulator files the task writes with the same inversions, in the
+      LAPH_QUARK_PERAMBULATORS format (task.perambulator_file_list). The wrapper tag keeps
+      this second <FileListInfo> out of the direct children, so the two lists can't be confused.
+    #}
+    <PerambulatorFileListInfo>
+      {{ info.file_list_info(task.perambulator_file_list, cfg) }}
+    </PerambulatorFileListInfo>
+    {{ inverter_info(task.inverter) }}
+    {% if task.get("extra_solution_checks") %}
+    <ExtraSolutionChecks/>
+    {% endif %}
+  </QuarkPerambulatorInfo>
+  {{ gen_computation_set(task.computation_set) }}
+  {#
+    Task-level flags, as in develop's LAPH_QUARK_PERAMBULATORS. <PrintCoefficients/> also
+    prints the coefficients of the ordinary perambulators.
+  #}
+  {% if task.get("verbosity") %}
+  <Verbosity>{{ task.verbosity }}</Verbosity>
+  {% endif %}
+  {% if task.get("print_coefficients") %}
+  <PrintCoefficients/>
+  {% endif %}
+  {% if task.get("report_gflops") %}
+  <ReportGflops/>
+  {% endif %}
+</Task>
+{% endmacro %}

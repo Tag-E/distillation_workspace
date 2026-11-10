@@ -1,0 +1,133 @@
+{#
+  ==============================================================================================
+  computation_sets.xml.jinja - WHAT a perambulator task computes or checks
+  ==============================================================================================
+  Macros only: importing this file writes nothing. <ComputationSet> (perams and gen_perams
+  tasks) and <CheckSet> (checks tasks) list source times and LapH eigenvector indices.
+  scripts/schema.py has already checked every time and index against the lattice and the
+  number of eigenvectors, as quda_laph itself would. Conventions: see the header of
+  ../input_file.xml.jinja.
+
+  The helper macros come first: a macro can only call macros defined above it in its file.
+#}
+
+{#
+  One source of an ordinary perambulator: a <Computation> (perams) or a <Check> (checks),
+  the tag name being passed in as `tag`. The source LapH eigenvectors are either an explicit
+  list (`indices` -> "12 17 23") or an inclusive range (index_min/index_max; quda_laph
+  clamps it to the eigenvectors that exist) - schema.py ensures exactly one of the two.
+#}
+{% macro source_eigvec_entry(tag, entry) %}
+<{{ tag }}>
+  <SourceTime>{{ entry.source_time }}</SourceTime>
+  {% if "indices" in entry %}
+  <SourceLaphEigvecIndices>{{ entry.indices | join(" ") }}</SourceLaphEigvecIndices>
+  {% else %}
+  <SourceLaphEigvecIndexMin>{{ entry.index_min }}</SourceLaphEigvecIndexMin>
+  <SourceLaphEigvecIndexMax>{{ entry.index_max }}</SourceLaphEigvecIndexMax>
+  {% endif %}
+</{{ tag }}>
+{% endmacro %}
+
+
+{# <CheckSet> of a LAPH_CHECK_PERAMBULATORS task: one <Check> per entry of `checks`. #}
+{% macro check_set(checks) %}
+<CheckSet>
+  {% for entry in checks %}
+  {{ source_eigvec_entry("Check", entry) }}
+  {% endfor %}
+</CheckSet>
+{% endmacro %}
+
+
+{#
+  <ComputationSet> of a LAPH_QUARK_PERAMBULATORS task, from its `computation_set` block.
+    NumSinksBeforeProject   sources inverted together before the solutions are projected
+                            onto the LapH eigenvectors
+    NumSinksInProjectBatch  tile sizes of that projection (QUDA laphSinkProject): solutions
+    NumEigsInProjectBatch     per tile and eigenvectors per tile
+  then one <Computation> per entry of `computations`.
+#}
+{% macro computation_set(cs) %}
+<ComputationSet>
+  <NumSinksBeforeProject>{{ cs.num_sinks_before_project }}</NumSinksBeforeProject>
+  <NumSinksInProjectBatch>{{ cs.num_sinks_in_project_batch }}</NumSinksInProjectBatch>
+  <NumEigsInProjectBatch>{{ cs.num_eigs_in_project_batch }}</NumEigsInProjectBatch>
+  {% for entry in cs.computations %}
+  {{ source_eigvec_entry("Computation", entry) }}
+  {% endfor %}
+</ComputationSet>
+{% endmacro %}
+
+
+{#
+  One <Computation> of a generalized-perambulator <ComputationSet>.
+  It computes J_G(t_f, t, t_i) for source time t_i (<SourceTime>), sink time t_f
+  (<SinkTime>), every insertion time t in the given set, and every inserted Dirac matrix G
+  of the enclosing <InsertionGammas>. The insertion times are either an explicit list
+  (`insertion_times` -> <InsertionTimes>) or an inclusive range (`insertion_time_min`/
+  `insertion_time_max`). The source LapH eigenvector indices are written exactly as for
+  ordinary perambulators, but are optional here: without them quda_laph uses all of them.
+#}
+{% macro gen_computation(entry) %}
+<Computation>
+  <SourceTime>{{ entry.source_time }}</SourceTime>
+  <SinkTime>{{ entry.sink_time }}</SinkTime>
+  {% if "insertion_times" in entry %}
+  <InsertionTimes>{{ entry.insertion_times | join(" ") }}</InsertionTimes>
+  {% else %}
+  <InsertionTimeMin>{{ entry.insertion_time_min }}</InsertionTimeMin>
+  <InsertionTimeMax>{{ entry.insertion_time_max }}</InsertionTimeMax>
+  {% endif %}
+  {% if "indices" in entry %}
+  <SourceLaphEigvecIndices>{{ entry.indices | join(" ") }}</SourceLaphEigvecIndices>
+  {% elif "index_min" in entry %}
+  <SourceLaphEigvecIndexMin>{{ entry.index_min }}</SourceLaphEigvecIndexMin>
+  <SourceLaphEigvecIndexMax>{{ entry.index_max }}</SourceLaphEigvecIndexMax>
+  {% endif %}
+</Computation>
+{% endmacro %}
+
+
+{#
+  <ComputationSet> of a LAPH_GENER_PERAMBULATORS task, from its `computation_set` block.
+  Tag order follows quda_laph's aux/input_gen_perambulators_A653.xml template.
+#}
+{% macro gen_computation_set(cs) %}
+<ComputationSet>
+  {#
+    quda_laph reads this tag as text and treats only yes/y (in any capitalization it lists)
+    as "yes"; everything else, including "true", silently means "no". So the yaml boolean is
+    written as yes/no here, never as true/false. When the key is absent the tag is left out
+    and quda_laph's default, yes, applies.
+  #}
+  {% if "use_multi_src_inverter" in cs %}
+  <UseMultiSrcInverter>{{ "yes" if cs.use_multi_src_inverter else "no" }}</UseMultiSrcInverter>
+  {% endif %}
+  {#
+    Number of sources inverted together, before the solutions are contracted (generalized
+    perambulators) and projected onto the LapH eigenvectors (ordinary perambulators).
+  #}
+  <NumSinksBeforeProject>{{ cs.num_sinks_before_project }}</NumSinksBeforeProject>
+  {#
+    Tile sizes of that LapH projection (QUDA laphSinkProject): solutions per tile and
+    eigenvectors per tile. Same tags and meaning as in computation_set() above; quda_laph
+    requires both for this task.
+  #}
+  <NumSinksInProjectBatch>{{ cs.num_sinks_in_project_batch }}</NumSinksInProjectBatch>
+  <NumEigsInProjectBatch>{{ cs.num_eigs_in_project_batch }}</NumEigsInProjectBatch>
+  {#
+    One <Gamma> per inserted Dirac matrix, a product of factors read left to right (e.g.
+    "gamma3 gamma5"). Their order sets the gamma index used in the output files' record keys.
+    An unquoted yaml 1 (the identity) arrives as the integer 1 and is written as "1".
+  #}
+  <InsertionGammas>
+    {% for gamma in cs.insertion_gammas %}
+    <Gamma>{{ gamma }}</Gamma>
+    {% endfor %}
+  </InsertionGammas>
+  {% for entry in cs.computations %}
+  {{ gen_computation(entry) }}
+  {% endfor %}
+</ComputationSet>
+{% endmacro %}

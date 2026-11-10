@@ -1,14 +1,14 @@
-# Sourced by the generated SLURM script (see quda-laph-run/scripts/slurm_template.py) at
-# compute-node runtime. Mirrors common/lib.sh's init_compile_log/finalize_compile_log shape
+# Sourced by the generated SLURM script (see quda-laph-run/jinja_templates/slurm_job.sh.jinja)
+# at compute-node runtime. Mirrors common/lib.sh's init_compile_log/finalize_compile_log shape
 # (see README's "Build configuration logs"), scoped to quda-laph-run/run_logs/. Appends to the
 # run_logs/time_<ts>_jobid_<id>.log file that run_jobs.py wrote at submission time - or, if the
 # job was submitted directly with `bash submit_job.sh` (bypassing run_jobs.py, so no such file
-# exists yet), builds it from scratch using the RUN_LOG_* vars slurm_template.py always embeds
+# exists yet), builds it from scratch using the RUN_LOG_* vars slurm_job.sh.jinja always embeds
 # into the generated script. Not meant to be executed directly.
 #
 # Call order from the generated SLURM script:
 #   RUN_LOGS_DIR="<repo_root>/quda-laph-run/run_logs"
-#   RUN_LOG_JOB_TYPE=... RUN_LOG_CFG=... ... (see slurm_template.py for the full set)
+#   RUN_LOG_JOB_TYPE=... RUN_LOG_CFG=... ... (see slurm_job.sh.jinja for the full set)
 #   source ".../scripts/run_log.sh"
 #   init_run_log "$RUN_LOGS_DIR"   # installs the EXIT/TERM traps - no explicit finalize call
 #                                    needed, finalize_run_log runs automatically at script exit
@@ -35,7 +35,7 @@ init_run_log() {
     else
         # No submission-time header found - most likely submitted directly via
         # `bash submit_job.sh` rather than run_jobs.py. Build the header from the RUN_LOG_*
-        # vars slurm_template.py always embeds, so this path still produces a complete log.
+        # vars slurm_job.sh.jinja always embeds, so this path still produces a complete log.
         RUN_LOG_FILE="$run_logs_dir/time_$(date -d "@$RUN_LOG_START_EPOCH" +%Y%m%d_%H%M%S)_jobid_${SLURM_JOB_ID}.log"
         {
             echo "======================================================================"

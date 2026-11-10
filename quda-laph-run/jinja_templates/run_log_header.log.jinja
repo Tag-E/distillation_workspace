@@ -1,0 +1,35 @@
+{#
+  ==============================================================================================
+  run_log_header.log.jinja - submission-time header of a job's run log
+  ==============================================================================================
+  Rendered by scripts/render.py:render_run_log_header(), called from
+  scripts/run_log.py:write_run_log_header() when run_jobs.py has just submitted a job. It
+  starts the file run_logs/time_<timestamp>_jobid_<jobid>.log; on the compute node,
+  scripts/run_log.sh later appends a runtime block and a result footer (see "Run logs" in the
+  README).
+
+  Variables passed in:
+    jobid, name, cfg   SLURM job id, the job's resolved name, the gauge-configuration number
+    job, cluster       the job's entry in the yaml's `jobs` list, and the yaml's `cluster` block
+    submitted_at       submission time (a Python datetime); hostname, user: who submitted it
+    yaml_path, run_dir, xml_path, sh_path, out_path, log_path
+                       absolute paths of the yaml, the run directory and the job's files there
+    sbatch_cmd         the submission command, as a list of words
+#}
+======================================================================
+Run log: {{ name }}  (job id {{ jobid }})
+Submitted   : {{ submitted_at.strftime("%Y-%m-%d %H:%M:%S") }}
+Submitted from (login node) : {{ hostname }}
+User        : {{ user }}
+Yaml config : {{ yaml_path }}
+Cfg         : {{ cfg }}
+Job type    : {{ job.type }}
+Cluster     : account={{ cluster.account }} partition={{ cluster.partition }}
+Run dir     : {{ run_dir }}
+XML path    : {{ xml_path }}
+Script path : {{ sh_path }}
+Out path (SBATCH --output)       : {{ out_path }}
+Log path (program stdout+stderr) : {{ log_path }}
+GPU monitor : {{ job.slurm.get("gpu_monitor", false) }}
+Submitted via : {{ sbatch_cmd | join(" ") }}
+======================================================================

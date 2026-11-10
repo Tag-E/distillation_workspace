@@ -138,8 +138,9 @@ _EXTRA_TASKS = {
 }
 
 
-# Literals that must ALSO be in the binary for an extra task's input layout to be the one
-# xml_builders.py writes, mapped to a short description of the version that introduced it.
+# Literals that must ALSO be in the binary for an extra task's input layout to be the one the
+# XML templates write (jinja_templates/input_file_xml_imports/task_*.xml.jinja), mapped to a
+# short description of the version that introduced it.
 # Checked only after the task name itself was found.
 #
 # "PerambulatorFileListInfo": the wrapper tag of the ordinary perambulator file list, which
@@ -195,7 +196,7 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
         )
         sys.exit(1)
 
-    # The task is there; now check that it reads the input layout xml_builders.py writes.
+    # The task is there; now check that it reads the input layout the XML templates write.
     # An older build of the task would only fail at run time, after the queue wait and the
     # smearing tasks, so it is refused here instead.
     layout_probe = _EXTRA_TASK_LAYOUT_PROBES.get(job_type)
