@@ -191,7 +191,7 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
             "It only exists on quda_laph branches that add it (based on develop). Rebuild from a\n"
             "local checkout of such a branch with:\n"
             "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
-            "(see 'Building a private branch that adds tasks' in the README).",
+            "(see docs/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -208,7 +208,7 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
             f"'{literal}' is not in {exec_path}.\n"
             "Update your local checkout of the branch and rebuild with:\n"
             "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
-            "(see 'Building a private branch that adds tasks' in the README).",
+            "(see docs/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
             file=sys.stderr,
         )
         sys.exit(1)

@@ -6,6 +6,13 @@
 !/LICENSE
 !/README.md
 
+# ...the documentation: the Markdown pages of docs/ (see docs/README.md), and the checks of
+# those pages, tests/test_docs.py (python's __pycache__/ under tests/ stays ignored)
+!/docs/
+!/tests/
+/tests/*
+!/tests/*.py
+
 # Allow the two build directories, the run-generation directory, and the shared helper
 # library to be traversed
 !/quda-build/

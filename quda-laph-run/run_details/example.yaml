@@ -5,9 +5,11 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# This file exercises every field the generator understands (all four job types, the
-# checks/perams/merge/gen_perams XML shapes, and the checks job's two SourceLaphEigvecIndices/
-# IndexMin+IndexMax variants), so it also doubles as a concrete worked example.
+# This file exercises all four job types (the checks/perams/merge/gen_perams XML shapes, and
+# the checks job's two SourceLaphEigvecIndices/IndexMin+IndexMax variants), so it also doubles
+# as a concrete worked example. A few optional keys are not used here (a job's `name`,
+# slurm.job_name, the inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
+# docs/The-run_details-yaml.md and docs/Job-types.md list every key.
 
 # Root-level <Verbosity> in the generated XML (the QUDA-wide default; individual tasks can
 # still set their own <Verbosity> to override this). Optional - defaults to "none" if omitted.
@@ -106,7 +108,7 @@ jobs:
       time: "04:00:00"
       npartitions: [2, 2, 2, 2]
       # Optional - background `nvidia-smi -l 5` around srun, logging GPU utilization to
-      # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See "Run logs" in the README.
+      # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See docs/Run-logs.md#gpu-monitor.
       gpu_monitor: false
     smeared_gauge_file_name: smeared_gauge_field_{cfg}
     smeared_quark_file_stub: smeared_quark_field_{cfg}
@@ -156,7 +158,7 @@ jobs:
 
   - type: merge
     # Consolidates separate perambulator output stubs from prior `perams` sub-jobs into one
-    # final file list - see "Running quda_laph jobs" in the README for what this is for. Only
+    # final file list - see docs/Job-types.md#merge-jobs for what this is for. Only
     # submit this job's submit_job.sh after every perams job that writes one of the
     # input_file_lists stubs below has finished - generate_jobs.py/run_jobs.py do not enforce
     # job ordering themselves.
@@ -187,7 +189,7 @@ jobs:
     # the same inversions (see perambulator_file_list below). This task only exists on
     # quda_laph branches that add it - generate_jobs.py checks the installed binary for it
     # (in its version that also writes the ordinary perambulators) and refuses otherwise.
-    # See "Running quda_laph jobs" in the README.
+    # See docs/Generalized-perambulators.md.
     #
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
     # Both skip their work when their output files already exist, so using the same two

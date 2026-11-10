@@ -81,7 +81,7 @@ EOF
         cat <<EOF
   QUDA_CLOVER_DYNAMIC=ON with QUDA_CLOVER_RECONSTRUCT=OFF also affects the LINEAR
   clover term in quda_laph: QUDA's createCloverQuda() overwrites the clover term
-  with its own inverse in this combination (see README, Notes and caveats).
+  with its own inverse in this combination (see docs/Clover-term-build-options.md).
 EOF
     fi
 }

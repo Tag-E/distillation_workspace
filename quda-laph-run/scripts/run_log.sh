@@ -1,6 +1,6 @@
 # Sourced by the generated SLURM script (see quda-laph-run/jinja_templates/slurm_job.sh.jinja)
 # at compute-node runtime. Mirrors common/lib.sh's init_compile_log/finalize_compile_log shape
-# (see README's "Build configuration logs"), scoped to quda-laph-run/run_logs/. Appends to the
+# (see docs/Build-configuration-logs.md), scoped to quda-laph-run/run_logs/. Appends to the
 # run_logs/time_<ts>_jobid_<id>.log file that run_jobs.py wrote at submission time - or, if the
 # job was submitted directly with `bash submit_job.sh` (bypassing run_jobs.py, so no such file
 # exists yet), builds it from scratch using the RUN_LOG_* vars slurm_job.sh.jinja always embeds
@@ -14,7 +14,8 @@
 #                                    needed, finalize_run_log runs automatically at script exit
 #   ... srun ...
 #   SRUN_EXIT=$?
-#   exit $SRUN_EXIT                # must be the script's actual last statement - see README
+#   exit $SRUN_EXIT                # must be the script's actual last statement - see
+#                                    docs/Run-logs.md#how-the-exit-status-is-recorded
 
 # Usage: init_run_log <run_logs_dir>
 init_run_log() {
@@ -30,7 +31,7 @@ init_run_log() {
         # run_jobs.py already wrote the submission-time header for this job id, so the runtime
         # block below is appended to that file. Newest by mtime, in the extremely unlikely case
         # of a job-id-counter wraparound colliding with an old, never-pruned log from a previous
-        # era - see README.
+        # era - see docs/Run-logs.md#file-names.
         RUN_LOG_FILE="$(ls -t "${matches[@]}" | head -n1)"
     else
         # No submission-time header found - most likely submitted directly via

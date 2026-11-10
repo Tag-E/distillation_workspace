@@ -1,0 +1,128 @@
+# Getting started
+
+This page takes you from a fresh checkout to a first submitted quda_laph job. Each step links to the page that
+explains it in detail.
+
+## Requirements
+
+- **Access to JURECA** (JSC) with the `Stages/2026` module environment. The build scripts and the generated job
+  scripts load their own toolchain with `module`, so nothing has to be loaded by hand. They start with
+  `module --force purge`, so modules you loaded yourself are not used by the build (your own shell is not
+  affected: the scripts run in their own process).
+  - QUDA is built with `Stages/2026 GCC/14.3.0`, `CMake`, `Ruby/3.4.7`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`,
+    `HDF5` and `FlexiBLAS`.
+  - quda_laph is built, and its jobs run, with the same modules except `Ruby`.
+- **NVIDIA A100 GPUs** (`sm_80`). The architecture is set in `quda-build/aux_scripts/setup_env.sh`, the place to
+  change it for another GPU generation (see
+  [Configuring the build scripts](Configuring-the-build-scripts.md#targeting-another-gpu)).
+- **Network access to GitHub** from the machine you build on: the sources are fetched at build time, and QUDA's
+  CMake configuration downloads Eigen 3.4.0 (`QUDA_DOWNLOAD_EIGEN=ON`). Without access to GitHub, build from a
+  local copy of the sources with `--repo-path` (see
+  [Choosing a branch, commit, or fork](Choosing-a-branch-commit-or-fork.md#building-from-a-local-directory-instead-of-cloning)).
+- **A budget (compute project)** to bill the core hours of your jobs to, for the `cluster.account` key of the
+  yaml.
+- **Python ≥ 3.9** for the job tools in `quda-laph-run/`, which need `pyyaml` and `jinja2`. The recommended
+  way to provide them is [fyn](https://github.com/duriantaco/fyn), installed once (step 5 below).
+
+## 1. Clone the repository
+
+```bash
+git clone git@github.com:Tag-E/distillation_workspace.git
+cd distillation_workspace
+```
+
+Use `git clone https://github.com/Tag-E/distillation_workspace.git` if you prefer HTTPS.
+
+## 2. Make sure the scripts are executable
+
+Git records the executable bit of every `build-*.sh` and `clean-*.sh` script, so a normal `git clone` on Linux
+or macOS leaves them ready to run: **no `chmod` step is needed**. If you got the files another way (a downloaded
+`.zip`, a plain copy, a restrictive `umask`) and a script refuses to run, restore the bit with:
+
+```bash
+chmod +x quda-build/*.sh quda-laph-build/*.sh
+```
+
+## 3. Build QUDA
+
+```bash
+./quda-build/build-quda.sh
+```
+
+This fetches QUDA's `develop` branch at its known-good ("stable") pinned commit, configures it for JURECA's
+A100s, builds it, and installs it to `quda-build/install/quda`. The script can be run from any directory. If a
+previous build exists, it asks before removing it. The default build is the one quda_laph's exponential clover
+term needs (see [Clover term build options](Clover-term-build-options.md)).
+
+[Building QUDA](Building-QUDA.md) describes every step and every CMake flag;
+[Choosing a branch, commit, or fork](Choosing-a-branch-commit-or-fork.md) shows how to build something else.
+
+## 4. Build quda_laph
+
+```bash
+./quda-laph-build/build-quda-laph.sh
+```
+
+This fetches quda_laph's `develop` branch at its known-good commit, links it against the QUDA install of
+step 3, and installs the `quda_laph` executable to `quda-laph-build/install/quda_laph/bin/`. If the QUDA install
+is missing, the script offers to build QUDA first (answer `y`), so steps 3 and 4 can also be done by this one
+command. See [Building quda_laph](Building-quda_laph.md).
+
+Both builds leave a [build configuration log](Build-configuration-logs.md) in their package directory
+(`compile.log`), with the exact commit, modules and CMake commands that were used.
+
+## 5. Install fyn (once)
+
+The job tools carry their own list of Python dependencies, which [fyn](https://github.com/duriantaco/fyn) (a
+community fork of [uv](https://docs.astral.sh/uv/)) installs automatically into a cached environment. JURECA has
+no `fyn` module, so install it once on the login node:
+
+```bash
+python3 -m pip install --user fyn                          # run "ml Python" first if python3 -m pip is missing
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc   # where pip --user puts the fyn executable
+source ~/.bashrc
+```
+
+[Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn) has the alternatives (uv, or a plain
+`python3` with the packages installed).
+
+## 6. Describe your jobs in a yaml file
+
+```bash
+cd quda-laph-run
+cp run_details/example.yaml run_details/my_run.yaml
+```
+
+Edit `run_details/my_run.yaml`: at least `cluster.account` (your budget), `paths.gauge_config_file`,
+`paths.output_dir` (a directory on scratch storage), the config number(s), the `ensemble` block, and the `jobs`
+you want. Every file in `run_details/` except `example.yaml` is git-ignored, so account names and paths never
+reach GitHub. [The run_details yaml](The-run_details-yaml.md) explains every key, and
+[Job types](Job-types.md) the jobs.
+
+## 7. Check, generate and submit
+
+```bash
+fyn run generate_jobs.py --yaml run_details/my_run.yaml --dry-run   # validate only, write nothing
+fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write jobs/<name>/ for every job
+fyn run run_jobs.py --yaml run_details/my_run.yaml                  # submit them all
+```
+
+`generate_jobs.py` checks the whole yaml, and that the installed quda_laph can run every job type in it, before it
+writes anything. For every config number and every job it writes a folder `jobs/<name>/` with the quda_laph input
+XML, the SLURM script and a `submit_job.sh` (see [Generating jobs](Generating-jobs.md)). `run_jobs.py` runs every
+`submit_job.sh`, which copies the two inputs into the run directory on scratch and submits them (see
+[Submitting jobs](Submitting-jobs.md)).
+
+`run_jobs.py` submits all jobs at once, with no ordering between them. If some jobs read what others write (a
+`checks` or `merge` job after `perams` jobs), submit them in stages: see
+[Submitting jobs](Submitting-jobs.md#dependent-jobs).
+
+## 8. Find the results
+
+| What | Where |
+| --- | --- |
+| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config |
+| the input XML and SLURM script that actually ran | the same run directory: `in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` |
+| SLURM's output of the job script | `<output_dir>/cfg<NNNN>/<name>.out` |
+| quda_laph's own stdout and stderr | `<output_dir>/cfg<NNNN>/<name>.log` |
+| a summary of the job (submission, nodes, duration, status, `sacct`) | `quda-laph-run/run_logs/time_<timestamp>_jobid_<jobid>.log` (see [Run logs](Run-logs.md)) |

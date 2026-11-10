@@ -1,0 +1,96 @@
+# Troubleshooting
+
+The messages below are quoted as the scripts print them; `…` stands for the part that depends on your input. The
+last section lists known limitations that print no message at all.
+
+## Building
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `No known-good commit registered for branch '…' in aux_scripts/versions.sh` | `--commit` defaults to `known-good`, and the branch has no pinned commit; typical with `--repo-url` and a branch of your own. | Add `--commit latest` or `--commit <full SHA>`, or register a pin (see [Choosing a branch, commit, or fork](Choosing-a-branch-commit-or-fork.md#a-fork)). |
+| `Unknown branch '…'. Allow-listed branches: …` | The branch is not in `*_BRANCHES` of `versions.sh`. For quda_laph with `--repo-path`, `--branch` must name the layout, `develop` or `ccmake_compat`. | Use an allow-listed branch, pass `--repo-url`, or add the branch (see [Configuring the build scripts](Configuring-the-build-scripts.md#adding-a-branch)). |
+| `No CMake configuration mapping known for branch '…'.` | quda_laph only: the branch name has no entry in the `case` block of `build-quda-laph.sh`. This comes after the clean-up prompt and the fetch. | Build a private branch with `--repo-path` and the layout `develop` (see [Building a private branch that adds tasks](Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks)), or add a `case` entry (see [quda_laph branches](quda_laph-branches.md#adding-a-branch)). |
+| `Invalid --commit value '…' (expected latest, known-good, or a commit SHA)` | The value is neither keyword nor 7 to 40 hex digits. | Fix the value; give the full 40-character SHA. |
+| `fatal: couldn't find remote ref …`, or another `fatal:` error of `git fetch` | The branch or commit does not exist in that repository, the SHA is abbreviated, or the node cannot reach GitHub. | Check the name; use the full SHA; without network access, use `--repo-path`. |
+| `--repo-path and --repo-url are mutually exclusive` | Both were given. | Pick one. |
+| `--repo-path '…' is not a directory`, or `… overlaps the destination …` | Wrong path, or a path inside the package's own `source/` directory. | Point `--repo-path` at your own checkout, outside this repository's `source/`. |
+| `--clover-reconstruct requires --clover-dynamic …` | QUDA refuses reconstruct without dynamic clover. | See [Clover term build options](Clover-term-build-options.md); usually: pass neither. |
+| `Unknown option: …` | A misspelled option (the usage follows). | See `--help`. |
+| `$2: unbound variable` | An option that needs an argument is the last word of the command line. | Give the argument. |
+| `…: unbound variable` after the `--interactive` menu | The reply was not a number. | Type the number of an entry. |
+| `Aborting. Run …/clean-quda.sh manually, then re-run this script.` | You answered no to removing the existing build. | Answer `y`, or clean it yourself (see [Cleaning up](Cleaning-up.md)). |
+| `QUDA install not found at …`, then `Build QUDA now via …? [y/N]` | quda_laph is built before QUDA. | Answer `y`, or build QUDA first. |
+| `setup_env.sh: could not determine CUDA toolkit root …` or `… CBLAS root …` | The CUDA or FlexiBLAS module did not load. | Check that the modules of `quda-laph-build/aux_scripts/setup_env.sh` exist in the current stage (`module avail`). |
+| `… sets CMAKE_CXX_STANDARD to something other than 17 or 20; …` | quda_laph's `CMakeLists.txt` hardcodes a standard the C++20 patch does not know. | See [quda_laph branches](quda_laph-branches.md#the-c20-patch). |
+| `module: command not found` | The scripts run off JURECA, or in a shell without the module system. Even `--help`, `--list` and the clean scripts load modules first. | Run them on JURECA. |
+| a script refuses to run (`Permission denied`) | The executable bit got lost (e.g. a `.zip` download). | `chmod +x quda-build/*.sh quda-laph-build/*.sh` |
+
+A failed build leaves a `compile.log` with the commands that ran and the exit code: see
+[Build configuration logs](Build-configuration-logs.md). For the compiler's own messages, run the build again
+with `2>&1 | tee full-output.log`.
+
+## Generating jobs
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `quda_laph is not built yet.` | No executable at `quda-laph-build/install/quda_laph/bin/quda_laph`. Also stops `--dry-run`. | Build quda_laph (see [Building quda_laph](Building-quda_laph.md)). |
+| `No yaml file found in …` / `Multiple yaml files found in …: … Pass --yaml to pick one.` | No `--yaml`, and not exactly one candidate in `run_details/`. | Pass `--yaml`. |
+| `cluster.account is still the placeholder 'CHANGE_ME' - …` (and other `cluster.account …` messages) | The budget is not filled in, empty, not a string, or contains characters that a Slurm account name cannot have. | Set it to your budget; quote it if it is a number or yes/no/true/false. |
+| `missing required key '…'` | A required key is missing (or misspelled). The message names its full yaml location, e.g. `jobs[0].slurm.nodes`. | Add the key; see [The run_details yaml](The-run_details-yaml.md). |
+| `missing required key 'ensemble.eigensolver' - needed by jobs[…] (perams job), …` | A `perams` or `gen_perams` job needs the eigensolver settings. | Add the block (see [`ensemble.eigensolver`](The-run_details-yaml.md#ensembleeigensolver)). |
+| `paths.gauge_config_file must contain a '{cfg}' placeholder` | The path has no literal `{cfg}`. | Add it, e.g. `cfg_{cfg}.lime`. |
+| `paths: exactly one of 'cfg' or 'cfg_range' is required` (or `allowed, not both`) | Without `--cfg`/`--cfg-range`, the yaml needs exactly one of the two. | Fix `paths`, or pass an override. |
+| `resolved config number list is empty - …` | `cfg_range`'s `max` is exclusive, or the step goes the wrong way. | E.g. `{min: 2000, max: 2001, step: 1}` for config 2000 alone. |
+| `--cfg and --cfg-range cannot both be given` | Both overrides were given. | Pick one. |
+| `jobs[…].slurm.npartitions product (…) must equal nodes*gpus_per_node (…)` | One MPI rank per GPU: the partitions must use every GPU. | Adjust `npartitions`, `nodes` or `gpus_per_node`. |
+| `jobs[…].slurm.npartitions: …=… does not evenly divide lattice extent …` | Each partition count must divide the lattice extent of its direction. | Choose divisors of the extents. |
+| `… must be an integer in [0, …], got …` | A time or an eigenvector index is out of range. | Times in [0, T−1], indices in [0, `number_laph_eigvecs`−1]. |
+| `duplicate job names (add an explicit 'name:' to disambiguate): […]` | Two job templates have the same `name` (or the same `type` and no `name`). | Give them distinct `name`s, and see [the warning about jobs of the same type](Job-types.md#several-jobs-for-the-same-config). |
+| `…file_list.file_name_stub (…) is also used by … for ordinary perambulators - generalized perambulators need their own stub` | A `gen_perams` output stub is also used for ordinary perambulators. | Give the generalized perambulators their own stub (see [Generalized perambulators](Generalized-perambulators.md#rules)). |
+| `… is the same Dirac matrix as insertion_gammas[…] …` | Two entries of `insertion_gammas` are the same product, after resolving aliases. | Remove one. |
+| `This quda_laph build does not support 'checks' jobs (LAPH_CHECK_PERAMBULATORS is only registered on the develop branch).` (or `'merge'`) | The installed quda_laph is `ccmake_compat` or unknown. | Rebuild from `develop` (the default), or use `--variant develop` if you are sure (see [Build variant detection](Build-variant-detection.md#overriding-the-detection)). |
+| `This quda_laph build does not support 'gen_perams' jobs (LAPH_GENER_PERAMBULATORS is not registered in …)` | The installed quda_laph has no generalized-perambulator task. | Build a branch that adds it (see [Generalized perambulators](Generalized-perambulators.md#which-quda_laph-builds-can-run-them)). |
+| `This quda_laph build has an older version of LAPH_GENER_PERAMBULATORS than 'gen_perams' jobs need.` | The task is from before quda_laph commit `beacecc`. | Update the checkout of the branch and rebuild. |
+| `Warning: this quda_laph build doesn't match either known schema signature exactly …` | One of the two probed names is in the binary, the other is not. | See [Build variant detection](Build-variant-detection.md#probing-the-binary). |
+| `Found an existing job directory: …`, then `Overwrite it and continue? [y/N]` | The job was generated before. | Answer `y`, or pass `--overwrite`. |
+| a Python `EOFError` at that prompt | No terminal to answer from. | Pass `--overwrite`. |
+| a Python `KeyError`, `IndexError` or `ValueError` while writing a job | A stub name contains curly braces other than `{cfg}`, or a value the XML cannot hold. | Fix the name or value. |
+| `Warning: … have no effect on this quda_laph build (ccmake_compat) - …` | Options that only `develop` reads. | Nothing to do, or build `develop` (see [Job types](Job-types.md#differences-between-the-quda_laph-builds)). |
+
+## Submitting jobs
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):` | `run_jobs.py` resolved jobs that `generate_jobs.py` did not write: another yaml, another `--cfg`/`--cfg-range`, or a job added since. | Run `generate_jobs.py` with the same options first. |
+| `submit_job.sh failed for … (exit …) - aborting batch.` | `sbatch` refused the job (its own message is printed just before), e.g. for an account, partition or time limit it does not accept. The jobs before it were submitted. | Fix the yaml, generate again, and submit the remaining jobs. |
+| `Warning: could not parse a job id from sbatch's output for …` | `sbatch` printed something unexpected. The job was submitted, but has no run-log header. | Check `squeue`; its run log is still written on the compute node. |
+| `fyn: command not found` | `~/.local/bin` is not on `PATH`. | See [Installing fyn](Running-quda_laph-jobs.md#installing-fyn). |
+
+## While or after a job runs
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `header ... does not match info in current Handler` in `<name>.log` | A file was written with different parameters than the current job's. The generated XML rounds floats to quda_laph's own precision, so with the same yaml this means a real difference (or a file written from a hand-made XML). | Compare the parameters; see [Generating jobs](Generating-jobs.md#floats-are-written-with-12-significant-digits). |
+| a job ran with the input of another job | Two jobs of the same type and config share the name of their input XML in the run directory. | See [the warning](Job-types.md#several-jobs-for-the-same-config). |
+| a `checks` or `merge` job found nothing, or not everything | It started before the jobs that write its inputs had finished. | Submit dependent jobs in stages (see [Submitting jobs](Submitting-jobs.md#dependent-jobs)). |
+| SLURM rejects the job or gives it a huge time limit | An unquoted `time: 4:00:00` is read as 14400 minutes. | Quote times (see [Pitfalls of yaml](The-run_details-yaml.md#pitfalls-of-yaml)). |
+| an optional setting has no effect | A misspelled key is ignored without a warning. | Check the spelling against [The run_details yaml](The-run_details-yaml.md). |
+| the run log has no `Result` section | The job was killed with `SIGKILL` (out of memory, or no time left after the time limit). | See [Run logs](Run-logs.md#how-the-exit-status-is-recorded). |
+| the GPU monitor shows fewer GPUs than the job used | It samples only the first node. | See [Run logs](Run-logs.md#gpu-monitor). |
+
+## Known limitations
+
+These are properties of the current code, documented here until they change:
+
+- **The input XML is named after the job type**, so two jobs of the same type and config overwrite each other's
+  input in the run directory (see [Job types](Job-types.md#several-jobs-for-the-same-config)).
+- **`run_jobs.py` submits all jobs at once, without dependencies**, in the order of the yaml (see
+  [Submitting jobs](Submitting-jobs.md#dependent-jobs)).
+- **`generate_jobs.py` renders the files only after all checks**: a validation error leaves nothing behind, but a
+  rare rendering error leaves the folders of the jobs before it.
+- **The GPU monitor samples only the first node** of a multi-node job.
+- **Unknown yaml keys are ignored without a warning.**
+- **No option selects a named remote** of `versions.sh`, and **`--repo-url` with a branch of your own needs an
+  explicit `--commit`** (see [Choosing a branch, commit, or fork](Choosing-a-branch-commit-or-fork.md#a-fork)).
+- **Accepting QUDA's clean-up prompt also deletes the autotuning cache** shared with the quda_laph jobs (see
+  [Cleaning up](Cleaning-up.md#consequences-to-keep-in-mind)).

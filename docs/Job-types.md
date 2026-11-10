@@ -1,0 +1,227 @@
+# Job types
+
+Each entry of the yaml's `jobs` list has a `type`, which decides which quda_laph tasks its input XML runs. This
+page describes `perams`, `checks` and `merge`; `gen_perams` has its own page,
+[Generalized perambulators](Generalized-perambulators.md). The keys every job has (`type`, `name`, `slurm`) are
+on [The run_details yaml](The-run_details-yaml.md#jobs).
+
+## Overview
+
+| `type` | quda_laph tasks, in order | Needs | Reads | Writes |
+| --- | --- | --- | --- | --- |
+| `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | any build | the gauge configuration | smeared gauge field, LapH eigenvectors, perambulators |
+| `checks` | one `LAPH_CHECK_PERAMBULATORS` per `check_tasks` entry | `develop` | perambulators | check logs |
+| `merge` | one `LAPH_MERGE_PERAMBULATORS` per `merge_tasks` entry | `develop` | perambulator file lists | one merged file list |
+| `gen_perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_GENER_PERAMBULATORS` per entry | a branch that adds the task | the gauge configuration | generalized and ordinary perambulators ([details](Generalized-perambulators.md)) |
+
+All tasks of one job run one after the other in a single quda_laph run. `generate_jobs.py` checks that the
+installed quda_laph has the tasks of every job type in the yaml before it writes anything (see
+[Build variant detection](Build-variant-detection.md)).
+
+**File lists.** quda_laph stores perambulators in numbered files `<stub>.<n>`. A `file_list` (or
+`output_file_list`, `input_file_lists[]`, `perambulator_file_list`) names such a set:
+
+```yaml
+file_list:
+  file_name_stub: quark_perambs_{cfg}   # {cfg} is replaced by the config number
+  min_file_number: 0
+  max_file_number: 1000
+```
+
+All three keys are required wherever a file list appears. The file numbers are written as given.
+
+**Flags.** Optional on/off keys such as `extra_solution_checks` or `print_coefficients` are switched on by any
+value that is not false or empty: a quoted `"no"` counts as on. Write unquoted `true` and `false`.
+
+## `perams` jobs
+
+A `perams` job computes ordinary quark perambulators. It first smears the gauge field (`SMEAR_GAUGE_FIELD`) and
+computes the LapH eigenvectors (`SMEAR_QUARK_FIELD`, with the settings of
+[`ensemble.eigensolver`](The-run_details-yaml.md#ensembleeigensolver)). Both skip their work when their output
+files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry of `perambulator_tasks`.
+
+```yaml
+- type: perams
+  slurm: {nodes: 4, gpus_per_node: 4, time: "04:00:00", npartitions: [2, 2, 2, 2]}
+  smeared_gauge_file_name: smeared_gauge_field_{cfg}
+  smeared_quark_file_stub: smeared_quark_field_{cfg}
+  smear_quark_field:                 # optional, develop builds only
+    verbosity: low
+    print_eigenvalues: true
+  perambulator_tasks:
+    - file_list: {file_name_stub: quark_perambs_{cfg}, min_file_number: 0, max_file_number: 1000}
+      inverter:
+        name: GCR_MULTIGRID
+      extra_solution_checks: false   # optional
+      verbosity: low                 # optional
+      print_coefficients: true       # optional
+      computation_set:
+        num_sinks_before_project: 4
+        num_sinks_in_project_batch: 4
+        num_eigs_in_project_batch: 4
+        computations:
+          - {source_time: 8, indices: [24, 27, 28]}
+          - {source_time: 12, index_min: 29, index_max: 31}
+```
+
+### Keys of a `perams` job
+
+| Key | Required | XML | Meaning |
+| --- | --- | --- | --- |
+| `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | File of the smeared gauge field (with `{cfg}`). |
+| `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`). |
+| `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | `develop` builds only; ignored, with a warning, on others. |
+| `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | `develop` builds only; ignored, with a warning, on others. |
+| `perambulator_tasks` | yes | | A non-empty list of tasks (below). |
+
+### Keys of a perambulator task
+
+| Key | Required | XML | Meaning |
+| --- | --- | --- | --- |
+| `file_list` | yes | `<FileListInfo>` | The perambulator files this task writes. |
+| `inverter` | yes | `<InverterInfo>` | The solver (below). |
+| `extra_solution_checks` | no | `<ExtraSolutionChecks/>` | Extra checks of the solutions. |
+| `verbosity` | no | `<Verbosity>` | Overrides the root `verbosity` for this task. Its place in the XML depends on the build (below). |
+| `print_coefficients` | no | `<PrintCoefficients/>` | Print the perambulator coefficients. `develop` builds only (below). |
+| `computation_set.num_sinks_before_project` | yes | `<NumSinksBeforeProject>` | Number of sources inverted together before their solutions are projected onto the LapH eigenvectors. |
+| `computation_set.num_sinks_in_project_batch` | yes | `<NumSinksInProjectBatch>` | Tile size of that projection: solutions per tile. |
+| `computation_set.num_eigs_in_project_batch` | yes | `<NumEigsInProjectBatch>` | Tile size of that projection: eigenvectors per tile. |
+| `computation_set.computations` | yes | one `<Computation>` each | A non-empty list of sources (below). |
+
+The three batch sizes are only checked for being present; quda_laph checks their values. A `report_gflops` key
+has no effect in a `perams` task (only `gen_perams` tasks write `<ReportGflops/>`).
+
+### Computations
+
+Each entry of `computations` is one source time and a set of source LapH eigenvectors:
+
+- `source_time`: an integer in [0, T−1], where T is `ensemble.lattice_extents[3]`;
+- the eigenvectors, in exactly one of two forms:
+  - `indices`: a non-empty list of integers, each in [0, `number_laph_eigvecs`−1], written as
+    `<SourceLaphEigvecIndices>`;
+  - `index_min` and `index_max`: an inclusive range, written as `<SourceLaphEigvecIndexMin>`/`…Max>`. Only
+    checked for being integers: quda_laph clamps the range to the eigenvectors that exist, so `index_max: 32` with
+    32 eigenvectors is fine.
+
+quda_laph would reject a source time or an explicit index out of range, but only after the job waited in the
+queue and did its smearing, so `generate_jobs.py` checks them first.
+
+### The inverter
+
+| Key | Required | XML |
+| --- | --- | --- |
+| `name` | yes | `<Name>`, e.g. `GCR_MULTIGRID` |
+| `tolerance` | no | `<Tolerance>` |
+| `max_iterations` | no | `<MaxIterations>` |
+| `nkrylov` | no | `<NKrylov>` |
+| `mg_preconditioner` | no | `<MGPreconditioner>`, QUDA's multigrid preconditioner (below) |
+
+A key left out leaves its tag out, and quda_laph uses its own default.
+
+`mg_preconditioner` needs `num_levels` (`<NumLevels>`) and a `levels` list, with at most `num_levels` entries:
+levels without an entry use quda_laph's defaults. Each entry of `levels` (`<Level0>`, `<Level1>`, …) and the block
+itself take optional keys:
+
+| Where | Keys (XML tag in CamelCase, e.g. `null_space_dim` → `<NullSpaceDim>`) |
+| --- | --- |
+| each level | `xyzt_block_extents` (a list, e.g. `[4, 4, 4, 4]`), `null_space_dim`, `null_space_solve_steps`, `coarse_solver_tolerance`, `coarse_solver_max_iterations`, `num_pre_smooth`, `num_post_smooth`, `trlm_deflation` |
+| `trlm_deflation` of a level (`<TRLMDeflation>`, thick-restarted Lanczos deflation of the coarse solve) | `num_vectors`, `tolerance`, `max_iterations`, `chebyshev_order`, `cutoff_eigenvalue` |
+| the block | `load_null_vectors`, `generate_all_levels`, `pre_ortho_null_vectors`, `post_ortho_null_vectors`, `run_verify`, `verbosity` |
+
+These values are written as given, without further checks. `tests/fixtures/edge.yaml` of `quda-laph-run/` uses
+all of them.
+
+### Differences between the quda_laph builds
+
+The installed build decides the layout of some tags (see [Build variant detection](Build-variant-detection.md)):
+
+| Setting | `develop` | `ccmake_compat` (and unknown builds) |
+| --- | --- | --- |
+| task `verbosity` | `<Verbosity>` next to `<ComputationSet>` | `<Verbosity>` inside `<QuarkPerambulatorInfo>` |
+| `print_coefficients` | `<PrintCoefficients/>` | no such tag: the coefficients are printed only at verbosity `full`, and `generate_jobs.py` warns if `print_coefficients` is set without it |
+| `smear_quark_field.*` | written | left out, with a warning |
+
+## `checks` jobs
+
+A `checks` job re-checks perambulators already stored in a file list, with quda_laph's
+`LAPH_CHECK_PERAMBULATORS` task, one per entry of `check_tasks`. It runs no smearing and no inversion.
+
+```yaml
+- type: checks
+  slurm: {nodes: 1, gpus_per_node: 4, time: "00:10:00", npartitions: [1, 1, 2, 2]}
+  check_tasks:
+    - file_list: {file_name_stub: quark_perambs_{cfg}, min_file_number: 0, max_file_number: 200}
+      log_file_stub: cfg{cfg}_logfile
+      checks:
+        - {source_time: 8, indices: [12, 17, 23, 24, 25]}
+        - {source_time: 12, index_min: 24, index_max: 32}
+```
+
+| Key of a check task | Required | XML | Meaning |
+| --- | --- | --- | --- |
+| `file_list` | yes | `<FileListInfo>` | The perambulator files to check. |
+| `log_file_stub` | yes | `<LogFileStub>` | Stub of the log files the results are written to (with `{cfg}`). |
+| `checks` | yes | `<CheckSet>`, one `<Check>` each | A non-empty list of sources, with the same rules as the [computations](#computations) of `perams`. |
+
+**`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` is not registered on
+`ccmake_compat`. `generate_jobs.py` finds out which branch is installed by probing the binary, and refuses a
+`checks` job, before it writes anything, with a message telling you to rebuild from `develop`. See
+[Build variant detection](Build-variant-detection.md).
+
+## `merge` jobs
+
+The perambulators for all source eigenvectors often do not fit in a single run. Different subsets of the indices
+are then computed by separate `perams` jobs, each writing to its own file list. A `merge` job later combines these
+file lists into one final file list, for the correlator computation that follows. It runs quda_laph's
+`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`.
+
+```yaml
+- type: merge
+  slurm: {nodes: 1, gpus_per_node: 1, time: "00:10:00", npartitions: [1, 1, 1, 1]}
+  merge_tasks:
+    - output_file_list: {file_name_stub: quark_perambs_{cfg}, min_file_number: 0, max_file_number: 1000}
+      input_file_lists:
+        - {file_name_stub: quark_perambs_{cfg}_part1, min_file_number: 0, max_file_number: 1000}
+        - {file_name_stub: quark_perambs_{cfg}_part2, min_file_number: 0, max_file_number: 1000}
+```
+
+| Key of a merge task | Required | XML | Meaning |
+| --- | --- | --- | --- |
+| `output_file_list` | yes | `<FileListInfo>` | The merged file list to write. |
+| `input_file_lists` | yes | `<InputFileListInfos>`, one `<FileListInfo>` each | A non-empty list of the file lists to merge. |
+
+- **`merge` jobs also need `develop`**: `LAPH_MERGE_PERAMBULATORS` is only registered there, so the same check
+  as for `checks` applies.
+- **Submit a `merge` job only after every job that writes one of its inputs has finished.** The merge combines
+  whatever is on disk when it runs, and the tools do not order jobs for you (see
+  [Submitting jobs](Submitting-jobs.md#dependent-jobs)).
+- **Use one GPU**: `nodes: 1, gpus_per_node: 1, npartitions: [1, 1, 1, 1]`, as in `example.yaml`. Merging is
+  pure copying of data, done identically by every rank rather than split across them, so more GPUs buy nothing.
+  A GPU is still needed, because quda_laph initializes QUDA and its communication for every task type, merge
+  included.
+
+## Several jobs for the same config
+
+All jobs of one config share its run directory, `<output_dir>/cfg<NNNN>/` (see
+[Submitting jobs](Submitting-jobs.md#the-run-directory)). This is what lets jobs build on each other: a `checks`
+job reads the perambulators that a `perams` job of the same config wrote, and a `merge` job reads the parts.
+
+- **Sharing the smearing.** `SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` skip their work when their output
+  already exists. Jobs that use the same `smeared_gauge_file_name` and `smeared_quark_file_stub` (as the `perams`
+  and `gen_perams` jobs of `example.yaml` do) therefore compute the smeared field and the LapH eigenvectors only
+  once. If none of them has run yet for a config, do not run them at the same time: one could start reading the
+  smeared files while another is still writing them.
+- **Order.** Jobs that read what other jobs write must start after those have finished. `run_jobs.py` submits all
+  jobs at once, without dependencies; see [Submitting jobs](Submitting-jobs.md#dependent-jobs).
+- **Two jobs of the same type.** Give them different `name`s (job names must be unique). Note the limitation
+  below.
+
+> [!WARNING]
+> **Two jobs of the same type share the name of their input XML.** The input XML is named after the job's
+> *type*, `in_params_<type>_cfg<NNNN>.xml`, not after its name, and every job of a config copies its input into
+> the same run directory. Two `perams` jobs with different `name`s (e.g. the parts of a later merge) therefore
+> write the same file `in_params_perams_cfg<NNNN>.xml`: submitting the second one replaces the input of the first,
+> and the first job reads the wrong input if it has not started yet. Until this is changed, never have two jobs of
+> the same type and config waiting in the queue at the same time: submit the second one once the first is running.
+> The copy in the run directory then holds the input of the second job; the input the first job actually read is
+> echoed at the top of its `<name>.log` (the XML starts with `<EchoXML/>`).

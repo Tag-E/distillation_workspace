@@ -30,7 +30,7 @@ run directory (paths.output_dir) and submits from there - automatically pointed 
 own quda-laph-build install and adapted to whichever quda_laph branch is built (detected by
 probing the installed binary; pass
 --variant to assert it yourself if a private fork's binary doesn't match either known signature -
-see "Running quda_laph jobs" in the README). Use run_jobs.py to submit an entire batch at once.
+see docs/Build-variant-detection.md). Use run_jobs.py to submit an entire batch at once.
 """
 import argparse
 import os
