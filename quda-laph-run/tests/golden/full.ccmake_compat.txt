@@ -235,6 +235,7 @@ echo sbatch "/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2000/in_job_perams_cfg2000.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/full/cfg2000"
 ===== run_logs/ header of perams_cfg2000 (job id 1000001) =====
 ======================================================================
 Run log: perams_cfg2000  (job id 1000001)
@@ -454,6 +455,7 @@ echo sbatch "/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2000/in_job_gen_perams_cfg2000.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/full/cfg2000"
 ===== run_logs/ header of gen_perams_cfg2000 (job id 1000002) =====
 ======================================================================
 Run log: gen_perams_cfg2000  (job id 1000002)
@@ -711,6 +713,7 @@ echo sbatch "/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2004/in_job_perams_cfg2004.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/full/cfg2004"
 ===== run_logs/ header of perams_cfg2004 (job id 1000003) =====
 ======================================================================
 Run log: perams_cfg2004  (job id 1000003)
@@ -930,6 +933,7 @@ echo sbatch "/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/full/cfg2004/in_job_gen_perams_cfg2004.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/full/cfg2004"
 ===== run_logs/ header of gen_perams_cfg2004 (job id 1000004) =====
 ======================================================================
 Run log: gen_perams_cfg2004  (job id 1000004)

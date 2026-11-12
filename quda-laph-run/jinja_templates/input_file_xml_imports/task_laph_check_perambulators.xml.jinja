@@ -19,10 +19,10 @@
     {{ info.quark_laph_smearing_info(ensemble) }}
     {{ info.quark_action_info(ensemble) }}
     {# The perambulator files to check. #}
-    {{ info.file_list_info(task.file_list, cfg) }}
+    {{ info.file_list_info(task.file_list) }}
   </QuarkPerambulatorInfo>
   {{ check_set(task.checks) }}
   {# Stub of the log files the check results are written to. #}
-  <LogFileStub>{{ task.log_file_stub.format(cfg=cfg) }}</LogFileStub>
+  <LogFileStub>{{ task.log_file_stub }}</LogFileStub>
 </Task>
 {% endmacro %}

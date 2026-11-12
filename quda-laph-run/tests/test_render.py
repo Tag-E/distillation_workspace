@@ -25,8 +25,10 @@ f-string shell scripts), so passing this test means the templates write exactly 
 code wrote. From now on they pin the current output: any template or rendering change that
 alters a generated file shows up here as a diff.
 
-Fixed fake paths (/fake/repo, /fake/scratch/...) and a fixed submission time, host, user
-and job ids make the output independent of where and when the test runs.
+Fixed fake paths (/fake/repo, /fake/scratch/...), a fixed generation time (for the {date} and
+{timestamp} placeholders), and a fixed submission time, host, user and job ids make the output
+independent of where and when the test runs. The paths of the fixtures are filled in exactly as
+generate_jobs.py does it, with scripts/path_policy.py:resolve_job().
 
 Usage (from quda-laph-run/)
 ---------------------------
@@ -52,15 +54,16 @@ TESTS_DIR = Path(__file__).resolve().parent
 RUN_PACKAGE_DIR = TESTS_DIR.parent
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
-from scripts import repo_paths, schema  # noqa: E402  (import after the sys.path change above)
+from scripts import path_policy, repo_paths, schema  # noqa: E402  (import after the sys.path change above)
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GOLDEN_DIR = TESTS_DIR / "golden"
 
 # Every fixture is rendered for every variant. "unknown" (a build matching neither signature)
 # is rendered exactly like ccmake_compat - the templates only ever test `variant == "develop"`
-# - so it needs no golden file of its own.
-FIXTURES = ["full", "edge"]
+# - so it needs no golden file of its own. "production" has paths.production true and uses the
+# placeholders of scripts/path_policy.py.
+FIXTURES = ["full", "edge", "production"]
 VARIANTS = ["develop", "ccmake_compat"]
 
 # generate_jobs.py refuses these job types on a non-develop build (see
@@ -69,6 +72,8 @@ DEVELOP_ONLY_JOB_TYPES = {"checks", "merge"}
 
 # Deterministic stand-ins for everything that depends on the machine or the moment.
 FAKE_REPO_ROOT = Path("/fake/repo")
+# When generate_jobs.py "ran": {date} = 20260101, {timestamp} = 20260101_123045.
+GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
 SUBMITTED_AT = datetime(2026, 1, 2, 3, 4, 5)
 SUBMIT_HOSTNAME = "login01.fake"
 SUBMIT_USER = "tester"
@@ -92,8 +97,9 @@ def render_case(fixture: str, variant: str, backend) -> str:
             another object lets the same harness drive a different implementation (that is
             how the golden files were first produced from the pre-Jinja code).
 
-    The steps mirror generate_jobs.py (job and file names, run directory) and run_jobs.py
-    (run-log header), but with the fixed fake paths and submission details defined above.
+    The steps mirror generate_jobs.py (paths filled in by path_policy.resolve_job(), job and
+    file names, run directory) and run_jobs.py (run-log header), but with the fixed fake paths,
+    generation time and submission details defined above.
     """
     fixture_path = FIXTURES_DIR / f"{fixture}.yaml"
     config = schema.load_yaml(fixture_path)
@@ -107,17 +113,19 @@ def render_case(fixture: str, variant: str, backend) -> str:
     yaml_path = FAKE_REPO_ROOT / "quda-laph-run" / "run_details" / f"{fixture}.yaml"
     quda_exec = repo_paths.quda_laph_exec_path(FAKE_REPO_ROOT)
     jobs_root = FAKE_REPO_ROOT / "quda-laph-run" / "jobs"
-    output_dir = Path(config["paths"]["output_dir"])
 
     sections = []  # (title, file content) pairs, in generation order
     jobid = FIRST_JOBID
     for cfg in cfg_list:
-        # Shared by all jobs of this config, exactly as in generate_jobs.py.
-        run_dir = output_dir / schema.run_dir_name(cfg)
-        run_dir_abs = run_dir.resolve()
         for job in config["jobs"]:
             if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
                 continue
+            # Every path of the job filled in for this config, as generate_jobs.py does; the files are
+            # rendered from the filled-in copies.
+            resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT)
+            # Shared by all jobs of this config, exactly as in generate_jobs.py.
+            run_dir = resolved.output_dir / schema.run_dir_name(cfg)
+            run_dir_abs = run_dir.resolve()
             name = schema.resolve_job_dir_name(job, cfg)
             job_dir = jobs_root / name
             xml_filename = schema.xml_filename(job, cfg)
@@ -127,12 +135,14 @@ def render_case(fixture: str, variant: str, backend) -> str:
             # that their text and order are checked too.
             warnings = io.StringIO()
             with contextlib.redirect_stderr(warnings):
-                xml_text = backend.render_input_xml(config, job, cfg, variant)
+                xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg, variant)
 
             slurm_text = backend.render_slurm_script(
-                job, config["cluster"], name, cfg, variant, FAKE_REPO_ROOT, quda_exec, run_dir, yaml_path
+                resolved.job, config["cluster"], name, cfg, variant, FAKE_REPO_ROOT, quda_exec, run_dir, yaml_path
             )
-            submit_text = backend.render_submit_script(job_dir, run_dir, xml_filename, name)
+            submit_text = backend.render_submit_script(
+                job_dir, run_dir, xml_filename, name, resolved.written_relative_dirs
+            )
             header_text = backend.render_run_log_header(
                 jobid=str(jobid),
                 name=name,
@@ -217,9 +227,12 @@ class ExampleYamlTest(unittest.TestCase):
                 if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
                     continue
                 with self.subTest(variant=variant, job_type=job["type"]):
+                    resolved = path_policy.resolve_job(config, job, 2000, GENERATED_AT)
                     with contextlib.redirect_stderr(io.StringIO()):
-                        xml_text = backend.render_input_xml(config, job, 2000, variant)
+                        xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000, variant)
                     self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
+                    # Every placeholder was filled in: no "{" can be left in the XML.
+                    self.assertNotIn("{", xml_text)
 
 
 class RunLogHeaderFileTest(unittest.TestCase):

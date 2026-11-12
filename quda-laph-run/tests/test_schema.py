@@ -34,10 +34,10 @@ TESTS_DIR = Path(__file__).resolve().parent
 # started (the same trick generate_jobs.py and run_jobs.py use).
 sys.path.insert(0, str(TESTS_DIR.parent))
 
-from scripts import render, schema  # noqa: E402  (import after the sys.path change above)
+from scripts import path_policy, render, schema  # noqa: E402  (import after the sys.path change above)
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
-FIXTURES = ["full", "edge"]
+FIXTURES = ["full", "edge", "production"]
 
 # Stands in for the yaml's path; validate_config() only uses it in its error messages.
 YAML_PATH = Path("test.yaml")
@@ -70,7 +70,9 @@ def render_every_file(config: dict) -> None:
     """Render every generated file of every job of `config`, for every variant that runs it.
 
     Raises whatever rendering raises (e.g. jinja2's UndefinedError for a key a template needs
-    but the yaml lacks). The paths are fake: only rendering is tested, nothing is written.
+    but the yaml lacks, or a KeyError for a path placeholder without a value). The paths are
+    fake: only rendering is tested, nothing is written. As in generate_jobs.py, the paths are
+    filled in first (path_policy.resolve_job()) and the files rendered from the filled copies.
     """
     with contextlib.redirect_stdout(io.StringIO()):
         cfg = schema.resolve_cfg_list(config, YAML_PATH, None, None)[0]
@@ -81,11 +83,14 @@ def render_every_file(config: dict) -> None:
             if variant != "develop" and job["type"] in ("checks", "merge"):
                 continue
             name = schema.resolve_job_dir_name(job, cfg)
+            resolved = path_policy.resolve_job(config, job, cfg, datetime(2026, 1, 1))
             # The XML renderer may print ccmake_compat warnings; they don't matter here.
             with contextlib.redirect_stderr(io.StringIO()):
-                render.render_input_xml(config, job, cfg, variant)
-            render.render_slurm_script(job, config["cluster"], name, cfg, variant, fake, fake, fake, fake)
-            render.render_submit_script(fake, fake, schema.xml_filename(job, cfg), name)
+                render.render_input_xml(resolved.config, resolved.job, cfg, variant)
+            render.render_slurm_script(resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake)
+            render.render_submit_script(
+                fake, fake, schema.xml_filename(job, cfg), name, resolved.written_relative_dirs
+            )
             render.render_run_log_header(
                 jobid="1", name=name, job=job, cluster=config["cluster"], cfg=cfg,
                 yaml_path=fake, run_dir=fake, xml_path=fake, sh_path=fake, out_path=fake,

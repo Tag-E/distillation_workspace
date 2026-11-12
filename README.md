@@ -99,7 +99,8 @@ distillation_workspace/
 ├── quda-laph-run/
 │   ├── generate_jobs.py       # reads a run_details yaml, writes jobs/<name>/{xml,sh,submit_job.sh}
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
-│   ├── scripts/               # yaml validation (schema.py), template rendering (render.py),
+│   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
+│   │                          # production layout (path_policy.py), template rendering (render.py),
 │   │                          # quda_laph build detection (repo_paths.py), run-log helpers
 │   ├── jinja_templates/       # the layout of every generated file (see docs/Templates.md)
 │   │   ├── input_file.xml.jinja
@@ -107,7 +108,8 @@ distillation_workspace/
 │   │   ├── slurm_job.sh.jinja
 │   │   ├── submit_job.sh.jinja
 │   │   └── run_log_header.log.jinja
-│   ├── tests/                 # regression tests: fixture yamls + golden outputs of every template
+│   ├── tests/                 # regression tests: fixture yamls + golden outputs of every template,
+│   │                          # and the rules about paths (test_path_policy.py)
 │   ├── run_details/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)

@@ -21,6 +21,10 @@ cluster:
   # run_jobs.py refuse to run while this is missing, empty, or still CHANGE_ME. Use only
   # letters, digits, '_', '.' and '-'.
   account: CHANGE_ME
+  # Required: your login name on the cluster. It is the {userid} placeholder of the paths below
+  # (and part of the production home folder, see paths.production). generate_jobs.py warns if it
+  # is used in a path and differs from the user running the script.
+  userid: doe1
   partition: dc-gpu-devel
   time: "00:10:00"
   openblas_threads: 16
@@ -33,9 +37,31 @@ cluster:
   mail_type: ALL
   mail_user: CHANGE_ME
 
+# Every path of this file (here and in the jobs) may contain placeholders, filled in by
+# generate_jobs.py (docs/The-run_details-yaml.md#placeholders-in-paths):
+#   {cfg}            the config number, unpadded (2000)
+#   {date}           the day generate_jobs.py ran, YYYYMMDD (one value for the whole batch)
+#   {timestamp}      the moment generate_jobs.py ran, YYYYMMDD_HHMMSS (one value for the whole batch)
+#   {homefolder}     paths.homefolder below
+#   {account}, {userid}, {ensemble_name}   cluster.account, cluster.userid, ensemble.name
+# Paths that jobs only read (gauge_config_file, the file lists a checks job reads, merge inputs) may
+# not use {date}/{timestamp}.
+#
+# A relative path is relative to the job's run directory, <output_dir>/cfg<NNNN>/. quda_laph creates
+# no folders, so generate_jobs.py creates output_dir and the folder of every ABSOLUTE path a job
+# writes to, and submit_job.sh the folder of every relative one (e.g. eigvecs/{cfg}/eigenvector).
+# An absolute gauge_config_file must exist for every config number, or nothing is generated.
 paths:
+  # Required, absolute: a folder that other paths can build on with {homefolder}. Created only if
+  # a job writes below it.
+  homefolder: "/p/scratch/account/user/homefolder"
+  # Required, true or false. true enforces the production layout - homefolder must be
+  # /p/scratch/{account}/{userid}/production, and the eigenvectors and (generalized) perambulators
+  # must go to {homefolder}/binary_data/... (see docs/The-run_details-yaml.md#production-mode) -
+  # and refuses checks and merge jobs, so this example (which has both) needs false.
+  production: false
   gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
-  output_dir: "/my/scratch/output/dir"
+  output_dir: "{homefolder}/runs"
   # Exactly one of cfg / cfg_range - both can be overridden on the command line with
   # --cfg N or --cfg-range MIN MAX STEP (range() semantics: MAX is EXCLUSIVE).
   cfg: 2000
@@ -111,6 +137,9 @@ jobs:
       # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See docs/Run-logs.md#gpu-monitor.
       gpu_monitor: false
     smeared_gauge_file_name: smeared_gauge_field_{cfg}
+    # Relative: the eigenvectors go into the run directory. An absolute stub keeps them elsewhere,
+    # e.g. "{homefolder}/eigenvectors/{ensemble_name}/{cfg}/eigenvector" - generate_jobs.py then
+    # creates that folder for every config number.
     smeared_quark_file_stub: smeared_quark_field_{cfg}
     smear_quark_field:
       verbosity: low

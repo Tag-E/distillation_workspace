@@ -46,3 +46,4 @@ No clean script touches what the job tools produce. Remove these by hand when yo
 | `quda-laph-run/jobs/` | the generated job folders (see [Generating jobs](Generating-jobs.md)) |
 | `quda-laph-run/run_logs/` | the run logs of the submitted jobs (see [Run logs](Run-logs.md)) |
 | `<paths.output_dir>/cfg<NNNN>/` | the run directories on scratch, with quda_laph's output files |
+| the folders of the yaml's absolute paths, e.g. under `paths.homefolder` | the output files of absolute stubs, such as the eigenvectors and perambulators of [production runs](The-run_details-yaml.md#production-mode) |

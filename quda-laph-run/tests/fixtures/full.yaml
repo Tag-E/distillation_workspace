@@ -15,6 +15,7 @@ verbosity: medium
 
 cluster:
   account: testproj
+  userid: doe1
   partition: dc-gpu-devel
   time: "00:20:00"
   openblas_threads: 16
@@ -25,6 +26,10 @@ cluster:
   mail_user: someone@example.org
 
 paths:
+  # The home folder is set (it is required) but used by no path, and production is off: the output
+  # must stay exactly what it was before these keys existed.
+  homefolder: "/fake/scratch/home"
+  production: false
   gauge_config_file: "/fake/cfgs/cfg_{cfg}.lime"
   output_dir: "/fake/scratch/full"
   cfg_range: {min: 2000, max: 2008, step: 4}   # -> 2000, 2004

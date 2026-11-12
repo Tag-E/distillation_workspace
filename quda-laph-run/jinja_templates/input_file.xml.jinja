@@ -7,9 +7,10 @@
   jobs/<name>/in_params_<type>_cfg<NNNN>.xml (see docs/Generating-jobs.md).
 
   Variables passed in:
-    config   the whole run_details yaml, already checked by scripts/schema.py:validate_config()
-    job      the entry of config.jobs being rendered
-    cfg      the gauge-configuration number (an int, e.g. 2000); fills every {cfg} placeholder
+    config   the whole run_details yaml, already checked by scripts/schema.py:validate_config(),
+             with its paths filled in for this job (scripts/path_policy.py:resolve_job())
+    job      the entry of config.jobs being rendered, its paths filled in the same way
+    cfg      the gauge-configuration number (an int, e.g. 2000), written as <ConfigNumber>
     variant  schema variant of the installed quda_laph build: "develop", "ccmake_compat" or
              "unknown" (see scripts/repo_paths.py). Only `variant == "develop"` is ever tested;
              the other two get the more conservative ccmake_compat layout.
@@ -25,8 +26,9 @@
     - Every {{ value }} is formatted and escaped automatically (scripts/render.py:xml_text()):
       true/false for booleans, floats rounded to quda_laph's own 12 significant digits, and
       & < > escaped. So a template simply writes <Kappa>{{ action.kappa }}</Kappa>.
-    - {cfg} placeholders in yaml file names are filled with Python's str.format():
-      `stub.format(cfg=cfg)`.
+    - The placeholders of the yaml's paths ({cfg}, {date}, {timestamp}, {homefolder}, ...) are
+      already filled in when the values arrive here (scripts/path_policy.py:resolve_job()), so
+      the templates write paths as they are, e.g. <FileNameStub>{{ file_list.file_name_stub }}.
     - Indentation and blank lines here do not matter: render.py parses the rendered text and
       re-indents it (2 spaces per level) before writing it. A mistake that breaks the XML
       therefore stops generation rather than producing a broken input file.
@@ -40,8 +42,8 @@
 {% from "input_file_xml_imports/task_laph_merge_perambulators.xml.jinja" import laph_merge_perambulators_task %}
 {% from "input_file_xml_imports/task_laph_gener_perambulators.xml.jinja" import laph_gener_perambulators_task %}
 {% set ensemble = config.ensemble %}
-{# The gauge configuration of this config number, e.g. /data/cfgs/cfg_2000.lime. #}
-{% set gauge_file = config.paths.gauge_config_file.format(cfg=cfg) %}
+{# The gauge configuration of this config number, e.g. /data/cfgs/cfg_2000.lime ({cfg} already filled in). #}
+{% set gauge_file = config.paths.gauge_config_file %}
 <QudaLaph>
   {# Makes quda_laph echo this whole input into its log. #}
   <EchoXML/>

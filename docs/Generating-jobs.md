@@ -15,7 +15,7 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 | --- | --- |
 | `--yaml FILE` | The yaml to use. Without it, the only `*.yaml` in `run_details/` other than `example.yaml` is used. |
 | `--overwrite` | Do not ask before overwriting an existing `jobs/<name>/` folder. |
-| `--dry-run` | Do every check, list the jobs that would be generated (and the existing folders that would need `--overwrite`), and write nothing. |
+| `--dry-run` | Do every check and render every file, list the jobs that would be generated, the folders that would be created and the existing job folders that would need `--overwrite`, and write or create nothing. |
 | `--cfg N` | Use only config number `N`, instead of the yaml's `paths.cfg`/`paths.cfg_range`. |
 | `--cfg-range MIN MAX STEP` | Use `range(MIN, MAX, STEP)` instead (`MAX` exclusive). Not together with `--cfg`. |
 | `--variant develop` or `--variant ccmake_compat` | Assert which quda_laph build layout is installed, instead of detecting it from the binary: see [Build variant detection](Build-variant-detection.md#overriding-the-detection). |
@@ -27,22 +27,32 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
    `quda_laph is not built yet` if it is missing. This happens first, so even `--dry-run` needs a built quda_laph.
 2. **Finds out which quda_laph build is installed** (`develop`, `ccmake_compat` or `unknown`) by probing the
    binary, or takes `--variant`. It prints `Detected quda_laph build: …` and the executable it will use.
-3. **Loads and checks the yaml** (see
+3. **Loads and checks the yaml**, including its paths and, in production mode, the production layout (see
    [The run_details yaml](The-run_details-yaml.md#how-the-yaml-is-checked)).
-4. **Resolves the config numbers**, from the yaml or from `--cfg`/`--cfg-range`, and prints them.
+4. **Resolves the config numbers**, from the yaml or from `--cfg`/`--cfg-range`, and prints them. It also prints
+   the generation time, i.e. the values of `{date}` and `{timestamp}` for the whole batch, and whether
+   [production mode](The-run_details-yaml.md#production-mode) is on. If a path uses `{userid}` and
+   `cluster.userid` is not your login name, it warns.
 5. **Checks that the build can run every job type** in the yaml: `checks` and `merge` need `develop`,
    `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task. Each type is checked once.
-6. **Looks for existing job folders.** For each `jobs/<name>/` that exists, it asks
+6. **Fills in the placeholders** of every path, for every (config number, job), and **checks that every absolute
+   gauge configuration exists**. A missing one stops it, with the list of the missing files.
+7. **Looks for existing job folders.** For each `jobs/<name>/` that exists, it asks
    `Overwrite it and continue? [y/N]`; any answer but `y` stops it, before anything is written. With
    `--overwrite`, it does not ask; with `--dry-run`, it lists them.
-7. **Writes the files** of every job (below), and prints the command to submit each job and the
-   `run_jobs.py` command to submit them all.
+8. **Renders every file** of every job (below), in memory.
+9. **Creates the folders** the jobs write into: `paths.output_dir`, and the folder of every absolute path a job
+   writes to, printing `Created folder …` for each (see
+   [Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). It warns about missing
+   folders that a job only reads from. With `--dry-run`, it prints `Dry run: would create folder …` instead, and
+   stops here.
+10. **Writes the files** of every job, and prints the command to submit each job and the `run_jobs.py` command to
+    submit them all.
 
-Steps 1 to 6 write nothing: a mistake anywhere in the yaml, or a job type the build cannot run, never leaves a
-half-generated batch. The files are only rendered in step 7, though, so in the rare case that rendering fails
-(e.g. stray curly braces in a stub name), the folders of the jobs before it have already been written.
+Steps 1 to 8 write nothing: a mistake anywhere in the yaml, a missing gauge configuration, a job type the build
+cannot run or a value the XML cannot hold never leaves a half-generated batch or stray folders behind.
 
-The script reads from the terminal at step 6. Without a terminal (e.g. in a batch script), pass `--overwrite`.
+The script reads from the terminal at step 7. Without a terminal (e.g. in a batch script), pass `--overwrite`.
 `--overwrite` replaces the three files in the folder but does not delete the folder first.
 
 ## Names of the generated files
@@ -50,7 +60,8 @@ The script reads from the terminal at step 6. Without a terminal (e.g. in a batc
 `<name>` is `<job name>_cfg<NNNN>`, where the job name is the job's `name` key, or its `type` when it has none.
 The config number is zero-padded to at least 4 digits, so that `1`, `10`, `100` and `2000` sort together
 (`perams_cfg0001`, …, `perams_cfg2000`). The `{cfg}` placeholders of the yaml and the XML's `<ConfigNumber>`
-stay unpadded, like the names of the real `.lime` files.
+stay unpadded, like the names of the real `.lime` files (see
+[Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)).
 
 | File | Content | Template |
 | --- | --- | --- |
@@ -69,7 +80,7 @@ two jobs of the same type (see [Job types](Job-types.md#several-jobs-for-the-sam
 **The input XML** is a `<QudaLaph>` document with `<EchoXML/>` (quda_laph copies the input into its log),
 `<LatticeLayoutInfo>`, `<QudaInfo>`, the root `<Verbosity>`, and then the tasks of the job type (see
 [Job types](Job-types.md#overview)). It is parsed and re-indented before it is written, so it is always
-well-formed XML.
+well-formed XML. Every path in it has its placeholders filled in.
 
 **The SLURM script** has:
 

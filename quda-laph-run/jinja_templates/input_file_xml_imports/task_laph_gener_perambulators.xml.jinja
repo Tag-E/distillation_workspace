@@ -33,21 +33,21 @@
       Always set, so the task reads the LapH eigenvectors from the files this job's
       SMEAR_QUARK_FIELD task wrote (or found already on disk).
     #}
-    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
     {{ info.quark_action_info(ensemble) }}
     {#
       The GENERALIZED perambulator files (task.file_list). quda_laph looks for this
       <FileListInfo> only among the DIRECT children of <QuarkPerambulatorInfo>, and requires
       exactly one there.
     #}
-    {{ info.file_list_info(task.file_list, cfg) }}
+    {{ info.file_list_info(task.file_list) }}
     {#
       The ORDINARY perambulator files the task writes with the same inversions, in the
       LAPH_QUARK_PERAMBULATORS format (task.perambulator_file_list). The wrapper tag keeps
       this second <FileListInfo> out of the direct children, so the two lists can't be confused.
     #}
     <PerambulatorFileListInfo>
-      {{ info.file_list_info(task.perambulator_file_list, cfg) }}
+      {{ info.file_list_info(task.perambulator_file_list) }}
     </PerambulatorFileListInfo>
     {{ inverter_info(task.inverter) }}
     {% if task.get("extra_solution_checks") %}

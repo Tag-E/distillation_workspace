@@ -265,6 +265,7 @@ echo sbatch "/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/edge/cfg0007"
 ===== run_logs/ header of peramsMG_cfg0007 (job id 1000001) =====
 ======================================================================
 Run log: peramsMG_cfg0007  (job id 1000001)
@@ -545,6 +546,7 @@ echo sbatch "/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/edge/cfg0007"
 ===== run_logs/ header of gen_perams_cfg0007 (job id 1000002) =====
 ======================================================================
 Run log: gen_perams_cfg0007  (job id 1000002)
@@ -685,6 +687,7 @@ echo sbatch "/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_chk_cfg0007.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/edge/cfg0007"
 ===== run_logs/ header of chk_cfg0007 (job id 1000003) =====
 ======================================================================
 Run log: chk_cfg0007  (job id 1000003)
@@ -871,6 +874,7 @@ echo sbatch "/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh"
 JOBID=$(sbatch --parsable "/fake/scratch/edge/cfg0007/in_job_mrg_cfg0007.sh")
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
+echo "RUN_DIR=/fake/scratch/edge/cfg0007"
 ===== run_logs/ header of mrg_cfg0007 (job id 1000004) =====
 ======================================================================
 Run log: mrg_cfg0007  (job id 1000004)

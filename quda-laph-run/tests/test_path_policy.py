@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#     "pyyaml",
+#     "jinja2",
+# ]
+# ///
+"""Tests of the path rules of scripts/path_policy.py, and of how the scripts apply them.
+
+What is tested
+--------------
+  - the yaml checks (through schema.validate_config(), as the scripts call them): the new required keys
+    cluster.userid, paths.homefolder and paths.production; the syntax of placeholders; where each placeholder may
+    be used; the production layout and job types; the comparison of generalized and ordinary perambulator stubs;
+  - filling in the placeholders (path_policy.resolve_job()) and the folders it derives;
+  - the file-system helpers (folders to create, missing gauge configurations, read-only folders), in a temporary
+    folder;
+  - submit_job.sh: the shell quoting of the folders it creates, and the RUN_DIR line run_jobs.py reads;
+  - generate_jobs.py from end to end (main(), with the quda_laph build detection replaced by mocks, so no build
+    is needed), followed by a real run of a generated submit_job.sh with a fake `sbatch`;
+  - two guards: no template fills in placeholders itself, and every string of the fixtures that holds a
+    placeholder is a path field that path_policy.py knows.
+
+Usage (from quda-laph-run/):
+    python3 -m unittest discover tests        # run every test
+    python3 tests/test_path_policy.py         # run this file's tests
+"""
+import contextlib
+import copy
+import io
+import os
+import shlex
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+TESTS_DIR = Path(__file__).resolve().parent
+RUN_PACKAGE_DIR = TESTS_DIR.parent
+# quda-laph-run/, put on sys.path so that `from scripts import ...`, `import generate_jobs` and `import run_jobs`
+# work however the test is started (the same trick generate_jobs.py and run_jobs.py use).
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
+
+import generate_jobs  # noqa: E402  (imports after the sys.path change above)
+import run_jobs  # noqa: E402
+from scripts import path_policy, render, schema  # noqa: E402
+
+FIXTURES_DIR = TESTS_DIR / "fixtures"
+FIXTURES = ["full", "edge", "production"]
+
+# Stands in for the yaml's path; the checks only use it in their error messages.
+YAML_PATH = Path("test.yaml")
+
+# The fixed moment of "generation": {date} = 20260101, {timestamp} = 20260101_123045.
+GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
+
+# The yaml locations of some paths of the fixtures, used by several tests.
+# full.yaml's jobs: [0] checks, [1] perams, [2] merge, [3] gen_perams.
+FULL_PERAMS_EIGVECS = ("jobs", 1, "smeared_quark_file_stub")
+FULL_PERAMS_STUB = ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub")
+FULL_CHECKS_READ_STUB = ("jobs", 0, "check_tasks", 0, "file_list", "file_name_stub")
+FULL_MERGE_INPUT_STUB = ("jobs", 2, "merge_tasks", 0, "input_file_lists", 0, "file_name_stub")
+FULL_GEN_STUB = ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
+# production.yaml's jobs: [0] perams, [1] gen_perams.
+PROD_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
+PROD_PERAMS_STUB = ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub")
+PROD_GEN_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
+PROD_GEN_ORDINARY_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def load_fixture(name: str) -> dict:
+    """Return a fresh copy of tests/fixtures/<name>.yaml, safe to modify."""
+    return schema.load_yaml(FIXTURES_DIR / f"{name}.yaml")
+
+
+def get_at(config: dict, location: tuple):
+    """Return the value at `location` (a tuple of keys and list indices) in `config`."""
+    node = config
+    for part in location:
+        node = node[part]
+    return node
+
+
+def set_at(config: dict, location: tuple, value) -> dict:
+    """Set the value at `location` in `config` (in place) and return `config`, for one-line test set-ups."""
+    get_at(config, location[:-1])[location[-1]] = value
+    return config
+
+
+def label_of(location: tuple) -> str:
+    """Return the yaml label of `location` as the messages write it, e.g. "jobs[1].perambulator_tasks[0].file"."""
+    label = ""
+    for part in location:
+        label += f"[{part}]" if isinstance(part, int) else (f".{part}" if label else part)
+    return label
+
+
+def validation_error(config: dict):
+    """Validate `config` like generate_jobs.py does; return None if it passes, else the printed message.
+
+    schema reports a problem by printing "<yaml>: <message>" to stderr and calling sys.exit(1), which raises
+    SystemExit; that is caught here and the message returned (without the "<yaml>: " prefix).
+    """
+    stderr = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+        try:
+            schema.validate_config(config, YAML_PATH)
+            schema.resolve_cfg_list(config, YAML_PATH, None, None)
+        except SystemExit:
+            return stderr.getvalue().strip()[len(f"{YAML_PATH}: "):]
+    return None
+
+
+class CheckMixin:
+    """Assertions shared by the test classes below."""
+
+    def assert_valid(self, config: dict):
+        self.assertIsNone(validation_error(config))
+
+    def assert_refused(self, config: dict, *fragments: str):
+        """Assert that validation fails, with a message that contains every one of `fragments`."""
+        message = validation_error(config)
+        self.assertIsNotNone(message, "the yaml was accepted, but should have been refused")
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+
+
+# ---------------------------------------------------------------------------
+# The yaml checks
+# ---------------------------------------------------------------------------
+
+
+class FixturesTest(unittest.TestCase, CheckMixin):
+    """Every fixture is valid, so the other tests can start from them."""
+
+    def test_fixtures_are_valid(self):
+        for fixture in FIXTURES:
+            with self.subTest(fixture=fixture):
+                self.assert_valid(load_fixture(fixture))
+
+
+class RequiredKeysTest(unittest.TestCase, CheckMixin):
+    """cluster.userid, paths.homefolder and paths.production are required, with sensible values."""
+
+    def test_each_new_key_is_required(self):
+        for section, key in (("cluster", "userid"), ("paths", "homefolder"), ("paths", "production")):
+            with self.subTest(key=f"{section}.{key}"):
+                config = load_fixture("full")
+                del config[section][key]
+                self.assertEqual(validation_error(config), f"missing required key '{section}.{key}'")
+
+    def test_production_must_be_a_boolean(self):
+        # A quoted "false" is a non-empty string, which Python treats as true: it must not slip through.
+        for value in ("false", "no", 0, 1, None):
+            with self.subTest(production=value):
+                config = set_at(load_fixture("full"), ("paths", "production"), value)
+                self.assert_refused(config, "paths.production must be a boolean (true/false)")
+
+    def test_userid_must_be_a_login_name(self):
+        cases = [
+            (123, "cluster.userid must be your login name"),  # unquoted digits: an int
+            (True, "cluster.userid must be your login name"),  # unquoted yes/true: a bool
+            ("", "cluster.userid must be your login name"),
+            ("doe 1", "must be a login name"),
+            ("../x", "must be a login name"),
+            ("..", "must be a login name"),
+        ]
+        for value, fragment in cases:
+            with self.subTest(userid=value):
+                self.assert_refused(set_at(load_fixture("full"), ("cluster", "userid"), value), fragment)
+
+
+class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
+    """Only {name} placeholders of path_policy.PLACEHOLDERS, written plainly, are accepted in a path."""
+
+    def test_malformed_paths_are_refused(self):
+        label = label_of(FULL_PERAMS_EIGVECS)
+        cases = [
+            ("sq_{nope}", "unknown placeholder {nope}"),
+            ("sq_{}", "unknown placeholder {}"),  # positional
+            ("sq_{0}", "unknown placeholder {0}"),  # positional
+            ("sq_{cfg.real}", "unknown placeholder {cfg.real}"),  # attribute access
+            ("sq_{cfg[0]}", "unknown placeholder {cfg[0]}"),  # index access
+            ("sq_{cfg!r}", "without '!r'"),  # conversion
+            ("sq_{cfg:{w}}", "nested placeholders"),
+            ("sq_{cfg:s}", "invalid format spec 's'"),  # not a spec an integer accepts
+            ("sq_{date:>9}", "only {cfg} may have a format spec"),
+            ("sq{{x}}", "literal curly braces"),
+            ("sq_{cfg", "unbalanced curly braces"),
+            ("sq_}cfg", "unbalanced curly braces"),
+            ("eigvecs/{cfg}/", "ends in '/'"),
+            ("", "must be a non-empty path"),
+            ("   ", "must be a non-empty path"),
+            (5, "must be a non-empty path"),
+            (None, "must be a non-empty path"),
+        ]
+        for value, fragment in cases:
+            with self.subTest(value=value):
+                config = set_at(load_fixture("full"), FULL_PERAMS_EIGVECS, value)
+                self.assert_refused(config, label, fragment)
+
+    def test_every_placeholder_is_accepted_in_a_written_path(self):
+        every = "/".join("{" + name + "}" for name in path_policy.PLACEHOLDERS)
+        self.assert_valid(set_at(load_fixture("full"), FULL_PERAMS_EIGVECS, every + "/eigenvector"))
+
+    def test_cfg_format_spec_still_works(self):
+        # {cfg:05d} worked in stubs before these rules (str.format()), and still does.
+        config = set_at(load_fixture("full"), FULL_PERAMS_EIGVECS, "sq_{cfg:05d}")
+        self.assert_valid(config)
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 42, GENERATED_AT)
+        self.assertEqual(resolved.job["smeared_quark_file_stub"], "sq_00042")
+
+    def test_gauge_config_file_still_needs_a_literal_cfg(self):
+        for value in ("/data/cfg.lime", "/data/cfg_{cfg:04d}.lime"):
+            with self.subTest(value=value):
+                config = set_at(load_fixture("full"), ("paths", "gauge_config_file"), value)
+                self.assertEqual(validation_error(config), "paths.gauge_config_file must contain a '{cfg}' placeholder")
+
+    def test_homefolder_rules(self):
+        cases = [
+            ("/h/{cfg}", "may not use {cfg}: the home folder is the same for every config number"),
+            ("/h/{homefolder}", "may not use {homefolder}: it would refer to itself"),
+            ("relative/home", "paths.homefolder must be an absolute path"),
+            ("{userid}/home", "paths.homefolder must be an absolute path"),
+        ]
+        for value, fragment in cases:
+            with self.subTest(homefolder=value):
+                self.assert_refused(set_at(load_fixture("full"), ("paths", "homefolder"), value), fragment)
+        # The clock and the names from the yaml are fine in the home folder.
+        self.assert_valid(set_at(load_fixture("full"), ("paths", "homefolder"), "/h/{account}/{userid}/{date}"))
+
+    def test_clock_placeholders_are_refused_in_paths_that_are_only_read(self):
+        # Another run of generate_jobs.py wrote those files, at another time: {date}/{timestamp} can't find them.
+        for location in (("paths", "gauge_config_file"), FULL_CHECKS_READ_STUB, FULL_MERGE_INPUT_STUB):
+            for name in path_policy.CLOCK_PLACEHOLDERS:
+                with self.subTest(location=label_of(location), placeholder=name):
+                    config = set_at(load_fixture("full"), location, f"/data/{{{name}}}/x_{{cfg}}")
+                    self.assert_refused(config, label_of(location), f"may not use {{{name}}}: this path is only read")
+
+    def test_clock_placeholders_are_fine_where_jobs_write(self):
+        config = load_fixture("full")
+        set_at(config, ("paths", "output_dir"), "/scratch/runs/{date}")
+        set_at(config, FULL_PERAMS_EIGVECS, "eig_{timestamp}/{cfg}/eigenvector")
+        self.assert_valid(config)
+
+
+class ComponentValuesTest(unittest.TestCase, CheckMixin):
+    """{account}, {userid} and {ensemble_name} must be plain folder names - but only if a path uses them."""
+
+    def test_ensemble_name_used_in_a_path_must_be_a_folder_name(self):
+        config = load_fixture("full")
+        set_at(config, ("ensemble", "name"), "ens/one")
+        self.assert_valid(config)  # no path uses {ensemble_name}: the name only goes into the XML
+        set_at(config, FULL_PERAMS_EIGVECS, "/eig/{ensemble_name}/{cfg}/eigenvector")
+        self.assert_refused(config, "ensemble.name 'ens/one' is used in a path ({ensemble_name})")
+
+    def test_account_used_in_a_path_must_be_a_folder_name(self):
+        # ".." passes the Slurm account check, but would climb out of a folder.
+        config = set_at(load_fixture("full"), ("cluster", "account"), "..")
+        self.assert_valid(config)
+        set_at(config, ("paths", "output_dir"), "/scratch/{account}/runs")
+        self.assert_refused(config, "cluster.account '..' is used in a path ({account})")
+
+    def test_production_counts_as_using_every_name_of_the_layout(self):
+        config = set_at(load_fixture("production"), ("ensemble", "name"), "A 653")
+        self.assert_refused(config, "ensemble.name 'A 653' is used in a path ({ensemble_name})")
+
+
+class ProductionTest(unittest.TestCase, CheckMixin):
+    """With paths.production true, the layout of path_policy.PRODUCTION_LAYOUT and its job types are enforced."""
+
+    def test_each_constrained_path_must_follow_the_layout(self):
+        cases = [
+            (("paths", "homefolder"), "/p/scratch/{account}/{userid}/prod", "homefolder"),
+            (PROD_EIGVECS, "{homefolder}/binary_data/eigvecs/{ensemble_name}/{cfg}/eigenvector", "eigenvectors"),
+            (PROD_PERAMS_STUB, "{homefolder}/binary_data/perambulators/{cfg}/perambulators", "perambulators"),
+            (PROD_GEN_STUB, "{homefolder}/gen/{ensemble_name}/{cfg}/gen_perambulators", "gen_perambulators"),
+            (PROD_GEN_ORDINARY_STUB, "perambs_{cfg}", "perambulators"),
+            # Same path, but {cfg} written with a format spec: production wants {cfg} exactly as in the layout.
+            (PROD_EIGVECS, "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg:04d}/eigenvector",
+             "eigenvectors"),
+        ]  # fmt: skip
+        for location, value, content in cases:
+            with self.subTest(location=label_of(location), value=value):
+                config = set_at(load_fixture("production"), location, value)
+                template = path_policy.PRODUCTION_LAYOUT[content]
+                self.assert_refused(
+                    config,
+                    f"paths.production is true, so {label_of(location)} must be {template!r}",
+                    f"got {value!r}",
+                    "docs/The-run_details-yaml.md#production-mode",
+                )
+
+    def test_the_message_shows_the_paths_spelled_out(self):
+        config = set_at(load_fixture("production"), PROD_EIGVECS, "{homefolder}/eig/{cfg}/e")
+        message = validation_error(config)
+        self.assertIn("(here '/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector')",
+                      message)  # fmt: skip
+        self.assertIn("(= '/p/scratch/testproj/doe1/production/eig/{cfg}/e')", message)
+
+    def test_equivalent_spellings_are_accepted(self):
+        config = load_fixture("production")
+        # Written out in full, with a trailing "/" on the home folder and a doubled "/" in a stub: same paths.
+        set_at(config, ("paths", "homefolder"), "/p/scratch/testproj/doe1/production/")
+        doubled = "/p/scratch/testproj/doe1/production//binary_data/eigenvectors/A653/{cfg}/eigenvector"
+        set_at(config, PROD_EIGVECS, doubled)
+        self.assert_valid(config)
+
+    def test_unconstrained_paths_are_free(self):
+        config = load_fixture("production")
+        set_at(config, ("paths", "output_dir"), "/anywhere/{timestamp}")
+        set_at(config, ("jobs", 0, "smeared_gauge_file_name"), "sg_{cfg}")
+        set_at(config, ("paths", "gauge_config_file"), "/other/cfg_{cfg}.lime")
+        self.assert_valid(config)
+
+    def test_checks_and_merge_jobs_are_refused(self):
+        # Minimal jobs that are valid on their own for production.yaml's lattice (16 eigenvectors, T = 48), so
+        # that the job type is the only thing wrong with them.
+        slurm = {"nodes": 1, "gpus_per_node": 1, "npartitions": [1, 1, 1, 1]}
+        file_list = {"file_name_stub": "p_{cfg}", "min_file_number": 0, "max_file_number": 1}
+        jobs = [
+            {"type": "checks", "slurm": slurm, "check_tasks": [
+                {"file_list": file_list, "log_file_stub": "log_{cfg}", "checks": [{"source_time": 0, "indices": [0]}]}
+            ]},
+            {"type": "merge", "slurm": slurm, "merge_tasks": [
+                {"output_file_list": file_list, "input_file_lists": [dict(file_list, file_name_stub="q_{cfg}")]}
+            ]},
+        ]  # fmt: skip
+        for job in jobs:
+            with self.subTest(job_type=job["type"]):
+                config = load_fixture("production")
+                config["jobs"].append(job)
+                self.assert_refused(
+                    config, f"paths.production is true, so jobs[2] (a {job['type']} job) is not allowed"
+                )
+                # The same job is fine without production.
+                self.assert_valid(set_at(config, ("paths", "production"), False))
+
+    def test_production_off_allows_any_layout(self):
+        config = set_at(load_fixture("production"), ("paths", "production"), False)
+        set_at(config, ("paths", "homefolder"), "/somewhere/else")
+        set_at(config, PROD_EIGVECS, "eigvecs_{cfg}")
+        self.assert_valid(config)
+
+    def test_the_layout_table_is_the_only_source_of_the_rules(self):
+        # Changing PRODUCTION_LAYOUT is all it takes to change the production structure.
+        new_template = "{homefolder}/eigvecs/{ensemble_name}/{cfg}/ev"
+        with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"eigenvectors": new_template}):
+            self.assert_refused(load_fixture("production"), label_of(PROD_EIGVECS), repr(new_template))
+            config = load_fixture("production")
+            for location in (PROD_EIGVECS, ("jobs", 1, "smeared_quark_file_stub")):
+                set_at(config, location, new_template)
+            self.assert_valid(config)
+
+
+class GenPeramsStubsTest(unittest.TestCase, CheckMixin):
+    """A generalized stub may not be an ordinary one, however the two are spelled."""
+
+    def test_same_stub_spelled_differently_is_caught(self):
+        # full.yaml's home folder is /fake/scratch/home. Neither spelling is the normalized form of the other
+        # as written, so only comparing both in path_policy.comparable() form finds the clash.
+        config = load_fixture("full")
+        set_at(config, FULL_PERAMS_STUB, "{homefolder}/pp_{cfg}")
+        set_at(config, FULL_GEN_STUB, "/fake/scratch/home/./pp_{cfg}")
+        self.assert_refused(
+            config,
+            f"{label_of(FULL_GEN_STUB)} ('/fake/scratch/home/./pp_{{cfg}}') is also used by "
+            f"{label_of(FULL_PERAMS_STUB)}",
+            "generalized perambulators need their own stub",
+        )
+
+    def test_a_task_whose_two_stubs_are_equal_is_caught(self):
+        config = load_fixture("full")
+        ordinary = ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub")
+        set_at(config, FULL_GEN_STUB, get_at(config, ordinary))
+        self.assert_refused(config, f"is also used by {label_of(ordinary)}")
+
+
+# ---------------------------------------------------------------------------
+# Filling in the placeholders
+# ---------------------------------------------------------------------------
+
+
+class ResolveTest(unittest.TestCase):
+    """path_policy.resolve_job() fills in every placeholder and sorts the folders by what the job does there."""
+
+    def test_values_of_the_placeholders(self):
+        config = load_fixture("production")
+        set_at(config, ("paths", "homefolder"), "/h/{userid}/{date}/")
+        values = path_policy.placeholder_values(config, GENERATED_AT)
+        self.assertEqual(
+            values,
+            {
+                "account": "testproj",
+                "userid": "doe1",
+                "ensemble_name": "A653",
+                "date": "20260101",
+                "timestamp": "20260101_123045",
+                "homefolder": "/h/doe1/20260101",  # filled in first, trailing "/" dropped
+            },
+        )
+        # Without a generation time (the yaml checks), the clock placeholders stay as written.
+        self.assertEqual(path_policy.placeholder_values(config)["homefolder"], "/h/doe1/{date}")
+
+    def test_resolve_job_fills_copies_and_sorts_the_folders(self):
+        config = load_fixture("full")
+        set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
+        set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{cfg}/eigenvector")  # absolute, written
+        set_at(config, ("jobs", 1, "smeared_gauge_file_name"), "sg/{timestamp}/gauge")  # relative, written
+        set_at(config, FULL_CHECKS_READ_STUB, "/data/perambs/{cfg}/p")  # absolute, read
+        original = copy.deepcopy(config)
+
+        perams = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.assertEqual(config, original, "resolve_job() must not modify the yaml")
+        self.assertEqual(perams.output_dir, Path("/fake/scratch/home/runs/20260101"))
+        self.assertEqual(perams.config["paths"]["gauge_config_file"], "/fake/cfgs/cfg_2000.lime")
+        self.assertEqual(perams.job["smeared_quark_file_stub"], "/fake/scratch/home/eig/2000/eigenvector")
+        self.assertEqual(perams.job["smeared_gauge_file_name"], "sg/20260101_123045/gauge")
+        self.assertEqual(perams.written_absolute_dirs, ["/fake/scratch/home/eig/2000"])
+        self.assertEqual(perams.written_relative_dirs, ["sg/20260101_123045"])
+        self.assertEqual(perams.read_absolute_dirs, [])
+
+        checks = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
+        self.assertEqual(checks.read_absolute_dirs, [(label_of(FULL_CHECKS_READ_STUB), "/data/perambs/2000")])
+        self.assertEqual(checks.written_absolute_dirs, [])  # nothing a checks job only reads is ever created
+
+    def test_output_dir_without_clock(self):
+        # run_jobs.py's fallback for submit_job.sh files without a RUN_DIR line.
+        config = load_fixture("full")
+        self.assertEqual(path_policy.output_dir_without_clock(config, 7), Path("/fake/scratch/full"))
+        set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{cfg}")
+        self.assertEqual(path_policy.output_dir_without_clock(config, 7), Path("/fake/scratch/home/runs/7"))
+        set_at(config, ("paths", "output_dir"), "/scratch/{date}")
+        self.assertIsNone(path_policy.output_dir_without_clock(config, 7))
+        # The clock can also hide in the home folder.
+        set_at(config, ("paths", "output_dir"), "{homefolder}/runs")
+        set_at(config, ("paths", "homefolder"), "/h/{timestamp}")
+        self.assertIsNone(path_policy.output_dir_without_clock(config, 7))
+
+
+# ---------------------------------------------------------------------------
+# The file system
+# ---------------------------------------------------------------------------
+
+
+class FileSystemTest(unittest.TestCase):
+    """The helpers generate_jobs.py uses to check and create folders, on a temporary folder."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        # resolve(): the generated scripts hold resolved paths, so compare against the same spelling.
+        self.tmp = Path(self._tmp.name).resolve()
+
+    def tearDown(self):
+        # Give back write permission first, in case a test removed it: cleanup() could fail otherwise.
+        for folder, _, _ in os.walk(self.tmp):
+            os.chmod(folder, stat.S_IRWXU)
+        self._tmp.cleanup()
+
+    def resolved_jobs(self, config: dict) -> list:
+        """Resolve every (cfg, job) of `config`, as generate_jobs.py does."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            cfg_list = schema.resolve_cfg_list(config, YAML_PATH, None, None)
+        return [
+            path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
+            for cfg in cfg_list
+            for index, job in enumerate(config["jobs"])
+        ]
+
+    def config_in_tmp(self) -> dict:
+        """full.yaml with its paths moved into the temporary folder (config numbers 2000 and 2004)."""
+        config = load_fixture("full")
+        set_at(config, ("paths", "homefolder"), str(self.tmp / "home"))
+        set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "cfg_{cfg}.lime"))
+        set_at(config, ("paths", "output_dir"), "{homefolder}/runs")
+        set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{cfg}/eigenvector")
+        set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))
+        return config
+
+    def test_directories_to_create(self):
+        resolved = self.resolved_jobs(self.config_in_tmp())
+        home = self.tmp / "home"
+        expected = [str(home / "eig" / "2000"), str(home / "eig" / "2004"), str(home / "runs")]
+        self.assertEqual(path_policy.directories_to_create(resolved), expected)
+        path_policy.create_directories(expected)
+        for folder in expected:
+            self.assertTrue(os.path.isdir(folder), folder)
+        # Once they exist, nothing is left to create; the folder the checks job only reads was never created.
+        self.assertEqual(path_policy.directories_to_create(resolved), [])
+        self.assertFalse((self.tmp / "elsewhere").exists())
+
+    def test_missing_read_dirs_are_reported(self):
+        resolved = self.resolved_jobs(self.config_in_tmp())
+        missing = path_policy.missing_read_dirs(resolved, set())
+        label = label_of(FULL_CHECKS_READ_STUB)
+        self.assertEqual(
+            missing, [(label, str(self.tmp / "elsewhere" / "2000")), (label, str(self.tmp / "elsewhere" / "2004"))]
+        )
+        # A folder that is about to be created (another job writes it) is not reported.
+        will_exist = {str(self.tmp / "elsewhere" / "2000"), str(self.tmp / "elsewhere" / "2004")}
+        self.assertEqual(path_policy.missing_read_dirs(resolved, will_exist), [])
+
+    def test_missing_gauge_configs(self):
+        config = self.config_in_tmp()
+        (self.tmp / "cfgs").mkdir()
+        (self.tmp / "cfgs" / "cfg_2000.lime").touch()
+        resolved = self.resolved_jobs(config)
+        # Every job of config 2004 reads the same file: it is listed once.
+        self.assertEqual(path_policy.missing_gauge_configs(resolved), [str(self.tmp / "cfgs" / "cfg_2004.lime")])
+        # A relative gauge configuration is relative to the run directory, which does not exist yet: not checked.
+        set_at(config, ("paths", "gauge_config_file"), "cfg_{cfg}.lime")
+        self.assertEqual(path_policy.missing_gauge_configs(self.resolved_jobs(config)), [])
+
+    def test_a_file_in_the_way_is_reported(self):
+        (self.tmp / "home").mkdir()
+        (self.tmp / "home" / "runs").write_text("not a folder")
+        with self.assertRaisesRegex(path_policy.PathPolicyError, "runs should be a folder, but it is a file"):
+            path_policy.directories_to_create(self.resolved_jobs(self.config_in_tmp()))
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write into read-only folders")
+    def test_a_folder_that_cannot_be_created_is_reported(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        os.chmod(locked, stat.S_IRUSR | stat.S_IXUSR)  # r-x: no new entries
+        with self.assertRaisesRegex(path_policy.PathPolicyError, r"cannot create the folder .*locked/a/b: Permission"):
+            path_policy.create_directories([str(locked / "a" / "b")])
+
+
+# ---------------------------------------------------------------------------
+# submit_job.sh and run_jobs.py
+# ---------------------------------------------------------------------------
+
+
+class SubmitScriptTest(unittest.TestCase):
+    """submit_job.sh creates the relative folders inside the run directory, quoted for the shell."""
+
+    def test_folders_are_quoted_and_run_dir_printed(self):
+        run_dir = Path("/scratch/runs/cfg0042").resolve()  # render_submit_script() resolves it too
+        tricky = ["a b/c", "x&y", "it's", "plain/dir"]
+        script = render.render_submit_script(Path("/jobs/j"), run_dir, "in.xml", "j", tricky)
+        mkdir_lines = [line for line in script.splitlines() if line.startswith("mkdir -p")]
+        # shlex.split() reads a line the way the shell does: each folder must come back as one word, unchanged.
+        self.assertEqual(shlex.split(mkdir_lines[0]), ["mkdir", "-p", str(run_dir)])
+        self.assertEqual([shlex.split(line)[2] for line in mkdir_lines[1:]], [f"{run_dir}/{d}" for d in tricky])
+        self.assertIn(f'echo "RUN_DIR={run_dir}"\n', script)
+        # And bash itself finds no syntax error in the script.
+        check = subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+    def test_no_extra_folders_by_default(self):
+        script = render.render_submit_script(Path("/jobs/j"), Path("/scratch/cfg1"), "in.xml", "j")
+        self.assertEqual(sum(line.startswith("mkdir -p") for line in script.splitlines()), 1)
+
+
+class RunJobsRunDirTest(unittest.TestCase):
+    """run_jobs.py takes the run directory from submit_job.sh's output, never from a second look at the clock."""
+
+    def test_run_dir_line_wins(self):
+        config = set_at(load_fixture("full"), ("paths", "output_dir"), "/scratch/{date}")
+        output = "sbatch x\nSubmitted batch job 5\nJOBID=5\nRUN_DIR=/scratch/20250101/cfg0042\n"
+        self.assertEqual(run_jobs.run_dir_of_submission(output, config, 42), Path("/scratch/20250101/cfg0042"))
+
+    def test_fallback_for_old_submit_scripts(self):
+        old_output = "Submitted batch job 5\nJOBID=5\n"  # no RUN_DIR line
+        config = load_fixture("full")
+        self.assertEqual(run_jobs.run_dir_of_submission(old_output, config, 42), Path("/fake/scratch/full/cfg0042"))
+        # With the clock in output_dir, the old run directory cannot be known.
+        set_at(config, ("paths", "output_dir"), "/scratch/{timestamp}")
+        self.assertIsNone(run_jobs.run_dir_of_submission(old_output, config, 42))
+
+
+# ---------------------------------------------------------------------------
+# generate_jobs.py from end to end
+# ---------------------------------------------------------------------------
+
+
+class GenerateJobsEndToEndTest(unittest.TestCase):
+    """generate_jobs.main() on a yaml whose paths are in a temporary folder.
+
+    The quda_laph build is replaced by mocks (no build is needed), and generate_jobs.HERE points into the
+    temporary folder, so that jobs/ is written there and not into the checkout.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        # resolve(): the generated scripts hold resolved paths, so compare against the same spelling.
+        self.tmp = Path(self._tmp.name).resolve()
+        self.home = self.tmp / "home"
+        (self.tmp / "cfgs").mkdir()
+        for cfg in (2000, 2004):  # full.yaml's config numbers
+            (self.tmp / "cfgs" / f"cfg_{cfg}.lime").touch()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_yaml(self, config: dict) -> Path:
+        path = self.tmp / "run.yaml"
+        path.write_text(yaml.safe_dump(config))
+        return path
+
+    def config(self) -> dict:
+        """full.yaml with the paths a real run would have: absolute ones in the temporary folder, clock, ..."""
+        config = load_fixture("full")
+        set_at(config, ("paths", "homefolder"), str(self.home))
+        set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "cfg_{cfg}.lime"))
+        set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
+        set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
+        set_at(config, FULL_PERAMS_STUB, "{homefolder}/perambs/{cfg}/perambs_{timestamp}")
+        set_at(config, ("jobs", 1, "smeared_gauge_file_name"), "smeared gauge/{cfg}/sg")  # relative, with a folder
+        set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))  # read, missing
+        return config
+
+    def run_main(self, yaml_path: Path, *options: str, login: str = "doe1"):
+        """Run generate_jobs.main(); return (stdout, stderr, exit status or None)."""
+        quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
+        argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        status = None
+        # mock.patch.object(module, "name", value) replaces module.name for the duration of the `with` block.
+        with mock.patch.object(generate_jobs, "HERE", self.tmp), \
+                mock.patch.object(generate_jobs.repo_paths, "find_repo_root", return_value=Path("/fake/repo")), \
+                mock.patch.object(generate_jobs.repo_paths, "require_quda_laph_built", return_value=quda_exec), \
+                mock.patch.object(generate_jobs.repo_paths, "detect_schema_variant", return_value="develop"), \
+                mock.patch.object(generate_jobs.repo_paths, "require_task_supported", return_value=None), \
+                mock.patch.object(generate_jobs, "datetime") as fake_datetime, \
+                mock.patch("getpass.getuser", return_value=login), \
+                mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):  # fmt: skip
+            fake_datetime.now.return_value = GENERATED_AT
+            try:
+                generate_jobs.main()
+            except SystemExit as exit_:
+                status = exit_.code
+        return stdout.getvalue(), stderr.getvalue(), status
+
+    def test_generates_jobs_and_creates_folders(self):
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), "--overwrite")
+        self.assertIsNone(status, stderr)
+        self.assertIn("Generation time: {date} = 20260101, {timestamp} = 20260101_123045", stdout)
+
+        # Folders of the absolute paths jobs write to, and output_dir: created.
+        for folder in ("runs/20260101", "eig/ens-name/2000", "eig/ens-name/2004", "perambs/2000", "perambs/2004"):
+            self.assertTrue((self.home / folder).is_dir(), folder)
+            self.assertIn(f"Created folder {self.home / folder}", stdout)
+        # The run directories are created by submit_job.sh, at submit time; read-only folders never.
+        self.assertFalse((self.home / "runs" / "20260101" / "cfg2000").exists())
+        self.assertFalse((self.tmp / "elsewhere").exists())
+        self.assertIn(f"reads from {self.tmp / 'elsewhere' / '2000'}, which does not exist", stderr)
+
+        job_dir = self.tmp / "jobs" / "perams_cfg2000"
+        self.assertEqual(sorted(p.name for p in job_dir.iterdir()),
+                         ["in_job_perams_cfg2000.sh", "in_params_perams_cfg2000.xml", "submit_job.sh"])  # fmt: skip
+        xml = (job_dir / "in_params_perams_cfg2000.xml").read_text()
+        self.assertIn(f"<SmearedQuarkFileStub>{self.home}/eig/ens-name/2000/eigenvector</SmearedQuarkFileStub>", xml)
+        self.assertIn(f"<FileNameStub>{self.home}/perambs/2000/perambs_20260101_123045</FileNameStub>", xml)
+        self.assertNotIn("{", xml)
+
+        # Run the generated submit_job.sh for real, with a fake sbatch that prints a job id.
+        fake_bin = self.tmp / "bin"
+        fake_bin.mkdir()
+        (fake_bin / "sbatch").write_text("#!/bin/bash\necho 4242\n")
+        os.chmod(fake_bin / "sbatch", 0o755)
+        env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+        result = subprocess.run([str(job_dir / "submit_job.sh")], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_dir = self.home / "runs" / "20260101" / "cfg2000"
+        self.assertTrue((run_dir / "smeared gauge" / "2000").is_dir())
+        self.assertTrue((run_dir / "in_params_perams_cfg2000.xml").is_file())
+        self.assertIn("JOBID=4242\n", result.stdout)
+        self.assertEqual(run_jobs.run_dir_of_submission(result.stdout, self.config(), 2000), run_dir)
+
+    def test_dry_run_creates_and_writes_nothing(self):
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), "--dry-run")
+        self.assertIsNone(status, stderr)
+        self.assertIn(f"Dry run: would create folder {self.home / 'runs' / '20260101'}", stdout)
+        self.assertIn("Dry run OK - would generate 8 job(s)", stdout)
+        self.assertFalse(self.home.exists())
+        self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_missing_gauge_configuration_stops_before_anything(self):
+        (self.tmp / "cfgs" / "cfg_2004.lime").unlink()
+        for options in ((), ("--dry-run",)):
+            with self.subTest(options=options):
+                _, stderr, status = self.run_main(self.write_yaml(self.config()), "--overwrite", *options)
+                self.assertEqual(status, 1)
+                self.assertIn("paths.gauge_config_file: 1 gauge configuration(s) do not exist:", stderr)
+                self.assertIn(str(self.tmp / "cfgs" / "cfg_2004.lime"), stderr)
+                self.assertFalse(self.home.exists())
+                self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_warns_about_another_users_id(self):
+        _, stderr, status = self.run_main(self.write_yaml(self.config()), "--dry-run", login="someone")
+        self.assertIsNone(status, stderr)
+        self.assertNotIn("cluster.userid", stderr)  # no path uses {userid}: nothing to warn about
+        config = set_at(self.config(), ("paths", "output_dir"), "{homefolder}/{userid}/runs")
+        _, stderr, status = self.run_main(self.write_yaml(config), "--dry-run", login="someone")
+        self.assertIn("Warning: cluster.userid is 'doe1', but you are logged in as 'someone'", stderr)
+
+    def test_production_run(self):
+        # The production layout with its home folder moved into the temporary folder (the real one, under
+        # /p/scratch, can't be created here). Patching the table is exactly how the layout would be changed.
+        layout_home = str(self.tmp / "scratch" / "{account}" / "{userid}" / "production")
+        config = load_fixture("production")
+        set_at(config, ("paths", "homefolder"), layout_home)
+        set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "{ensemble_name}_{cfg}.lime"))
+        for location, content in ((("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
+                                  (PROD_GEN_ORDINARY_STUB, "perambulators")):  # fmt: skip
+            set_at(config, location, path_policy.PRODUCTION_LAYOUT[content])
+        for cfg in (100, 104):
+            (self.tmp / "cfgs" / f"A653_{cfg}.lime").touch()
+        with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"homefolder": layout_home}):
+            stdout, stderr, status = self.run_main(self.write_yaml(config), "--overwrite")
+        self.assertIsNone(status, stderr)
+        self.assertIn("Production mode: on", stdout)
+        home = self.tmp / "scratch" / "testproj" / "doe1" / "production"
+        for folder in ("runs/20260101", "binary_data/eigenvectors/A653/100", "binary_data/perambulators/A653/104",
+                       "binary_data/gen_perambulators/A653/100"):  # fmt: skip
+            self.assertTrue((home / folder).is_dir(), folder)
+
+
+# ---------------------------------------------------------------------------
+# Guards
+# ---------------------------------------------------------------------------
+
+
+class GuardTest(unittest.TestCase):
+    """Keep every path going through path_policy.py."""
+
+    def test_no_template_fills_in_placeholders_itself(self):
+        # The templates receive filled-in paths (path_policy.resolve_job()); a .format() of their own would
+        # bypass the checks and the placeholders other than {cfg}.
+        for template in sorted(render.TEMPLATES_DIR.rglob("*.jinja")):
+            with self.subTest(template=template.name):
+                self.assertNotIn(".format(", template.read_text())
+
+    def test_every_placeholder_in_the_fixtures_is_a_known_path_field(self):
+        # A yaml string holding a placeholder that path_policy.py doesn't list would reach the XML unfilled.
+        def strings_with_braces(node, location=()):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield from strings_with_braces(value, location + (key,))
+            elif isinstance(node, list):
+                for index, value in enumerate(node):
+                    yield from strings_with_braces(value, location + (index,))
+            elif isinstance(node, str) and "{" in node:
+                yield label_of(location)
+
+        for fixture in FIXTURES + ["../../run_details/example"]:
+            config = load_fixture(fixture)
+            known = {path_field.label for path_field in path_policy.iter_path_fields(config)}
+            for label in strings_with_braces(config):
+                with self.subTest(fixture=fixture, key=label):
+                    self.assertIn(label, known)
+
+
+if __name__ == "__main__":
+    unittest.main()

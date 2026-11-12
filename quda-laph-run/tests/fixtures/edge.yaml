@@ -19,10 +19,15 @@
 
 cluster:
   account: edge.proj-1
+  userid: e.dge-2
   partition: booster
   mail_type: END
 
 paths:
+  # Trailing "/" on the home folder; no path uses it, and the ensemble name below (with characters a
+  # folder name can't have) is fine as long as no path uses {ensemble_name}.
+  homefolder: "/fake/scratch/edge home/"
+  production: false
   gauge_config_file: "/fake/cfgs/run A&B/cfg_{cfg}.lime"
   output_dir: "/fake/scratch/edge"
   cfg: 7

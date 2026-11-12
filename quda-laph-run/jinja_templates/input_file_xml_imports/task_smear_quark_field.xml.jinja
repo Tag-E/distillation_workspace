@@ -4,7 +4,7 @@
   ==============================================================================================
   Macro only: importing this file writes nothing. Second task of every perams and gen_perams
   job: computes the LapH eigenvectors of the smeared gauge field and stores them under
-  job.smeared_quark_file_stub (with {cfg} filled in). quda_laph skips the work when those
+  job.smeared_quark_file_stub (placeholders filled in). quda_laph skips the work when those
   files already exist. Conventions: see the header of ../input_file.xml.jinja.
 
   Depends on the build's schema variant: only develop reads the optional <Verbosity> and
@@ -19,9 +19,9 @@
   <Name>SMEAR_QUARK_FIELD</Name>
   {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=false) }}
   {{ info.gluon_stout_smearing_info(ensemble) }}
-  <SmearedGaugeFileName>{{ job.smeared_gauge_file_name.format(cfg=cfg) }}</SmearedGaugeFileName>
+  <SmearedGaugeFileName>{{ job.smeared_gauge_file_name }}</SmearedGaugeFileName>
   {{ info.quark_laph_smearing_info(ensemble) }}
-  <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+  <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
   {{ info.laph_eigen_solver_info(ensemble) }}
   {% if variant == "develop" %}
   {% if smear.get("verbosity") %}

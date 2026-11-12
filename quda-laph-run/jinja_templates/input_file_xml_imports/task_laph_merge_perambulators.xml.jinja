@@ -18,12 +18,12 @@
     {{ info.quark_laph_smearing_info(ensemble) }}
     {{ info.quark_action_info(ensemble) }}
     {# The merged OUTPUT file list. #}
-    {{ info.file_list_info(task.output_file_list, cfg) }}
+    {{ info.file_list_info(task.output_file_list) }}
   </QuarkPerambulatorInfo>
   {# The file lists to merge, one <FileListInfo> each. #}
   <InputFileListInfos>
     {% for input_file_list in task.input_file_lists %}
-    {{ info.file_list_info(input_file_list, cfg) }}
+    {{ info.file_list_info(input_file_list) }}
     {% endfor %}
   </InputFileListInfos>
 </Task>

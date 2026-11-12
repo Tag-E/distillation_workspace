@@ -5,7 +5,7 @@ system `python3`:
 
 | Tests | Where to run them | Checks |
 | --- | --- | --- |
-| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files and the yaml validation |
+| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation and the rules about paths |
 | `tests/test_docs.py` | the root of the repository | these documentation pages |
 
 The build scripts have no automated tests: they need the cluster, its modules and its GPUs.
@@ -23,16 +23,18 @@ They need `pyyaml` and `jinja2`, like the scripts (see
 [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing else: no quda_laph build, no
 SLURM.
 
-Run them after any change to a template, to `scripts/render.py` or to `scripts/schema.py`.
+Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py` or `scripts/path_policy.py`.
 
 ### `test_render.py`
 
-For the two fixture yamls in `tests/fixtures/` (`full.yaml`, and `edge.yaml` with the optional keys and edge cases) and
-both quda_laph variants (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job)
-pair: the input XML, the SLURM script, `submit_job.sh`, the run-log header, and the warnings printed while
-rendering. `checks` and `merge` jobs are rendered for `develop` only, since only it can run them. The result is
-compared byte for byte with `tests/golden/<fixture>.<variant>.txt`, and a failure prints the difference. Fixed fake
-paths, times, hosts and job ids keep the output independent of where and when the test runs.
+For the three fixture yamls in `tests/fixtures/` (`full.yaml`; `edge.yaml`, with the optional keys and edge cases;
+and `production.yaml`, with production mode and the placeholders of the paths) and both quda_laph variants
+(`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
+the SLURM script, `submit_job.sh`, the run-log header, and the warnings printed while rendering. The paths are
+filled in as `generate_jobs.py` does it. `checks` and `merge` jobs are rendered for `develop` only, since only it
+can run them. The result is compared byte for byte with `tests/golden/<fixture>.<variant>.txt`, and a failure
+prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
+independent of where and when the test runs.
 
 It also checks that `run_details/example.yaml` renders, the name and content of a run-log file, and the float
 formatting of `xml_text()`.
@@ -57,6 +59,25 @@ variants. If a template starts reading a new key, this test fails until the key 
 `schema.py` or read with a default (`.get("key", default)`) in the template.
 
 It also pins down the messages for the ensemble keys and the rules of `ensemble.eigensolver`.
+
+### `test_path_policy.py`
+
+The rules about paths of `scripts/path_policy.py` (see
+[Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths) and
+[Production mode](The-run_details-yaml.md#production-mode)), and how the scripts apply them:
+
+- the yaml checks: the keys `cluster.userid`, `paths.homefolder` and `paths.production`, every malformed or
+  misplaced placeholder, the names used in paths, each rule of the production layout and the refused job types,
+  and generalized perambulator stubs that are ordinary ones spelled differently;
+- filling in the placeholders, and which folders are created, by which script;
+- the file-system helpers, on a temporary folder: folders to create, missing gauge configurations, folders that
+  cannot be created;
+- the shell quoting of the folders `submit_job.sh` creates, and the `RUN_DIR=` line `run_jobs.py` reads;
+- `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
+  normal run, a dry run, a missing gauge configuration, a production run. A generated `submit_job.sh` is then run
+  for real, with a stand-in for `sbatch`;
+- two guards: no template fills in placeholders itself, and every string with a placeholder in the fixtures and in
+  `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know.
 
 ## Checks of the documentation
 

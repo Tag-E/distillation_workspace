@@ -23,12 +23,16 @@ Two Jinja "environments" (a template loader plus its rendering settings) are use
     ElementTree before it is written - see render_input_xml() for why.
   - _TEXT_ENV, for the shell scripts and the run-log header. Values are inserted exactly as
     Python's str() writes them, the same as the f-strings this module replaced did; nothing
-    is escaped.
+    is escaped, unless a template asks for it with the shell_quote filter.
+
+Neither environment fills in the placeholders of the yaml's paths ({cfg}, {date}, ...): the
+callers pass a config and job already resolved by scripts/path_policy.py:resolve_job().
 
 Both are strict about missing values (StrictUndefined): a template that reads a yaml key
 that isn't there - e.g. because of a typo - stops with an error naming the key, instead of
 silently writing an empty value into a job that would only fail after waiting in the queue.
 """
+import shlex
 import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -137,6 +141,13 @@ _XML_ENV = _make_environment(autoescape=True, finalize=_xml_finalize)
 # Shell scripts and the run-log header: values inserted with plain str(), nothing escaped.
 _TEXT_ENV = _make_environment(autoescape=False)
 
+# `{{ value | shell_quote }}` in a shell template: the value as ONE shell word. shlex.quote()
+# returns it unchanged if it only holds characters the shell does not interpret (letters,
+# digits, / . _ - and a few more), and otherwise wraps it in single quotes (escaping any single
+# quote inside), so that spaces, &, $, quotes etc. in a path from the yaml reach the command
+# literally. str() first, since paths arrive as pathlib.Path objects.
+_TEXT_ENV.filters["shell_quote"] = lambda value: shlex.quote(str(value))
+
 
 # ---------------------------------------------------------------------------
 # Input XML
@@ -182,9 +193,12 @@ def render_input_xml(config: dict, job: dict, cfg: int, variant: str) -> str:
     """Return the complete quda_laph input XML of `job` for config number `cfg`.
 
     Args:
-        config: the whole run_details yaml, already checked by schema.validate_config().
-        job: the entry of config["jobs"] to render.
-        cfg: the gauge-configuration number; fills every {cfg} placeholder.
+        config: the whole run_details yaml, already checked by schema.validate_config(), with its
+            paths filled in for this job: path_policy.resolve_job(...).config.
+        job: the entry of config["jobs"] to render, its paths filled in: resolve_job(...).job.
+            The templates write paths as they get them, so an unresolved job would put literal
+            "{cfg}" text into the XML.
+        cfg: the gauge-configuration number, written as <ConfigNumber>.
         variant: the quda_laph schema variant ("develop", "ccmake_compat" or "unknown",
             see repo_paths.detect_schema_variant()); the templates adapt tag placement to it.
 
@@ -283,7 +297,9 @@ def render_slurm_script(
     )
 
 
-def render_submit_script(job_dir: Path, run_dir: Path, xml_filename: str, name: str) -> str:
+def render_submit_script(
+    job_dir: Path, run_dir: Path, xml_filename: str, name: str, relative_dirs=()
+) -> str:
     """Return the job's submit_job.sh (jinja_templates/submit_job.sh.jinja).
 
     Args:
@@ -291,9 +307,14 @@ def render_submit_script(job_dir: Path, run_dir: Path, xml_filename: str, name: 
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
         xml_filename: file name of the job's input XML, schema.xml_filename(job, cfg).
         name: the job's resolved name, schema.resolve_job_dir_name(job, cfg).
+        relative_dirs: folders, relative to run_dir, that the job writes into
+            (path_policy.ResolvedJob.written_relative_dirs, e.g. ["eigvecs/2000"]); the script
+            creates them inside run_dir. Empty when every relative path is a bare file name.
 
-    The script copies the input XML and the SLURM script from job_dir to run_dir and submits
-    the copy, so the source (src) and destination (dst) paths of both files are passed in.
+    The script creates run_dir (and the relative_dirs inside it), copies the input XML and the
+    SLURM script from job_dir to run_dir and submits the copy, so the source (src) and
+    destination (dst) paths of both files are passed in. It ends by printing RUN_DIR=<run_dir>,
+    which run_jobs.py reads.
     """
     job_dir = job_dir.resolve()
     run_dir = run_dir.resolve()
@@ -301,6 +322,7 @@ def render_submit_script(job_dir: Path, run_dir: Path, xml_filename: str, name: 
     template = _TEXT_ENV.get_template("submit_job.sh.jinja")
     return template.render(
         run_dir=run_dir,
+        extra_dirs=[run_dir / directory for directory in relative_dirs],
         xml_src=job_dir / xml_filename,
         xml_dst=run_dir / xml_filename,
         sh_src=job_dir / sh_filename,

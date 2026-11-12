@@ -93,9 +93,11 @@ cd quda-laph-run
 cp run_details/example.yaml run_details/my_run.yaml
 ```
 
-Edit `run_details/my_run.yaml`: at least `cluster.account` (your budget), `paths.gauge_config_file`,
-`paths.output_dir` (a directory on scratch storage), the config number(s), the `ensemble` block, and the `jobs`
-you want. Every file in `run_details/` except `example.yaml` is git-ignored, so account names and paths never
+Edit `run_details/my_run.yaml`: at least `cluster.account` (your budget), `cluster.userid` (your login name),
+`paths.homefolder` (an absolute folder of yours, e.g. on scratch), `paths.production` (`false`, unless this is a
+[production run](The-run_details-yaml.md#production-mode)), `paths.gauge_config_file`, `paths.output_dir` (a
+directory on scratch storage, e.g. `{homefolder}/runs`), the config number(s), the `ensemble` block, and the
+`jobs` you want. Every file in `run_details/` except `example.yaml` is git-ignored, so account names and paths never
 reach GitHub. [The run_details yaml](The-run_details-yaml.md) explains every key, and
 [Job types](Job-types.md) the jobs.
 
@@ -121,7 +123,7 @@ XML, the SLURM script and a `submit_job.sh` (see [Generating jobs](Generating-jo
 
 | What | Where |
 | --- | --- |
-| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config |
+| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config, or where the yaml's absolute paths point |
 | the input XML and SLURM script that actually ran | the same run directory: `in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` |
 | SLURM's output of the job script | `<output_dir>/cfg<NNNN>/<name>.out` |
 | quda_laph's own stdout and stderr | `<output_dir>/cfg<NNNN>/<name>.log` |

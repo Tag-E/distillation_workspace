@@ -51,17 +51,22 @@ These are also explained in the header comment of each template.
 - The rendered XML is then parsed and re-indented (two spaces per level) before it is written. The indentation
   inside the templates therefore does not matter, and a template change that breaks the XML stops generation
   instead of writing a broken input file.
-- `{cfg}` placeholders in yaml file names are filled with Python's `str.format()`: `stub.format(cfg=cfg)`.
+- The placeholders of the yaml's paths (`{cfg}`, `{date}`, `{homefolder}`, …) are filled in **before** rendering,
+  by `resolve_job()` in `scripts/path_policy.py`: the templates receive the config and the job with their paths
+  already filled in, and write them as they are, e.g. `<FileNameStub>{{ file_list.file_name_stub }}</FileNameStub>`.
+  A template never calls `.format()` itself (a test checks this).
 - The shell templates are written out exactly as they look, with values inserted as Python's `str()` writes them,
   without quoting or escaping (the yaml checks restrict the values that could break a line, such as
-  `cluster.account`). Their lines that hold only a `{% … %}` tag or a `{# … #}` comment vanish from the output;
-  everything else is copied verbatim.
+  `cluster.account`). Values that come from free-form yaml text and must stay one shell word, such as the folders
+  `submit_job.sh` creates from the stubs, go through the `shell_quote` filter (Python's `shlex.quote()`). Lines
+  that hold only a `{% … %}` tag or a `{# … #}` comment vanish from the output; everything else is copied verbatim.
 - In the shell templates, `${…}` is bash, not Jinja. A bash `${#array[@]}` contains `{#`, though, which Jinja
   reads as the start of a comment: wrap such a line in `{% raw %}` … `{% endraw %}`.
 
 ## Changing a template
 
-1. Edit the template (or `scripts/schema.py`, for the validation).
+1. Edit the template (or `scripts/schema.py`, for the validation, or `scripts/path_policy.py`, for the rules
+   about paths).
 2. Run the tests, from `quda-laph-run/`:
 
    ```bash
@@ -78,5 +83,8 @@ These are also explained in the header comment of each template.
    ```
 
 4. If a template reads a new yaml key, either require it in `scripts/schema.py` or read it with a default
-   (`.get("key", default)`): `tests/test_schema.py` fails until you do. See [Testing](Testing.md).
+   (`.get("key", default)`): `tests/test_schema.py` fails until you do. See [Testing](Testing.md). If the new key
+   is a path, also add it to the field tables `PATHS_FIELDS` or `JOB_PATH_FIELDS` of `scripts/path_policy.py`, so
+   that its placeholders are checked and filled in and its folder is created: `tests/test_path_policy.py` fails
+   until you do, once a fixture uses a placeholder in it.
 5. Update these pages, and `run_details/example.yaml` if the new key is useful there.

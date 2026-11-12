@@ -84,8 +84,8 @@ optional `smear_quark_field` (see [Job types](Job-types.md#keys-of-a-perams-job)
 
 | Key | Required | XML | Meaning |
 | --- | --- | --- | --- |
-| `file_list` | yes | `<FileListInfo>` | The generalized perambulator files. |
-| `perambulator_file_list` | yes | `<PerambulatorFileListInfo>` | The ordinary perambulator files written alongside. |
+| `file_list` | yes | `<FileListInfo>` | The generalized perambulator files. Its stub is fixed in [production mode](The-run_details-yaml.md#production-mode). |
+| `perambulator_file_list` | yes | `<PerambulatorFileListInfo>` | The ordinary perambulator files written alongside. Its stub is fixed in [production mode](The-run_details-yaml.md#production-mode), to the same file list as the `perams` jobs'. |
 | `inverter` | yes | `<InverterInfo>` | As for `perams`: see [The inverter](Job-types.md#the-inverter). |
 | `extra_solution_checks` | no | `<ExtraSolutionChecks/>` | Extra checks of the solutions. |
 | `verbosity` | no | `<Verbosity>` | Overrides the root `verbosity`. |
@@ -129,8 +129,9 @@ itself would raise, but only after the job had waited in the queue and done the 
   the same yaml, including the task's own `perambulator_file_list`. Ordinary stubs are the ones used by
   `perams`/`checks`/`merge` jobs and by every `gen_perams` `perambulator_file_list`. Generalized and ordinary
   perambulator files have different headers, and `generate_jobs.py` refuses a shared stub. The stubs are compared
-  before `{cfg}` is filled in. The output is one file per (source time, sink time, source spin). There is no check
-  or merge task for these files yet.
+  as paths, with `{homefolder}`, `{account}`, `{userid}` and `{ensemble_name}` filled in but `{cfg}`, `{date}`
+  and `{timestamp}` as written, so `{homefolder}/p_{cfg}` and the same path spelled out are one stub. The output
+  is one file per (source time, sink time, source spin). There is no check or merge task for these files yet.
 - **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams`/`checks`/`merge`
   stubs, e.g. so that a `checks` job reads it, or so that all ordinary perambulators of a config end up in one file
   list. The output is one file per (source time, source spin), as for `perams`. If a `perams` job and a

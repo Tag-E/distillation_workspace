@@ -16,7 +16,13 @@ on [The run_details yaml](The-run_details-yaml.md#jobs).
 
 All tasks of one job run one after the other in a single quda_laph run. `generate_jobs.py` checks that the
 installed quda_laph has the tasks of every job type in the yaml before it writes anything (see
-[Build variant detection](Build-variant-detection.md)).
+[Build variant detection](Build-variant-detection.md)). In [production mode](The-run_details-yaml.md#production-mode)
+only `perams` and `gen_perams` jobs are allowed.
+
+**Paths.** Every file name and stub below may contain the [placeholders](The-run_details-yaml.md#placeholders-in-paths)
+`{cfg}`, `{date}`, `{timestamp}`, `{homefolder}`, … A relative one is relative to the run directory of the config,
+an absolute one can point anywhere; the folders a job writes into are created for it (see
+[Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)).
 
 **File lists.** quda_laph stores perambulators in numbered files `<stub>.<n>`. A `file_list` (or
 `output_file_list`, `input_file_lists[]`, `perambulator_file_list`) names such a set:
@@ -69,7 +75,7 @@ files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry 
 | Key | Required | XML | Meaning |
 | --- | --- | --- | --- |
 | `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | File of the smeared gauge field (with `{cfg}`). |
-| `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`). |
+| `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`), e.g. `smeared_quark_field_{cfg}` in the run directory, or an absolute `{homefolder}/eigvecs/{cfg}/eigenvector`. Fixed in [production mode](The-run_details-yaml.md#production-mode). |
 | `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | `develop` builds only; ignored, with a warning, on others. |
 | `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | `develop` builds only; ignored, with a warning, on others. |
 | `perambulator_tasks` | yes | | A non-empty list of tasks (below). |
@@ -78,7 +84,7 @@ files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry 
 
 | Key | Required | XML | Meaning |
 | --- | --- | --- | --- |
-| `file_list` | yes | `<FileListInfo>` | The perambulator files this task writes. |
+| `file_list` | yes | `<FileListInfo>` | The perambulator files this task writes. Its stub is fixed in [production mode](The-run_details-yaml.md#production-mode). |
 | `inverter` | yes | `<InverterInfo>` | The solver (below). |
 | `extra_solution_checks` | no | `<ExtraSolutionChecks/>` | Extra checks of the solutions. |
 | `verbosity` | no | `<Verbosity>` | Overrides the root `verbosity` for this task. Its place in the XML depends on the build (below). |
@@ -144,7 +150,8 @@ The installed build decides the layout of some tags (see [Build variant detectio
 ## `checks` jobs
 
 A `checks` job re-checks perambulators already stored in a file list, with quda_laph's
-`LAPH_CHECK_PERAMBULATORS` task, one per entry of `check_tasks`. It runs no smearing and no inversion.
+`LAPH_CHECK_PERAMBULATORS` task, one per entry of `check_tasks`. It runs no smearing and no inversion. It is not
+allowed in [production mode](The-run_details-yaml.md#production-mode).
 
 ```yaml
 - type: checks
@@ -173,7 +180,8 @@ A `checks` job re-checks perambulators already stored in a file list, with quda_
 The perambulators for all source eigenvectors often do not fit in a single run. Different subsets of the indices
 are then computed by separate `perams` jobs, each writing to its own file list. A `merge` job later combines these
 file lists into one final file list, for the correlator computation that follows. It runs quda_laph's
-`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`.
+`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`. It is not allowed in
+[production mode](The-run_details-yaml.md#production-mode), where all perambulators go to a single file list.
 
 ```yaml
 - type: merge

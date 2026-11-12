@@ -31,11 +31,33 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import run_log, schema
+from scripts import path_policy, run_log, schema
 
+# The two lines of submit_job.sh's output that this script reads: the SLURM job id, and the run directory the
+# job was submitted into. ^ and $ match at line starts/ends because of re.MULTILINE.
 JOBID_RE = re.compile(r"^JOBID=(\d+)$", re.MULTILINE)
+RUN_DIR_RE = re.compile(r"^RUN_DIR=(.+)$", re.MULTILINE)
 
 HERE = Path(__file__).resolve().parent
+
+
+def run_dir_of_submission(submit_output: str, config: dict, cfg: int):
+    """Return the run directory a job was submitted into, or None if it cannot be known.
+
+    The run directory is <paths.output_dir>/cfg<NNNN> with the placeholders of output_dir filled in when the job
+    was GENERATED - including {date} and {timestamp}, whose values only the generated submit_job.sh still holds.
+    So it is read from the "RUN_DIR=..." line the script prints, never worked out from the yaml again.
+
+    A submit_job.sh generated before that line existed doesn't print it. The run directory is then rebuilt from
+    the yaml, which gives the same result unless output_dir depends on the clock: then None is returned.
+    """
+    match = RUN_DIR_RE.search(submit_output)
+    if match:
+        return Path(match.group(1))
+    output_dir = path_policy.output_dir_without_clock(config, cfg)
+    if output_dir is None:
+        return None
+    return output_dir / schema.run_dir_name(cfg)
 
 
 def parse_args():
@@ -67,16 +89,14 @@ def main():
 
     job_templates = config["jobs"]
     jobs_root = HERE / "jobs"
-    output_dir = Path(config["paths"]["output_dir"])
 
     resolved = []
     for cfg in cfg_list:
-        run_dir = output_dir / schema.run_dir_name(cfg)
         for job in job_templates:
             name = schema.resolve_job_dir_name(job, cfg)
-            resolved.append((cfg, job, name, jobs_root / name / "submit_job.sh", run_dir))
+            resolved.append((cfg, job, name, jobs_root / name / "submit_job.sh"))
 
-    missing = [name for _, _, name, submit_script, _ in resolved if not submit_script.is_file()]
+    missing = [name for _, _, name, submit_script in resolved if not submit_script.is_file()]
     if missing:
         print(
             "The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):",
@@ -93,13 +113,13 @@ def main():
 
     if args.dry_run:
         print(f"Dry run OK - would submit {len(resolved)} job(s):")
-        for _, _, name, submit_script, _ in resolved:
+        for _, _, name, submit_script in resolved:
             print(f"  {submit_script}")
         return
 
     run_logs_dir = HERE / "run_logs"
 
-    for cfg, job, name, submit_script, run_dir in resolved:
+    for cfg, job, name, submit_script in resolved:
         print(f"--- Submitting {name} ---")
         result = subprocess.run([str(submit_script)], capture_output=True, text=True)
         sys.stdout.write(result.stdout)
@@ -110,7 +130,9 @@ def main():
                 file=sys.stderr,
             )
             sys.exit(result.returncode)
-        print(f"    Output going to: {run_dir.resolve()}/")
+        run_dir = run_dir_of_submission(result.stdout, config, cfg)
+        if run_dir is not None:
+            print(f"    Output going to: {run_dir.resolve()}/")
 
         match = JOBID_RE.search(result.stdout)
         if not match:
@@ -121,6 +143,15 @@ def main():
             )
             continue
         jobid = match.group(1)
+
+        if run_dir is None:
+            print(
+                f"    Warning: cannot tell the run directory of {name}: its submit_job.sh predates the RUN_DIR "
+                "line and paths.output_dir uses {date}/{timestamp}. Skipping its run_logs entry (the job itself "
+                "was still submitted) - regenerate the jobs with generate_jobs.py to avoid this.",
+                file=sys.stderr,
+            )
+            continue
 
         run_dir_abs = run_dir.resolve()
         header_path = run_log.write_run_log_header(

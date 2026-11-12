@@ -1,11 +1,24 @@
-"""YAML loading, defaults, and validation for run_details/*.yaml."""
+"""YAML loading, defaults, and validation for run_details/*.yaml.
+
+The rules about paths (placeholders, the production layout) live in scripts/path_policy.py; validate_config()
+applies them together with all the other checks.
+"""
 import re
 import sys
 from pathlib import Path
 
 import yaml
 
-REQUIRED_CLUSTER_KEYS = ["account", "partition"]
+from . import path_policy
+
+# cluster.userid: the user's login name on the cluster (e.g. doe1). It is the {userid} of the yaml's paths and part
+# of the production home folder, /p/scratch/{account}/{userid}/production (see scripts/path_policy.py).
+REQUIRED_CLUSTER_KEYS = ["account", "partition", "userid"]
+
+# The keys of `paths` every yaml must have. homefolder is the folder {homefolder} stands for; production (true or
+# false) switches the production layout of scripts/path_policy.py on or off. The config numbers (cfg or
+# cfg_range) are checked separately, by resolve_cfg_list().
+REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "production"]
 
 # The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
 # yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
@@ -324,6 +337,55 @@ def _validate_cluster_account(config: dict, yaml_path: Path) -> None:
             f"cluster.account {account!r} contains characters a Slurm account name can't have - "
             "use only letters, digits, '_', '.' and '-' (no spaces or quotes)",
         )
+
+
+def _validate_cluster_userid(config: dict, yaml_path: Path) -> None:
+    """Fail unless cluster.userid is a plausible login name (e.g. doe1).
+
+    The value is the {userid} placeholder of the paths, and in production the user folder of
+    /p/scratch/{account}/{userid}/production. It therefore has to be one folder name: a non-empty string of letters,
+    digits, '_', '.' and '-' (path_policy.is_safe_path_component()). As for cluster.account, yaml turns an unquoted
+    number or yes/no into a non-string, which gets its own hint. The key itself was already required by
+    validate_config() (REQUIRED_CLUSTER_KEYS).
+    """
+    userid = config["cluster"]["userid"]
+    if not isinstance(userid, str) or not userid.strip():
+        _fail(
+            yaml_path,
+            f"cluster.userid must be your login name on the cluster (e.g. doe1), got {userid!r} - quote it if it "
+            "is a number or yes/no/true/false",
+        )
+    if not path_policy.is_safe_path_component(userid):
+        _fail(
+            yaml_path,
+            f"cluster.userid {userid!r} must be a login name: only letters, digits, '_', '.' and '-' "
+            "(no spaces, quotes or '/')",
+        )
+
+
+def _validate_paths(config: dict, yaml_path: Path) -> None:
+    """Check every path of the yaml against the rules of scripts/path_policy.py.
+
+    Called after every job has been validated, so that all the path keys the field tables of path_policy.py walk
+    exist. In order:
+      - each path on its own (path_policy.check_field()): a non-empty string, with only known placeholders, used
+        where they make sense; the home folder absolute;
+      - paths.gauge_config_file contains the literal text {cfg} (a gauge configuration per config number);
+      - the values of {account}, {userid} and {ensemble_name}, when a path uses them, are plain folder names
+        (path_policy.check_component_values());
+      - with paths.production true, the production layout and job types (path_policy.check_production()).
+    The first problem is reported through _fail(), like every other check of this module.
+    """
+    try:
+        for path_field in path_policy.iter_path_fields(config):
+            path_policy.check_field(path_field)
+        if "{cfg}" not in config["paths"]["gauge_config_file"]:
+            _fail(yaml_path, "paths.gauge_config_file must contain a '{cfg}' placeholder")
+        path_policy.check_component_values(config)
+        if config["paths"]["production"]:
+            path_policy.check_production(config)
+    except path_policy.PathPolicyError as err:
+        _fail(yaml_path, str(err))
 
 
 def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
@@ -741,57 +803,46 @@ def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_t
         _validate_gen_computation(entry, f"{cs_where}.computations[{k}]", yaml_path, n_time, n_eigs)
 
 
-def _check_gen_perams_stubs_distinct(jobs: list, yaml_path: Path) -> None:
+def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
     """Fail if a gen_perams output stub is also used for ordinary perambulator files.
 
     Generalized and ordinary perambulator files have different headers and record keys, so
     quda_laph needs them under different FileNameStubs. Opening one kind of file with the
-    other kind's handler aborts the job. Stubs are compared before {cfg} is filled in, which
-    is the same for every config. Called after every job has been validated, so all the keys
-    read here exist.
+    other kind's handler aborts the job. Called after _validate_paths(), so every stub is a
+    well-formed path.
 
-    Ordinary perambulator stubs come from perams/checks/merge jobs and, since gen_perams jobs
-    also write ordinary perambulators, from every gen_perams task's `perambulator_file_list`.
-    So this also catches a task whose two stubs are equal (quda_laph's own
+    The stubs are found through the field tables of scripts/path_policy.py: every path whose
+    content is "perambulators" is an ordinary stub - the file lists of perams, checks and merge
+    jobs and, since gen_perams jobs also write ordinary perambulators, every gen_perams task's
+    `perambulator_file_list` - and every path whose content is "gen_perambulators" a
+    generalized one. So this also catches a task whose two stubs are equal (quda_laph's own
     setPerambulatorFileList check), as well as a generalized stub that clashes with another
     gen_perams task's ordinary stub. Ordinary stubs may be shared freely: a gen_perams task
     can write its ordinary perambulators into the same file list as a perams job, and
     checks/merge jobs can read it (same file format).
-    """
-    ordinary = {}  # file_name_stub -> yaml location where an ordinary-perambulator job uses it
-    for i, job in enumerate(jobs):
-        if job["type"] == "perams":
-            for j, task in enumerate(job["perambulator_tasks"]):
-                ordinary.setdefault(task["file_list"]["file_name_stub"], f"jobs[{i}].perambulator_tasks[{j}]")
-        elif job["type"] == "checks":
-            for j, task in enumerate(job["check_tasks"]):
-                ordinary.setdefault(task["file_list"]["file_name_stub"], f"jobs[{i}].check_tasks[{j}]")
-        elif job["type"] == "merge":
-            for j, task in enumerate(job["merge_tasks"]):
-                ordinary.setdefault(task["output_file_list"]["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
-                for entry in task["input_file_lists"]:
-                    ordinary.setdefault(entry["file_name_stub"], f"jobs[{i}].merge_tasks[{j}]")
-        elif job["type"] == "gen_perams":
-            # The ordinary perambulators that LAPH_GENER_PERAMBULATORS computes alongside the
-            # generalized ones go to this second file list.
-            for j, task in enumerate(job["gen_perambulator_tasks"]):
-                ordinary.setdefault(
-                    task["perambulator_file_list"]["file_name_stub"],
-                    f"jobs[{i}].gen_perambulator_tasks[{j}].perambulator_file_list",
-                )
 
-    for i, job in enumerate(jobs):
-        if job["type"] != "gen_perams":
-            continue
-        for j, task in enumerate(job["gen_perambulator_tasks"]):
-            stub = task["file_list"]["file_name_stub"]
-            if stub in ordinary:
-                _fail(
-                    yaml_path,
-                    f"jobs[{i}].gen_perambulator_tasks[{j}].file_list.file_name_stub ({stub!r}) is also "
-                    f"used by {ordinary[stub]} for ordinary perambulators - generalized perambulators "
-                    "need their own stub",
-                )
+    Stubs are compared in path_policy.comparable() form: {homefolder}, {account}, {userid} and
+    {ensemble_name} filled in and the path normalized, but {cfg} (the same for every job of a
+    config), {date} and {timestamp} kept as written. So "{homefolder}/p_{cfg}" and the same path
+    written out in full are recognized as one stub.
+    """
+    values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
+    ordinary = {}  # comparable form of an ordinary stub -> yaml location of its first use
+    generalized = []  # PathFields of the generalized stubs
+    for path_field in path_policy.iter_path_fields(config):
+        if path_field.spec.content == "perambulators":
+            ordinary.setdefault(path_policy.comparable(path_field.value, values), path_field.label)
+        elif path_field.spec.content == "gen_perambulators":
+            generalized.append(path_field)
+
+    for path_field in generalized:
+        clash = ordinary.get(path_policy.comparable(path_field.value, values))
+        if clash is not None:
+            _fail(
+                yaml_path,
+                f"{path_field.label} ({path_field.value!r}) is also used by {clash} for ordinary "
+                "perambulators - generalized perambulators need their own stub",
+            )
 
 
 def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Path) -> None:
@@ -836,14 +887,22 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     Covers the cluster/paths/ensemble keys every job needs (down to the keys inside the
     ensemble's gluon_stout_smearing, quark_laph_smearing and action blocks, plus the eigensolver
     block when a perams or gen_perams job needs it), that cluster.account names a real budget
-    (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), the
-    lattice extents and number of LapH eigenvectors, each job's slurm block and task parameters
-    (per job type), that gen_perams output stubs differ from ordinary perambulator stubs, and
-    that job names are unique.
+    (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), that
+    cluster.userid is a login name, that paths.production is a boolean, the lattice extents and
+    number of LapH eigenvectors, each job's slurm block and task parameters (per job type),
+    every path and its placeholders - and, in production, the production layout (see
+    _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
+    ordinary perambulator stubs, and that job names are unique.
 
     Every yaml key that the templates in jinja_templates/ read without a default is checked
     here, so a yaml that passes always renders: a missing key is reported as a one-line
-    "missing required key" message, never as a template error halfway through generation.
+    "missing required key" message, never as a template error halfway through generation. Every
+    placeholder of every path is checked too, so filling them in (path_policy.resolve_job())
+    cannot fail either.
+
+    Pure: nothing on disk is looked at, and the clock is not read. Whether the gauge
+    configurations exist and which folders must be created is decided by generate_jobs.py, which
+    alone touches the file system.
 
     Returns nothing: the first problem found is printed as "<yaml>: <message>" and the program
     exits with status 1 (via _fail()), so a bad yaml never produces partial output. The
@@ -855,10 +914,16 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     # Both generate_jobs.py and run_jobs.py come through here, so a yaml without a real budget
     # can neither generate nor submit jobs.
     _validate_cluster_account(config, yaml_path)
-    gauge_file = require(config, "paths.gauge_config_file", yaml_path)
-    if "{cfg}" not in gauge_file:
-        _fail(yaml_path, "paths.gauge_config_file must contain a '{cfg}' placeholder")
-    require(config, "paths.output_dir", yaml_path)
+    _validate_cluster_userid(config, yaml_path)
+    # Only the presence of the path keys here; their content is checked by _validate_paths() at
+    # the end, once the job keys it also looks at are known to exist.
+    for key in REQUIRED_PATHS_KEYS:
+        require(config, f"paths.{key}", yaml_path)
+    # Must be a real yaml boolean: a quoted "false" is a non-empty string, which Python would
+    # treat as true - switching the production rules on by accident.
+    production = config["paths"]["production"]
+    if not isinstance(production, bool):
+        _fail(yaml_path, f"paths.production must be a boolean (true/false), got {production!r}")
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
     # The keys inside those blocks (see REQUIRED_ENSEMBLE_BLOCK_KEYS). require() also fails,
@@ -948,7 +1013,10 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             for j, task in enumerate(job["perambulator_tasks"]):
                 _validate_perambulator_task(task, f"{where}.perambulator_tasks[{j}]", yaml_path, n_time, n_eigs)
 
-    _check_gen_perams_stubs_distinct(jobs, yaml_path)
+    # Every job is valid now, so every path key the field tables of scripts/path_policy.py walk
+    # exists: check the paths (placeholders, production layout), then compare the stubs.
+    _validate_paths(config, yaml_path)
+    _check_gen_perams_stubs_distinct(config, yaml_path)
     check_unique_job_names(jobs, yaml_path)
 
 

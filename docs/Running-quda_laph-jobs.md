@@ -106,4 +106,5 @@ The rest of these pages write `fyn run`; any of the three works.
 
 The examples assume that the current directory is `quda-laph-run/`. The scripts themselves find their files from
 their own location, so they also work from elsewhere. Two exceptions: a relative `--yaml` path is read from the
-current directory, and so is a relative `paths.output_dir` in the yaml, so prefer absolute paths for the latter.
+current directory, and so is a relative `paths.output_dir` in the yaml, so prefer absolute paths for the latter
+(e.g. `{homefolder}/runs`).

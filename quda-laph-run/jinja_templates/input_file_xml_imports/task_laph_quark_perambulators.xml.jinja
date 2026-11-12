@@ -27,10 +27,10 @@
     {{ info.gluon_stout_smearing_info(ensemble) }}
     {{ info.quark_laph_smearing_info(ensemble) }}
     {# The LapH eigenvectors written by this job's SMEAR_QUARK_FIELD task. #}
-    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub.format(cfg=cfg) }}</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
     {{ info.quark_action_info(ensemble) }}
     {# The perambulator files this task writes. #}
-    {{ info.file_list_info(task.file_list, cfg) }}
+    {{ info.file_list_info(task.file_list) }}
     {{ inverter_info(task.inverter) }}
     {% if variant != "develop" and task.get("verbosity") %}
     <Verbosity>{{ task.verbosity }}</Verbosity>

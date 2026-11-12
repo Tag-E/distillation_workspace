@@ -5,7 +5,7 @@
   Macros only: importing this file writes nothing. Each macro writes one XML block from the
   yaml section passed to it, and has the same tag layout on the develop and ccmake_compat
   branches of quda_laph. Conventions (required vs. optional keys, automatic formatting,
-  {cfg} placeholders): see the header of ../input_file.xml.jinja.
+  placeholders already filled in): see the header of ../input_file.xml.jinja.
 #}
 
 {# The global lattice size, "X Y Z T", from ensemble.lattice_extents (e.g. [32, 32, 32, 64]). #}
@@ -105,11 +105,12 @@
 {#
   A set of numbered data files, <stub>.<n> for n = min .. max, that a task reads or writes
   (perambulators, generalized perambulators, merge inputs/outputs). `file_list` is a yaml
-  mapping with file_name_stub (may contain {cfg}), min_file_number and max_file_number.
+  mapping with file_name_stub (its placeholders already filled in), min_file_number and
+  max_file_number.
 #}
-{% macro file_list_info(file_list, cfg) %}
+{% macro file_list_info(file_list) %}
 <FileListInfo>
-  <FileNameStub>{{ file_list.file_name_stub.format(cfg=cfg) }}</FileNameStub>
+  <FileNameStub>{{ file_list.file_name_stub }}</FileNameStub>
   <MinFileNumber>{{ file_list.min_file_number }}</MinFileNumber>
   <MaxFileNumber>{{ file_list.max_file_number }}</MaxFileNumber>
 </FileListInfo>

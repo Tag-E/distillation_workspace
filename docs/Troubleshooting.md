@@ -37,6 +37,21 @@ with `2>&1 | tee full-output.log`.
 | `No yaml file found in …` / `Multiple yaml files found in …: … Pass --yaml to pick one.` | No `--yaml`, and not exactly one candidate in `run_details/`. | Pass `--yaml`. |
 | `cluster.account is still the placeholder 'CHANGE_ME' - …` (and other `cluster.account …` messages) | The budget is not filled in, empty, not a string, or contains characters that a Slurm account name cannot have. | Set it to your budget; quote it if it is a number or yes/no/true/false. |
 | `missing required key '…'` | A required key is missing (or misspelled). The message names its full yaml location, e.g. `jobs[0].slurm.nodes`. | Add the key; see [The run_details yaml](The-run_details-yaml.md). |
+| `missing required key 'cluster.userid'` (or `'paths.homefolder'`, `'paths.production'`) | The yaml was written before these keys existed. | Add them, as in `run_details/example.yaml`: your login name, an absolute home folder, and `production: false`. |
+| `cluster.userid must be your login name …` / `cluster.userid '…' must be a login name …` | Not a string (quote digits), empty, or with characters other than letters, digits, `_`, `.` and `-`. | Set it to your login name. |
+| `paths.production must be a boolean (true/false), got …` | A quoted `"false"`, a number, or nothing. | Write `production: true` or `production: false`, unquoted. |
+| `… unknown placeholder {…}` / `… has unbalanced curly braces …` / `… literal curly braces …` / `… without '!r'` / `… only {cfg} may have a format spec …` | Curly braces in a path that are not one of the [placeholders](The-run_details-yaml.md#placeholders-in-paths), e.g. a misspelled `{homefolder}`. | Fix the path. |
+| `… may not use {date}: this path is only read, …` (or `{timestamp}`) | A path that a job only reads, such as `gauge_config_file`, contains the time of generation, which can never match the files of an earlier run. | Write the actual date or time into the path. |
+| `… may not use {cfg}: the home folder is the same for every config number` / `paths.homefolder must be an absolute path …` | `paths.homefolder` breaks one of its rules. | Make it an absolute path without `{cfg}`. |
+| `… ends in '/': it must name a file (or a file stub), not a folder` | A file name or stub ends in `/`. | Add the file name, e.g. `…/eigvecs/{cfg}/eigenvector`. |
+| `ensemble.name '…' is used in a path ({ensemble_name}), so it must be a plain folder name …` (or `cluster.account`) | The value would add a folder level, climb out of one, or put special characters into a path. | Use only letters, digits, `_`, `.` and `-`, or don't use the placeholder. |
+| `paths.production is true, so … must be '…' (here '…'), got '…'` | In production mode, this path is fixed. | Write the path shown, e.g. by copying it from [Production mode](The-run_details-yaml.md#production-mode), or set `production: false`. |
+| `paths.production is true, so jobs[…] (a checks job) is not allowed: …` (or `merge`) | Production runs only have `perams` and `gen_perams` jobs. | Run checks and merges from a yaml with `production: false`. |
+| `paths.gauge_config_file: … gauge configuration(s) do not exist:` and a list | An absolute gauge configuration is missing for these config numbers. Nothing was written. | Fix `gauge_config_file` or the config numbers. |
+| `cannot create the folder …: Permission denied` | `generate_jobs.py` cannot create a folder that a job writes into. Often a wrong `paths.homefolder`, `cluster.account` or `cluster.userid`, e.g. still `example.yaml`'s `/p/scratch/account/user/homefolder`. | Fix the path; no job file has been written. |
+| `… should be a folder, but it is a file` | A file is in the way of a folder a job writes into. | Move the file, or choose another path. |
+| `Warning: cluster.userid is '…', but you are logged in as '…' …` | A path uses `{userid}`, which names someone else. | Fix `cluster.userid`, unless that is intended. |
+| `Warning: … reads from …, which does not exist (no job of this yaml writes there) …` | A `checks` or `merge` job reads from an absolute folder that is missing. | Check the path, and run the job that writes there first. |
 | `missing required key 'ensemble.eigensolver' - needed by jobs[…] (perams job), …` | A `perams` or `gen_perams` job needs the eigensolver settings. | Add the block (see [`ensemble.eigensolver`](The-run_details-yaml.md#ensembleeigensolver)). |
 | `paths.gauge_config_file must contain a '{cfg}' placeholder` | The path has no literal `{cfg}`. | Add it, e.g. `cfg_{cfg}.lime`. |
 | `paths: exactly one of 'cfg' or 'cfg_range' is required` (or `allowed, not both`) | Without `--cfg`/`--cfg-range`, the yaml needs exactly one of the two. | Fix `paths`, or pass an override. |
@@ -54,7 +69,7 @@ with `2>&1 | tee full-output.log`.
 | `Warning: this quda_laph build doesn't match either known schema signature exactly …` | One of the two probed names is in the binary, the other is not. | See [Build variant detection](Build-variant-detection.md#probing-the-binary). |
 | `Found an existing job directory: …`, then `Overwrite it and continue? [y/N]` | The job was generated before. | Answer `y`, or pass `--overwrite`. |
 | a Python `EOFError` at that prompt | No terminal to answer from. | Pass `--overwrite`. |
-| a Python `KeyError`, `IndexError` or `ValueError` while writing a job | A stub name contains curly braces other than `{cfg}`, or a value the XML cannot hold. | Fix the name or value. |
+| a Python `ValueError` `… is not well-formed XML …` | A yaml value the XML cannot hold (e.g. a control character). Nothing was written: every file is rendered before any is written. | Fix the value. |
 | `Warning: … have no effect on this quda_laph build (ccmake_compat) - …` | Options that only `develop` reads. | Nothing to do, or build `develop` (see [Job types](Job-types.md#differences-between-the-quda_laph-builds)). |
 
 ## Submitting jobs
@@ -64,6 +79,7 @@ with `2>&1 | tee full-output.log`.
 | `The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):` | `run_jobs.py` resolved jobs that `generate_jobs.py` did not write: another yaml, another `--cfg`/`--cfg-range`, or a job added since. | Run `generate_jobs.py` with the same options first. |
 | `submit_job.sh failed for … (exit …) - aborting batch.` | `sbatch` refused the job (its own message is printed just before), e.g. for an account, partition or time limit it does not accept. The jobs before it were submitted. | Fix the yaml, generate again, and submit the remaining jobs. |
 | `Warning: could not parse a job id from sbatch's output for …` | `sbatch` printed something unexpected. The job was submitted, but has no run-log header. | Check `squeue`; its run log is still written on the compute node. |
+| `Warning: cannot tell the run directory of …: its submit_job.sh predates the RUN_DIR line …` | The job was generated before `submit_job.sh` printed its run directory, and `paths.output_dir` uses `{date}`/`{timestamp}`. The job was submitted, but has no run-log header. | Generate the jobs again before submitting them. |
 | `fyn: command not found` | `~/.local/bin` is not on `PATH`. | See [Installing fyn](Running-quda_laph-jobs.md#installing-fyn). |
 
 ## While or after a job runs
