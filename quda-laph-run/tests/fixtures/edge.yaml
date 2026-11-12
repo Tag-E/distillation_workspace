@@ -13,9 +13,14 @@
 #     verbosity "full" that does not trigger one;
 #   - gen_perams tasks with use_multi_src_inverter false and absent, insertion_times lists,
 #     an unquoted integer gamma (1), no/explicit/ranged source indices, report_gflops, a job
-#     without smear_quark_field and without slurm.time (-> the "00:10:00" default).
+#     without smear_quark_field and without slurm.time (-> the "00:10:00" default);
+#   - testing_mode true (subsets everywhere), including a backward gen computation
+#     (source_time > sink_time) that selects nothing, i.e. the full default set even in
+#     testing mode (no insertion-time or eigvec tags written).
 #
 # The paths below never have to exist: the test only renders text from them.
+
+testing_mode: true
 
 cluster:
   account: edge.proj-1
@@ -167,6 +172,7 @@ jobs:
           computations:
             - {source_time: 3, sink_time: 9, insertion_times: [4, 5, 8]}
             - {source_time: 3, sink_time: 9, insertion_time_min: 4, insertion_time_max: 8, indices: [1, 2]}
+            - {source_time: 9, sink_time: 3}
       - file_list:
           file_name_stub: "gp2_{cfg}"
           min_file_number: 0

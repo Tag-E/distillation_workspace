@@ -14,12 +14,19 @@
       there is no <PrintCoefficients/> - coefficients are printed only at verbosity "full".
       print_coefficients without "full" is therefore dropped, and
       scripts/render.py:warn_ignored_options() says so on stderr.
+
+  Testing mode (`testing_mode`, the yaml's top-level switch): since quda_laph commit 5a27c74 the
+  task computes all source LapH eigenvectors by default, and a subset is honoured only with
+  <TestingMode>true</TestingMode>, a direct child of <Task>. The tag is written for every variant
+  when testing_mode is true, and left out otherwise (quda_laph's default is false). Builds without
+  testing mode (develop and ccmake_compat upstream) look tags up by name and simply ignore it -
+  they compute any subset anyway - and scripts/schema.py applies the same rules for every build.
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 {% from "input_file_xml_imports/inverter_info.xml.jinja" import inverter_info %}
 {% from "input_file_xml_imports/computation_sets.xml.jinja" import computation_set %}
 
-{% macro laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg) %}
+{% macro laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg, testing_mode) %}
 <Task>
   <Name>LAPH_QUARK_PERAMBULATORS</Name>
   <QuarkPerambulatorInfo>
@@ -47,6 +54,10 @@
   {% if task.get("print_coefficients") %}
   <PrintCoefficients/>
   {% endif %}
+  {% endif %}
+  {# Allows a subset of source eigenvectors (see the header); for every variant. #}
+  {% if testing_mode %}
+  <TestingMode>true</TestingMode>
   {% endif %}
 </Task>
 {% endmacro %}

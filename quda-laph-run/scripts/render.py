@@ -204,10 +204,16 @@ def render_input_xml(config: dict, job: dict, cfg: int, variant: str) -> str:
 
     First prints the warnings from warn_ignored_options(), then renders
     jinja_templates/input_file.xml.jinja, then normalizes the result with _normalize_xml().
+
+    The template also gets `testing_mode`, the yaml's top-level switch read through
+    schema.testing_mode() (so that its default, false, is defined in one place only): when it is
+    true, every perambulator task gets a <TestingMode>true</TestingMode> tag.
     """
     warn_ignored_options(job, variant)
     template = _XML_ENV.get_template("input_file.xml.jinja")
-    rendered = template.render(config=config, job=job, cfg=cfg, variant=variant)
+    rendered = template.render(
+        config=config, job=job, cfg=cfg, variant=variant, testing_mode=schema.testing_mode(config)
+    )
     return _normalize_xml(rendered)
 
 

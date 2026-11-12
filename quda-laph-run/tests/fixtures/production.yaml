@@ -11,6 +11,12 @@
 #   - {ensemble_name} in the (unconstrained) gauge configuration path.
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
+# No testing_mode key, so it is false (and true would be refused in production): every perambulator computation
+# must cover the full set. Two forms are exercised for each job type: no selection keys at all (no selection tags
+# in the XML, quda_laph's defaults), and selection keys that spell out exactly the full set (accepted, as by
+# quda_laph, and written as given) - 16 eigenvectors here, and for the backward gen computation (20 -> 12) every
+# insertion time from 12 to 20.
+#
 # The paths below never have to exist: the tests only render text from them.
 
 cluster:
@@ -75,6 +81,7 @@ jobs:
           num_eigs_in_project_batch: 4
           computations:
             - {source_time: 0, index_min: 0, index_max: 15}
+            - {source_time: 24}
 
   - type: gen_perams
     slurm:
@@ -99,6 +106,6 @@ jobs:
           num_sinks_before_project: 8
           num_sinks_in_project_batch: 8
           num_eigs_in_project_batch: 8
-          insertion_gammas: ["gamma4"]
           computations:
-            - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10}
+            - {source_time: 0, sink_time: 12}
+            - {source_time: 20, sink_time: 12, insertion_time_min: 12, insertion_time_max: 20, index_min: 0, index_max: 15}

@@ -109,7 +109,8 @@ distillation_workspace/
 │   │   ├── submit_job.sh.jinja
 │   │   └── run_log_header.log.jinja
 │   ├── tests/                 # regression tests: fixture yamls + golden outputs of every template,
-│   │                          # and the rules about paths (test_path_policy.py)
+│   │                          # the rules about paths (test_path_policy.py) and the build probes
+│   │                          # (test_repo_paths.py)
 │   ├── run_details/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)

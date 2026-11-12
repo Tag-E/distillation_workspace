@@ -99,6 +99,9 @@
         <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
         <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
       </Computation>
+      <Computation>
+        <SourceTime>24</SourceTime>
+      </Computation>
     </ComputationSet>
   </Task>
 </QudaLaph>
@@ -292,14 +295,17 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
-      <InsertionGammas>
-        <Gamma>gamma4</Gamma>
-      </InsertionGammas>
       <Computation>
         <SourceTime>0</SourceTime>
         <SinkTime>12</SinkTime>
-        <InsertionTimeMin>2</InsertionTimeMin>
-        <InsertionTimeMax>10</InsertionTimeMax>
+      </Computation>
+      <Computation>
+        <SourceTime>20</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimeMin>12</InsertionTimeMin>
+        <InsertionTimeMax>20</InsertionTimeMax>
+        <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
   </Task>
@@ -491,6 +497,9 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
         <SourceTime>0</SourceTime>
         <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
         <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+      </Computation>
+      <Computation>
+        <SourceTime>24</SourceTime>
       </Computation>
     </ComputationSet>
   </Task>
@@ -685,14 +694,17 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
-      <InsertionGammas>
-        <Gamma>gamma4</Gamma>
-      </InsertionGammas>
       <Computation>
         <SourceTime>0</SourceTime>
         <SinkTime>12</SinkTime>
-        <InsertionTimeMin>2</InsertionTimeMin>
-        <InsertionTimeMax>10</InsertionTimeMax>
+      </Computation>
+      <Computation>
+        <SourceTime>20</SourceTime>
+        <SinkTime>12</SinkTime>
+        <InsertionTimeMin>12</InsertionTimeMin>
+        <InsertionTimeMax>20</InsertionTimeMax>
+        <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+        <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
   </Task>

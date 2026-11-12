@@ -23,6 +23,7 @@ extension `.yaml` counts, not `.yml`.
 
 ```yaml
 verbosity: none            # optional
+testing_mode: false        # optional: true allows subsets of the perambulators, for test runs
 
 cluster:                   # where and how the jobs run
   account: my_budget
@@ -61,7 +62,7 @@ The yaml is read with PyYAML, which follows yaml 1.1. A few values are not what 
 - **No leading zeros on numbers.** `cfg: 0042` is read as the octal number 34.
 - **Quote names that look like numbers or booleans.** Unquoted `yes`, `no`, `true`, `false`, `on`, `off` are
   booleans and digits are integers. For `cluster.account` and `cluster.userid`, the check tells you to quote it.
-  Conversely, `paths.production` must be an unquoted `true` or `false`.
+  Conversely, `paths.production` and `testing_mode` must be an unquoted `true` or `false`.
 - **Typos are not reported.** Keys that the tools do not know are ignored, without a warning. A misspelled
   optional key (e.g. `gpu_monitr`) therefore silently keeps its default. Misspelled *required* keys are caught,
   because the correct key is then missing.
@@ -138,6 +139,7 @@ would hide a typo.
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `verbosity` | no | `none` | quda_laph's default verbosity, written as the root `<Verbosity>` of the input XML. Tasks can override it with their own `verbosity`. |
+| `testing_mode` | no | `false` | A boolean. `true` lets `perams` and `gen_perams` jobs compute subsets of the perambulators, for test runs; see [Testing mode](#testing-mode). Not allowed in [production mode](#production-mode). |
 | `cluster` | yes | | below |
 | `paths` | yes | | below |
 | `ensemble` | yes | | below |
@@ -205,6 +207,9 @@ every production run is organized the same way:
 Only `perams` and `gen_perams` jobs are allowed: `checks` and `merge` jobs are refused. (All production
 perambulators of a config go to one file list, so there is nothing to merge.)
 
+[`testing_mode`](#testing-mode) must be `false` (or left out): production runs compute the full set of
+(generalized) perambulators. `testing_mode: true` together with `production: true` is refused.
+
 A path matches when it names the same file. It may be written with the placeholders, as in the table, or spelled
 out (`/p/scratch/my_project/doe1/production/binary_data/…`), and a doubled or trailing `/` makes no difference.
 `{cfg}` must be written exactly as in the table, though, not e.g. `{cfg:04d}`. The other paths
@@ -231,6 +236,46 @@ yaml key holds what is listed in `JOB_PATH_FIELDS`, in the same file.
 
 Then update the table above and `quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
 [Testing](Testing.md#the-tests-of-quda-laph-run)).
+
+## Testing mode
+
+Since quda_laph commit `5a27c74`, the perambulator tasks compute the **full set** unless their input selects
+less. For each computation this is:
+
+| Job type | Computed by default: the full set | Keys that select less |
+| --- | --- | --- |
+| `perams` | all `number_laph_eigvecs` source LapH eigenvectors of the source time | `indices`, or `index_min` and `index_max` |
+| `gen_perams` | all source LapH eigenvectors, every insertion time from `min(source_time, sink_time)` to `max(source_time, sink_time)`, and all 16 Dirac matrices $`{\gamma_1^i \gamma_2^j \gamma_3^k \gamma_4^l}`$ | `indices`/`index_min`/`index_max`, `insertion_times`/`insertion_time_min`/`insertion_time_max`, and `insertion_gammas` |
+
+The details of the keys are on [Job types](Job-types.md#computations) and
+[Generalized perambulators](Generalized-perambulators.md#rules). Whether they may select less is decided by the
+top-level key `testing_mode`, a yaml boolean:
+
+- **`false`, the default.** Leave the selection keys out, and every computation is the full set. If they are given
+  anyway, they must select exactly the full set, e.g. `index_min: 0, index_max: 31` with 32 eigenvectors, or the 16
+  default matrices in their default order: quda_laph accepts these too. Anything else stops `generate_jobs.py` and
+  `run_jobs.py` with a message naming the key, e.g.
+
+  ```text
+  jobs[1].perambulator_tasks[0].computation_set.computations[0]: selects 3 of the 32 source LapH eigenvectors - that is only allowed with the top-level 'testing_mode: true' (without these keys the full set is computed, the default); remove 'indices'/'index_min'/'index_max', or set testing_mode: true for a test run
+  ```
+
+- **`true`.** The keys may select subsets, e.g. for a short test run. Every `LAPH_QUARK_PERAMBULATORS` and
+  `LAPH_GENER_PERAMBULATORS` task of the input XML then gets `<TestingMode>true</TestingMode>`, without which
+  quda_laph refuses a subset; it prints a `TESTING MODE is ON` banner into the job's log. `generate_jobs.py` prints
+  `Testing mode: on` and warns that the output files may not hold the full set.
+
+More about it:
+
+- It is refused in [production mode](#production-mode).
+- `checks` jobs do not depend on it: `LAPH_CHECK_PERAMBULATORS` only reads files, so it may check any subset, and
+  each of its checks still names its eigenvectors. `merge` jobs have no selection at all.
+- quda_laph builds without testing mode (upstream `develop` and `ccmake_compat`) ignore the tag, and compute
+  whatever is selected: `perams` jobs run on every build, with the same rules applied by `generate_jobs.py`.
+  `gen_perams` jobs need a build from commit `5a27c74` on (see
+  [Generalized perambulators](Generalized-perambulators.md#which-quda_laph-builds-can-run-them)).
+- The switch only exists in the yaml: run the jobs of a test with a yaml of its own, with its own output stubs, so
+  that their partial files never mix with production data.
 
 ## `ensemble`
 
@@ -317,6 +362,8 @@ The checks cover:
 
 - the `cluster.account` rules, `cluster.partition`, `cluster.userid`, `paths.homefolder`, `paths.production`,
   `paths.gauge_config_file` (with `{cfg}`) and `paths.output_dir`;
+- `testing_mode`: a boolean, not `true` in production mode, and the only way for a `perams` or `gen_perams` job to
+  select less than the full set (see [Testing mode](#testing-mode));
 - every path: its [placeholders](#placeholders-in-paths) and where they are used, and in
   [production mode](#production-mode) the production layout and job types;
 - every required `ensemble` key, the lattice extents, the number of eigenvectors, `exponential_clover`, and the

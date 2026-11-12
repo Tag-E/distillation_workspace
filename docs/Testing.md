@@ -5,7 +5,7 @@ system `python3`:
 
 | Tests | Where to run them | Checks |
 | --- | --- | --- |
-| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation and the rules about paths |
+| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation, the rules about paths and the probes of the quda_laph build |
 | `tests/test_docs.py` | the root of the repository | these documentation pages |
 
 The build scripts have no automated tests: they need the cluster, its modules and its GPUs.
@@ -23,12 +23,15 @@ They need `pyyaml` and `jinja2`, like the scripts (see
 [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing else: no quda_laph build, no
 SLURM.
 
-Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py` or `scripts/path_policy.py`.
+Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py` or
+`scripts/repo_paths.py`.
 
 ### `test_render.py`
 
-For the three fixture yamls in `tests/fixtures/` (`full.yaml`; `edge.yaml`, with the optional keys and edge cases;
-and `production.yaml`, with production mode and the placeholders of the paths) and both quda_laph variants
+For the three fixture yamls in `tests/fixtures/` (`full.yaml`, in testing mode with subset selections; `edge.yaml`,
+with the optional keys and edge cases, also in testing mode; and `production.yaml`, with production mode, the
+placeholders of the paths, and only full-set computations, with and without selection keys) and both quda_laph
+variants
 (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
 the SLURM script, `submit_job.sh`, the run-log header, and the warnings printed while rendering. The paths are
 filled in as `generate_jobs.py` does it. `checks` and `merge` jobs are rendered for `develop` only, since only it
@@ -36,8 +39,9 @@ can run them. The result is compared byte for byte with `tests/golden/<fixture>.
 prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
 independent of where and when the test runs.
 
-It also checks that `run_details/example.yaml` renders, the name and content of a run-log file, and the float
-formatting of `xml_text()`.
+It also checks that `run_details/example.yaml` renders, that `<TestingMode>true</TestingMode>` is written into
+exactly the perambulator tasks in testing mode (and nowhere otherwise) and no selection tag is written that the yaml
+does not ask for, the name and content of a run-log file, and the float formatting of `xml_text()`.
 
 If a change of the output is intended, rewrite the golden files, then review the change with `git diff` before
 committing it:
@@ -58,7 +62,19 @@ key of the fixture yamls in turn, and every yaml that `scripts/schema.py` still 
 variants. If a template starts reading a new key, this test fails until the key is either required in
 `schema.py` or read with a default (`.get("key", default)`) in the template.
 
-It also pins down the messages for the ensemble keys and the rules of `ensemble.eigensolver`.
+It also pins down the messages for the ensemble keys and the rules of `ensemble.eigensolver`, and the rules of
+[testing mode](The-run_details-yaml.md#testing-mode): the key itself (a boolean, default `false`, refused in
+production mode), and, without it, which selections of source eigenvectors, insertion times and Dirac matrices are
+refused as subsets and which are accepted as the full set, as quda_laph decides it.
+
+### `test_repo_paths.py`
+
+The probes of the installed quda_laph binary that decide whether a job type can run (see
+[Build variant detection](Build-variant-detection.md#the-gen_perams-probes)). Small fake binaries, holding the
+probed names the way an optimized build stores them, stand in for real builds: a `gen_perams` job is accepted with
+the current version of `LAPH_GENER_PERAMBULATORS`, and refused, with the right message, without the task, with the
+version from before commit `beacecc`, and with the one from before commit `5a27c74`; a `perams` job runs on any
+build. It only needs Python's standard library.
 
 ### `test_path_policy.py`
 

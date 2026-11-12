@@ -7,13 +7,25 @@
 #
 # This file exercises all four job types (the checks/perams/merge/gen_perams XML shapes, and
 # the checks job's two SourceLaphEigvecIndices/IndexMin+IndexMax variants), so it also doubles
-# as a concrete worked example. A few optional keys are not used here (a job's `name`,
-# slurm.job_name, the inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
+# as a concrete worked example. Its perams and gen_perams jobs compute the full set (the
+# default, testing_mode false); the subset selections that need testing_mode: true are shown as
+# comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the
+# inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
 # docs/The-run_details-yaml.md and docs/Job-types.md list every key.
 
 # Root-level <Verbosity> in the generated XML (the QUDA-wide default; individual tasks can
 # still set their own <Verbosity> to override this). Optional - defaults to "none" if omitted.
 verbosity: none
+
+# Optional, true or false (unquoted), default false. The perambulator tasks compute the FULL set
+# by default: all source LapH eigenvectors (perams and gen_perams) and, for gen_perams, also every
+# insertion time between source_time and sink_time and all 16 Dirac matrices
+# gamma1^i gamma2^j gamma3^k gamma4^l. Keep it false for real runs: the selection keys marked
+# "testing_mode: true only" below are then left out, or must select exactly the full set.
+# true allows subsets (e.g. for a short test run): every perams/gen_perams task gets
+# <TestingMode>true</TestingMode>, and generate_jobs.py warns that the output files may not hold
+# the full set. Refused with paths.production: true. See docs/The-run_details-yaml.md#testing-mode.
+testing_mode: false
 
 cluster:
   # Required: the budget (compute project) the core hours are billed to. Written into the job
@@ -159,11 +171,17 @@ jobs:
           num_sinks_in_project_batch: 4
           num_eigs_in_project_batch: 4
           computations:
-            # source_time must be in [0, T-1] (T = lattice_extents[3]) and each of `indices` in
-            # [0, number_laph_eigvecs-1] - generate_jobs.py checks both, as quda_laph would
-            # reject them. An index_min/index_max range is clamped to the eigenvectors that exist.
-            - {source_time: 8, indices: [24, 27, 28]}
-            - {source_time: 12, index_min: 29, index_max: 31}
+            # source_time must be in [0, T-1] (T = lattice_extents[3]) - generate_jobs.py checks
+            # it, as quda_laph would reject it. With no other key, a computation is the FULL
+            # perambulator of its source time: all number_laph_eigvecs source eigenvectors.
+            - {source_time: 8}
+            - {source_time: 12}
+            # testing_mode: true only - a subset of the source eigenvectors, as a list (each in
+            # [0, number_laph_eigvecs-1]) or an inclusive range (index_min must be a valid index,
+            # index_max is clamped to the last one). Without testing mode these keys are accepted
+            # only when they select every eigenvector (e.g. index_min: 0, index_max: 31).
+            # - {source_time: 8, indices: [24, 27, 28]}
+            # - {source_time: 12, index_min: 29, index_max: 31}
       - file_list:
           file_name_stub: quark_perambs_{cfg}
           min_file_number: 0
@@ -182,8 +200,10 @@ jobs:
           num_sinks_in_project_batch: 4
           num_eigs_in_project_batch: 4
           computations:
-            - {source_time: 8, indices: [12, 17, 25]}
-            - {source_time: 12, index_min: 26, index_max: 28}
+            # Other source times than the first task: the same ones would only find their
+            # records already on file (quda_laph skips them).
+            - {source_time: 16}
+            - {source_time: 20}
 
   - type: merge
     # Consolidates separate perambulator output stubs from prior `perams` sub-jobs into one
@@ -246,9 +266,10 @@ jobs:
           max_file_number: 1000
         perambulator_file_list:
           # Required. The task also computes the ordinary perambulators with the same
-          # inversions - tau(.,source_time) for the requested source eigvecs, and
-          # tau(.,sink_time) for all eigvecs whenever the sink leg is inverted - and writes
-          # them here, in the same format as a perams job (so checks/merge jobs can read them).
+          # inversions - tau(.,source_time) for the computed source eigvecs (all of them unless
+          # testing_mode selects fewer), and tau(.,sink_time) for all eigvecs whenever the sink
+          # leg is inverted - and writes them here, in the same format as a perams job (so
+          # checks/merge jobs can read them).
           # This may be the same stub as a perams job's file_list (e.g. quark_perambs_{cfg}):
           # records already on file are kept, not recomputed. But then never run the two jobs
           # for the same config at the same time - both would write to the same files.
@@ -274,18 +295,28 @@ jobs:
           # eigenvectors per tile (1 .. number_laph_eigvecs).
           num_sinks_in_project_batch: 8
           num_eigs_in_project_batch: 8
-          # Inserted Dirac matrices G, each a product of factors read left to right, from:
-          # 1 gamma1 gamma2 gamma3 gamma4 gamma5 gammax gammay gammaz gammat gamma0(=gamma4).
-          # Dirac-Pauli basis, gamma5 = gamma4 gamma1 gamma2 gamma3. The list order defines
-          # the gamma index in the output files; the same matrix may not appear twice.
-          insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
+          # testing_mode: true only - the inserted Dirac matrices G. Without this key (the
+          # default) quda_laph uses all 16 G = gamma1^i gamma2^j gamma3^k gamma4^l, stored with
+          # gamma index g = i + 2j + 4k + 8l. Each entry is a product of factors read left to
+          # right, from: 1 gamma1 gamma2 gamma3 gamma4 gamma5 gammax gammay gammaz gammat
+          # gamma0(=gamma4). Dirac-Pauli basis, gamma5 = gamma4 gamma1 gamma2 gamma3. The list
+          # order defines the gamma index in the output files; the same matrix may not appear
+          # twice. Without testing mode the key is accepted only if it lists the 16 defaults in
+          # that order.
+          # insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
           computations:
-            # Every time must be in [0, T-1] (T = lattice_extents[3]). Insertion times are
-            # either a list (insertion_times) or an inclusive range (insertion_time_min/max).
-            # Source eigvecs: indices, or index_min+index_max, or neither for all of them.
-            # Consecutive computations with the same sink_time (and insertion times contained
-            # in the first one's) reuse the 4*nev sink-side inversions. Ordinary perambulators
-            # written by these two: source time 0 with eigvecs 0-31 (source legs) and source
-            # time 12 with all eigvecs (sink leg).
-            - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}
-            - {source_time: 0, sink_time: 12, insertion_times: [2, 4, 6, 8, 10], index_min: 16, index_max: 31}
+            # source_time and sink_time must be in [0, T-1] (T = lattice_extents[3]). With no
+            # other key, a computation is the FULL set, at no extra inversion cost: all 16 Dirac
+            # matrices, every insertion time from min(source_time, sink_time) to
+            # max(source_time, sink_time) (here 0..12, 13 times), and all source eigvecs. The
+            # ordinary perambulators written alongside: source time 0 (source leg) and source
+            # time 12 (sink leg), all eigvecs. Computations with the same sink_time share the
+            # 4*nev sink-side inversions (quda_laph sorts them by sink_time and keeps the
+            # union of their insertion times in memory).
+            - {source_time: 0, sink_time: 12}
+            # testing_mode: true only - subsets: insertion times as a list (insertion_times) or
+            # an inclusive range (insertion_time_min/max), any times in [0, T-1]; source eigvecs
+            # as in the perams job (indices, or index_min+index_max). Without testing mode these
+            # keys are accepted only when they select exactly the default set.
+            # - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}
+            # - {source_time: 0, sink_time: 12, insertion_times: [2, 4, 6, 8, 10], index_min: 16, index_max: 31}

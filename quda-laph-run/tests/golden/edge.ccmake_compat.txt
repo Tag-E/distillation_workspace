@@ -139,6 +139,7 @@
         <SourceLaphEigvecIndexMax>99</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -188,6 +189,7 @@
         <SourceLaphEigvecIndices>7</SourceLaphEigvecIndices>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/peramsMG_cfg0007/in_job_peramsMG_cfg0007.sh =====
@@ -411,9 +413,14 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
         <InsertionTimeMax>8</InsertionTimeMax>
         <SourceLaphEigvecIndices>1 2</SourceLaphEigvecIndices>
       </Computation>
+      <Computation>
+        <SourceTime>9</SourceTime>
+        <SinkTime>3</SinkTime>
+      </Computation>
     </ComputationSet>
     <PrintCoefficients />
     <ReportGflops />
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_GENER_PERAMBULATORS</Name>
@@ -476,6 +483,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </Computation>
     </ComputationSet>
     <Verbosity>none</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg0007/in_job_gen_perams_cfg0007.sh =====

@@ -59,12 +59,21 @@ A job type the build cannot run is refused before anything is written, with a me
 
 ### The `gen_perams` probes
 
-For `gen_perams` jobs, `generate_jobs.py` probes the binary twice more, whatever the variant:
+For `gen_perams` jobs, `generate_jobs.py` probes the binary three times more, whatever the variant, and refuses the
+jobs at the first probe that fails:
 
 1. for `LAPH_GENER_PERAM`, the first 16 bytes of the task name: without it, the build does not have the task;
 2. for `PerambulatorFile`, the first 16 bytes of the `PerambulatorFileListInfo` tag, which only the version of the
    task from quda_laph commit `beacecc` on contains: without it, the build has the older version, which cannot
-   read the XML these tools write.
+   read the XML these tools write;
+3. for `TestingMode`, the tag of the version from quda_laph commit `5a27c74` on, which computes the full set by
+   default and allows subsets only in [testing mode](The-run_details-yaml.md#testing-mode): without it, the build
+   requires `<InsertionGammas>` and the insertion times, which the generated XML leaves out unless the yaml selects
+   them. The name is shorter than 16 bytes, so it is searched for whole; it also occurs inside long error messages
+   of that version, which the compiler keeps in one piece.
+
+`perams` jobs need no such probe: every build computes all source eigenvectors when no index is given, and a build
+without testing mode ignores the `<TestingMode>` tag.
 
 See [Generalized perambulators](Generalized-perambulators.md#which-quda_laph-builds-can-run-them).
 

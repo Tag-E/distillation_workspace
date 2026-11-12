@@ -22,11 +22,20 @@ LAPH_GENER_PERAMBULATORS (generalized perambulators, 'gen_perams' jobs), added o
 branch based on develop. Its presence is probed on its own (see require_task_supported()),
 because it says nothing about which schema variant the rest of the build follows.
 
-That task's input changed on the private branch itself: since quda_laph commit beacecc it
-also computes the ordinary perambulators and needs a <PerambulatorFileListInfo> block, which
-the earlier version of the task cannot read (it aborts on the second <FileListInfo>). The
-generator only writes the newer input, so a build of the task is also probed for the
-literal "PerambulatorFileListInfo", which only the newer version contains.
+That task's input changed on the private branch itself, twice, and the generator only writes
+the newest input, so a build of the task is also probed for one literal per change:
+  - since quda_laph commit beacecc it also computes the ordinary perambulators and needs a
+    <PerambulatorFileListInfo> block, which the earlier version of the task cannot read (it
+    aborts on the second <FileListInfo>): probed with "PerambulatorFileListInfo";
+  - since quda_laph commit 5a27c74 it computes the full set by default (all 16 Dirac matrices,
+    all insertion times between source and sink, all source eigenvectors) and reads
+    <TestingMode>. The generator leaves out <InsertionGammas> and the insertion times when the
+    yaml does not select them, which the earlier versions reject ("Must have one
+    <InsertionGammas> tag", "Each <Computation> needs <InsertionTimes> ..."): probed with
+    "TestingMode".
+The LAPH_QUARK_PERAMBULATORS task of 'perams' jobs needs no such probe: every build (develop,
+ccmake_compat and the private branches) computes all source eigenvectors when no index tag is
+given, and a build without testing mode ignores <TestingMode> and computes any subset anyway.
 """
 import os
 import subprocess
@@ -139,9 +148,10 @@ _EXTRA_TASKS = {
 
 
 # Literals that must ALSO be in the binary for an extra task's input layout to be the one the
-# XML templates write (jinja_templates/input_file_xml_imports/task_*.xml.jinja), mapped to a
-# short description of the version that introduced it.
-# Checked only after the task name itself was found.
+# XML templates write (jinja_templates/input_file_xml_imports/task_*.xml.jinja). Each job type
+# maps to a tuple of (literal, short description of the version that introduced it) pairs,
+# oldest change first. They are checked in that order, only after the task name itself was
+# found, and the first one missing refuses the job type.
 #
 # "PerambulatorFileListInfo": the wrapper tag of the ordinary perambulator file list, which
 # LAPH_GENER_PERAMBULATORS requires since quda_laph commit beacecc ("Compute ordinary
@@ -150,11 +160,30 @@ _EXTRA_TASKS = {
 # "PerambulatorFile", occur nowhere in the earlier version of the task (commit 49eb768) nor
 # on develop, ccmake_compat or main (checked with git grep), so a build that has the task but
 # lacks this literal has the earlier input layout.
+#
+# "TestingMode": the task flag that quda_laph commit 5a27c74 ("Compute the full set of
+# (generalized) perambulators by default; subsets only in testing mode") introduced, together
+# with the defaults the templates now rely on (no <InsertionGammas>, no insertion times). The
+# literal is only 11 bytes, so the probe is the whole of it (see _literal_probe()). It occurs
+# in that version's source 31 times, among them inside long message literals passed as later
+# arguments of make_str() (e.g. make_str(taskname, ": <TestingMode> must contain true or
+# false")). make_str() takes those by reference, so the compiler keeps them in one piece: a
+# RELEASE build from before 5a27c74 stores its literals of the same kind whole too (e.g.
+# " ... will not overwrite so computation aborted", checked with grep -a). It occurs nowhere in
+# commits beacecc and 49eb768, nor on develop, ccmake_compat, main or private-work (checked with
+# git grep), and that same pre-5a27c74 build does not contain it.
 _EXTRA_TASK_LAYOUT_PROBES = {
     "gen_perams": (
-        "PerambulatorFileListInfo",
-        "the version that also computes the ordinary perambulators and needs "
-        "<PerambulatorFileListInfo> (quda_laph commit beacecc or later)",
+        (
+            "PerambulatorFileListInfo",
+            "the version that also computes the ordinary perambulators and needs "
+            "<PerambulatorFileListInfo> (quda_laph commit beacecc or later)",
+        ),
+        (
+            "TestingMode",
+            "the version that computes the full set (all Dirac matrices, insertion times and "
+            "source eigenvectors) by default and reads <TestingMode> (quda_laph commit 5a27c74 or later)",
+        ),
     ),
 }
 
@@ -198,10 +227,11 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
 
     # The task is there; now check that it reads the input layout the XML templates write.
     # An older build of the task would only fail at run time, after the queue wait and the
-    # smearing tasks, so it is refused here instead.
-    layout_probe = _EXTRA_TASK_LAYOUT_PROBES.get(job_type)
-    if layout_probe and not binary_contains(exec_path, layout_probe[0]):
-        literal, version = layout_probe
+    # smearing tasks, so it is refused here instead. The probes are tried oldest change first,
+    # and the first literal missing names the version that is needed.
+    for literal, version in _EXTRA_TASK_LAYOUT_PROBES.get(job_type, ()):
+        if binary_contains(exec_path, literal):
+            continue
         print(
             f"This quda_laph build has an older version of {task_name} than '{job_type}' jobs need.\n"
             f"They need {version};\n"

@@ -8,6 +8,12 @@
   number of eigenvectors, as quda_laph itself would. Conventions: see the header of
   ../input_file.xml.jinja.
 
+  Selections are optional (quda_laph commit 5a27c74): a selection tag is written only when the
+  yaml gives the key, and without it quda_laph computes the full set - all source eigenvectors,
+  and for generalized perambulators also every insertion time between source and sink and all
+  16 Dirac matrices. Whether a given selection is allowed (a subset needs the yaml's
+  testing_mode) was decided by schema.py, so these macros write whatever the yaml holds.
+
   The helper macros come first: a macro can only call macros defined above it in its file.
 #}
 
@@ -15,14 +21,16 @@
   One source of an ordinary perambulator: a <Computation> (perams) or a <Check> (checks),
   the tag name being passed in as `tag`. The source LapH eigenvectors are either an explicit
   list (`indices` -> "12 17 23") or an inclusive range (index_min/index_max; quda_laph
-  clamps it to the eigenvectors that exist) - schema.py ensures exactly one of the two.
+  clamps it to the eigenvectors that exist), or - for a <Computation> only - neither, which
+  means all eigenvectors. schema.py ensures at most one of the two, and exactly one for a
+  <Check>.
 #}
 {% macro source_eigvec_entry(tag, entry) %}
 <{{ tag }}>
   <SourceTime>{{ entry.source_time }}</SourceTime>
   {% if "indices" in entry %}
   <SourceLaphEigvecIndices>{{ entry.indices | join(" ") }}</SourceLaphEigvecIndices>
-  {% else %}
+  {% elif "index_min" in entry %}
   <SourceLaphEigvecIndexMin>{{ entry.index_min }}</SourceLaphEigvecIndexMin>
   <SourceLaphEigvecIndexMax>{{ entry.index_max }}</SourceLaphEigvecIndexMax>
   {% endif %}
@@ -63,11 +71,12 @@
 {#
   One <Computation> of a generalized-perambulator <ComputationSet>.
   It computes J_G(t_f, t, t_i) for source time t_i (<SourceTime>), sink time t_f
-  (<SinkTime>), every insertion time t in the given set, and every inserted Dirac matrix G
-  of the enclosing <InsertionGammas>. The insertion times are either an explicit list
-  (`insertion_times` -> <InsertionTimes>) or an inclusive range (`insertion_time_min`/
-  `insertion_time_max`). The source LapH eigenvector indices are written exactly as for
-  ordinary perambulators, but are optional here: without them quda_laph uses all of them.
+  (<SinkTime>), every insertion time t of the computation, and every inserted Dirac matrix G
+  of the <ComputationSet>. The insertion times are either an explicit list
+  (`insertion_times` -> <InsertionTimes>), an inclusive range (`insertion_time_min`/
+  `insertion_time_max`), or not given: quda_laph then uses every time from min(t_i, t_f) to
+  max(t_i, t_f). The source LapH eigenvector indices are written exactly as for ordinary
+  perambulators, and are optional too: without them quda_laph uses all of them.
 #}
 {% macro gen_computation(entry) %}
 <Computation>
@@ -75,7 +84,7 @@
   <SinkTime>{{ entry.sink_time }}</SinkTime>
   {% if "insertion_times" in entry %}
   <InsertionTimes>{{ entry.insertion_times | join(" ") }}</InsertionTimes>
-  {% else %}
+  {% elif "insertion_time_min" in entry %}
   <InsertionTimeMin>{{ entry.insertion_time_min }}</InsertionTimeMin>
   <InsertionTimeMax>{{ entry.insertion_time_max }}</InsertionTimeMax>
   {% endif %}
@@ -120,12 +129,16 @@
     One <Gamma> per inserted Dirac matrix, a product of factors read left to right (e.g.
     "gamma3 gamma5"). Their order sets the gamma index used in the output files' record keys.
     An unquoted yaml 1 (the identity) arrives as the integer 1 and is written as "1".
+    Written only when the yaml gives insertion_gammas: without the tag, quda_laph uses the 16
+    default matrices gamma1^i gamma2^j gamma3^k gamma4^l (gamma index g = i + 2j + 4k + 8l).
   #}
+  {% if "insertion_gammas" in cs %}
   <InsertionGammas>
     {% for gamma in cs.insertion_gammas %}
     <Gamma>{{ gamma }}</Gamma>
     {% endfor %}
   </InsertionGammas>
+  {% endif %}
   {% for entry in cs.computations %}
   {{ gen_computation(entry) }}
   {% endfor %}

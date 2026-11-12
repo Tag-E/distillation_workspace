@@ -142,6 +142,7 @@
     </ComputationSet>
     <Verbosity>low</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -192,6 +193,7 @@
     </ComputationSet>
     <Verbosity>full</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/peramsMG_cfg0007/in_job_peramsMG_cfg0007.sh =====
@@ -412,9 +414,14 @@ Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
         <InsertionTimeMax>8</InsertionTimeMax>
         <SourceLaphEigvecIndices>1 2</SourceLaphEigvecIndices>
       </Computation>
+      <Computation>
+        <SourceTime>9</SourceTime>
+        <SinkTime>3</SinkTime>
+      </Computation>
     </ComputationSet>
     <PrintCoefficients />
     <ReportGflops />
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_GENER_PERAMBULATORS</Name>
@@ -477,6 +484,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
       </Computation>
     </ComputationSet>
     <Verbosity>none</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg0007/in_job_gen_perams_cfg0007.sh =====

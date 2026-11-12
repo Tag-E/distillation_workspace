@@ -76,6 +76,26 @@ REQUIRED_EIGENSOLVER_KEYS = [
 ]
 
 
+def testing_mode(config: dict) -> bool:
+    """Return the yaml's top-level `testing_mode` switch: optional, default false.
+
+    Since quda_laph commit 5a27c74, LAPH_QUARK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS compute the FULL set by
+    default: all source LapH eigenvectors and, for the generalized perambulators, also every insertion time between
+    source and sink and all 16 inserted Dirac matrices. Selecting less (a subset of eigenvectors, insertion times or
+    Dirac matrices) is only honoured in quda_laph's testing mode, switched on by <TestingMode>true</TestingMode> in
+    the <Task>. This switch is the yaml side of it:
+      - false (the default, and the only value allowed with paths.production true): the selection keys may be left
+        out, and when given they must select exactly the full set (validate_config() refuses anything else);
+      - true: subsets are allowed, and the templates write <TestingMode>true</TestingMode> into every perambulator
+        task (jinja_templates/input_file_xml_imports/task_laph_*_perambulators.xml.jinja).
+
+    This function is the one place where the default lives: validate_config(), the XML rendering
+    (render.render_input_xml()) and generate_jobs.py all read the switch through it. Only call it on a yaml that
+    passed validate_config(), which makes sure the value is a real boolean.
+    """
+    return config.get("testing_mode", False)
+
+
 def load_yaml(path: Path) -> dict:
     """Load a run_details yaml file and return its top-level mapping.
 
@@ -388,20 +408,132 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
         _fail(yaml_path, str(err))
 
 
-def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
-    """Validate one perams `computations` entry or one checks `checks` entry.
+# ---------------------------------------------------------------------------
+# Selections and testing mode
+#
+# Since quda_laph commit 5a27c74, a perambulator task computes the FULL set unless its input
+# selects less: every source LapH eigenvector (LAPH_QUARK_PERAMBULATORS and
+# LAPH_GENER_PERAMBULATORS), and for the generalized perambulators also every insertion time
+# between source and sink and all 16 inserted Dirac matrices. Selecting less is only allowed in
+# quda_laph's testing mode (the yaml's top-level testing_mode, see testing_mode()); without it,
+# quda_laph still accepts the selection tags when they select exactly the full set, and aborts
+# otherwise (require_full_selection() in perambulator_handler.cc). The helpers below compute the
+# set a selection gives, exactly as quda_laph does, so that the same decision is taken here,
+# before the job waits in the queue.
+# ---------------------------------------------------------------------------
+
+
+def _require_full_unless_testing(is_full: bool, testing: bool, where: str, problem: str, keys: str,
+                                 yaml_path: Path) -> None:
+    """Fail unless a selection is the full set, or testing mode is on (mirrors quda_laph's require_full_selection()).
+
+    Args:
+        is_full: True if the selection read from the yaml equals the full default set.
+        testing: the yaml's testing_mode (validated to be a bool before this is called).
+        where: yaml location of the selection, for the message.
+        problem: what the selection does instead, e.g. "selects 3 of the 32 source LapH eigenvectors".
+        keys: the yaml keys that make the selection, named in the hint (e.g. "'indices'/'index_min'/'index_max'").
+        yaml_path: the run_details yaml, for the message.
+    """
+    # Nothing to enforce: either the full set is computed, or subsets were explicitly asked for.
+    if is_full or testing:
+        return
+    _fail(
+        yaml_path,
+        f"{where}: {problem} - that is only allowed with the top-level 'testing_mode: true' (without these keys "
+        f"the full set is computed, the default); remove {keys}, or set testing_mode: true for a test run",
+    )
+
+
+def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: int, required: bool):
+    """Validate the source LapH eigenvector selection of one entry; return the selected indices, or None if none.
+
+    The selection is either an explicit `indices` list (-> <SourceLaphEigvecIndices>) or an inclusive
+    `index_min`/`index_max` range (-> <SourceLaphEigvecIndexMin>/<...Max>), never both. With `required` false it
+    may also be left out completely (the function then returns None): quda_laph then uses all n_eigs eigenvectors.
+
+    The returned set is the one quda_laph itself computes from the tags:
+      - an explicit list: its indices, without repetitions (quda_laph stores them in a std::set). Each index must be
+        in [0, n_eigs): quda_laph aborts on any other ("Invalid src laph eigvec index"), so it is checked here;
+      - a range, clamped as check_srcev_index_range() in perambulator_handler.cc does it: index_min < 0 becomes 0,
+        index_max >= n_eigs becomes n_eigs-1 (example.yaml's `index_max: 32` with 32 eigenvectors relies on this),
+        and index_max < index_min selects index_min alone. Only index_min >= n_eigs is an error: there is no such
+        eigenvector, and quda_laph aborts ("SourceLaphEigvecIndexMin = ... is not a valid index") - on develop
+        builds, which lack that check, it would read an index that does not exist.
+
+    Args:
+        entry: the yaml mapping of the computation/check.
+        where: dotted yaml location used in error messages.
+        yaml_path: the run_details yaml, for error messages.
+        n_eigs: number of LapH eigenvectors.
+        required: True if one of the two forms must be given (checks), False if the selection is optional.
+
+    Exits via _fail() (message + sys.exit(1)) on the first invalid value.
+    """
+    has_indices = "indices" in entry
+    has_range = "index_min" in entry or "index_max" in entry
+    if has_indices and has_range:
+        _fail(
+            yaml_path,
+            f"{where}: has both 'indices' and 'index_min'/'index_max' - use {'exactly' if required else 'at most'} one",
+        )
+    if not has_indices and not has_range:
+        if required:
+            _fail(yaml_path, f"{where}: needs either 'indices' or 'index_min'+'index_max'")
+        return None  # no selection: quda_laph uses all n_eigs eigenvectors
+
+    if has_indices:
+        indices = entry["indices"]
+        # A yaml list of ints, e.g. [12, 17, 23]. quda_laph aborts on an empty index set
+        # ("Empty src laph eigvec indices set"), and a string such as "12 17" would be written
+        # into the XML unchecked.
+        if not isinstance(indices, list) or not indices:
+            hint = "" if required else " (omit it to use all eigenvectors)"
+            _fail(yaml_path, f"{where}.indices must be a non-empty list of integers, got {indices!r}{hint}")
+        for k, index in enumerate(indices):
+            _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
+        return set(indices)
+
+    # The range: both ends are needed (quda_laph aborts on a lone Min or Max tag since commit 5a27c74; before, it
+    # silently used all eigenvectors), and both must be integers.
+    if "index_min" not in entry or "index_max" not in entry:
+        _fail(yaml_path, f"{where}: needs both 'index_min' and 'index_max'")
+    for key in ("index_min", "index_max"):
+        if not _is_int(entry[key]):
+            _fail(yaml_path, f"{where}.{key} must be an integer, got {entry[key]!r}")
+    index_min, index_max = entry["index_min"], entry["index_max"]
+    if index_min >= n_eigs:
+        _fail(
+            yaml_path,
+            f"{where}.index_min ({index_min}) must be below number_laph_eigvecs ({n_eigs}): there is no eigenvector "
+            "with that index (index_max, on the other hand, may reach past the last one: it is clamped)",
+        )
+    # The clamping of check_srcev_index_range() (see the docstring).
+    low = max(index_min, 0)
+    high = min(index_max, n_eigs - 1)
+    if high < low:
+        high = low
+    return set(range(low, high + 1))  # range() excludes its end, hence the + 1
+
+
+def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
+                                 selection_required: bool = True):
+    """Validate one perams `computations` entry or one checks `checks` entry; return its selected eigenvectors.
 
     Each entry becomes one <Computation> (perams) or <Check> (checks) in the XML: a source time
     plus the source LapH eigenvector indices, given either as an explicit `indices` list or as
-    an inclusive `index_min`/`index_max` range (exactly one of the two).
+    an inclusive `index_min`/`index_max` range (see _selected_source_eigvecs()).
+      - checks (selection_required True): one of the two forms is required, as always. The check
+        task only reads files, so a subset needs no testing mode.
+      - perams (selection_required False): the selection is optional. Without it quda_laph
+        computes all eigenvectors (on every build: develop and ccmake_compat do the same). Whether
+        a given subset is allowed depends on testing mode, which the caller decides from the
+        returned set.
 
     The limits are the ones quda_laph itself enforces when it parses these tags
-    (PerambulatorHandler::setComputationSet and ::setChecks in perambulator_handler.cc, the
-    same on develop and ccmake_compat). It aborts on a source time outside [0, T) and on an
-    explicit index outside [0, n_eigs) - but only after the job has waited in the queue and run
-    both smearing tasks, so both are checked here. An index_min/index_max range, on the other
-    hand, is clamped to [0, n_eigs-1] by quda_laph itself, so it is only checked for being
-    integers (example.yaml's `index_max: 32` with 32 eigenvectors relies on that clamping).
+    (PerambulatorHandler::setComputationSet and ::setChecks in perambulator_handler.cc). It aborts
+    on a source time outside [0, T) and on an explicit index outside [0, n_eigs) - but only after
+    the job has waited in the queue and run both smearing tasks, so both are checked here.
 
     Args:
         entry: the yaml mapping for this computation/check.
@@ -409,6 +541,11 @@ def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_tim
         yaml_path: the run_details yaml, for error messages.
         n_time: temporal lattice extent T; source_time must be in [0, T).
         n_eigs: number of LapH eigenvectors; every explicit index must be in [0, n_eigs).
+        selection_required: whether `indices` or `index_min`/`index_max` must be given.
+
+    Returns:
+        The set of selected eigenvector indices as quda_laph computes it, or None if the entry selects none (only
+        possible with selection_required False).
 
     Exits via _fail() (message + sys.exit(1)) on the first invalid value.
     """
@@ -417,34 +554,7 @@ def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_tim
     if "source_time" not in entry:
         _fail(yaml_path, f"{where}: missing required key 'source_time'")
     _require_int_in_range(entry["source_time"], 0, n_time, f"{where}.source_time", yaml_path)
-
-    has_indices = "indices" in entry
-    has_range = "index_min" in entry or "index_max" in entry
-    if has_indices and has_range:
-        _fail(
-            yaml_path,
-            f"{where}: has both 'indices' and 'index_min'/'index_max' - use exactly one",
-        )
-    if not has_indices and not has_range:
-        _fail(yaml_path, f"{where}: needs either 'indices' or 'index_min'+'index_max'")
-    if has_range and ("index_min" not in entry or "index_max" not in entry):
-        _fail(yaml_path, f"{where}: needs both 'index_min' and 'index_max'")
-
-    if has_indices:
-        indices = entry["indices"]
-        # A yaml list of ints, e.g. [12, 17, 23]. quda_laph aborts on an empty index set
-        # ("Empty src laph eigvec indices set"), and a string such as "12 17" would be written
-        # into the XML unchecked.
-        if not isinstance(indices, list) or not indices:
-            _fail(yaml_path, f"{where}.indices must be a non-empty list of integers, got {indices!r}")
-        for k, index in enumerate(indices):
-            _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
-    else:
-        # index_min/index_max (both present, checked above): integers only, no range check,
-        # since quda_laph clamps the range itself (see the docstring).
-        for key in ("index_min", "index_max"):
-            if not _is_int(entry[key]):
-                _fail(yaml_path, f"{where}.{key} must be an integer, got {entry[key]!r}")
+    return _selected_source_eigvecs(entry, where, yaml_path, n_eigs, required=selection_required)
 
 
 def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
@@ -508,11 +618,18 @@ def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:
         )
 
 
-def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
+                                testing: bool) -> None:
     """Validate one `perambulator_tasks` entry (one LAPH_QUARK_PERAMBULATORS task).
 
     n_time (T) and n_eigs (number of LapH eigenvectors) bound each computation's source time
     and explicit eigenvector indices - see validate_source_eigvec_entry().
+
+    The source eigenvectors of a computation are optional: without them quda_laph computes the
+    full perambulator of the source time (all n_eigs eigenvectors). A selection that is not the
+    full set is only allowed with `testing` (the yaml's testing_mode) true, as in quda_laph since
+    commit 5a27c74; a selection of exactly all eigenvectors (e.g. index_min 0, index_max
+    n_eigs-1) is accepted either way, as quda_laph accepts it.
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
     require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
@@ -532,16 +649,30 @@ def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time:
     if not computations:
         _fail(yaml_path, f"{where}.computation_set: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
-        validate_source_eigvec_entry(
-            entry, f"{where}.computation_set.computations[{k}]", yaml_path, n_time, n_eigs
+        entry_where = f"{where}.computation_set.computations[{k}]"
+        selected = validate_source_eigvec_entry(
+            entry, entry_where, yaml_path, n_time, n_eigs, selection_required=False
         )
+        # None: no selection keys, i.e. all eigenvectors - always fine. Otherwise the selected
+        # set must be all of 0..n_eigs-1 unless testing mode is on.
+        if selected is not None:
+            _require_full_unless_testing(
+                selected == set(range(n_eigs)),
+                testing,
+                entry_where,
+                f"selects {len(selected)} of the {n_eigs} source LapH eigenvectors",
+                "'indices'/'index_min'/'index_max'",
+                yaml_path,
+            )
 
 
 def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
     """Validate one `check_tasks` entry (one LAPH_CHECK_PERAMBULATORS task).
 
     n_time (T) and n_eigs (number of LapH eigenvectors) bound each check's source time and
-    explicit eigenvector indices - see validate_source_eigvec_entry().
+    explicit eigenvector indices - see validate_source_eigvec_entry(). Each check still needs
+    `indices` or `index_min`/`index_max`, and testing_mode plays no role here: the check task
+    only reads files, so quda_laph lets it check any subset without testing mode.
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
     require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
@@ -586,11 +717,20 @@ def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
 # round trip.
 #
 # Since quda_laph commit beacecc the task also computes the ORDINARY perambulators with the
-# same inversions (tau(.,t_i) for the requested source eigvecs, and tau(.,t_f) for all eigvecs
+# same inversions (tau(.,t_i) for the computed source eigvecs, and tau(.,t_f) for all eigvecs
 # whenever the sink leg is inverted) and writes them in the LAPH_QUARK_PERAMBULATORS format.
 # That is why each task now needs a second file list (`perambulator_file_list`) and the two
 # LapH-projection batch sizes (`num_sinks_in_project_batch`, `num_eigs_in_project_batch`)
 # that ordinary perambulator tasks already have.
+#
+# Since quda_laph commit 5a27c74 each computation (t_i, t_f) covers the FULL set by default,
+# which costs no extra inversion:
+#   - all 16 inserted Dirac matrices gamma1^i gamma2^j gamma3^k gamma4^l (DEFAULT_INSERTION_GAMMAS),
+#   - all insertion times min(t_i,t_f) .. max(t_i,t_f) (both ends included, no wrap-around),
+#   - all source LapH eigenvectors.
+# So `insertion_gammas`, the insertion times and the source indices are all optional now. Any
+# other choice is honoured only in testing mode (the yaml's testing_mode); without it the keys
+# must select exactly the default set, as quda_laph requires (see _require_full_unless_testing()).
 # ---------------------------------------------------------------------------
 
 # Factor names allowed inside one <Gamma> of <InsertionGammas>, mapped to the basic Dirac
@@ -641,8 +781,38 @@ def _canonical_gamma_name(name, where: str, yaml_path: Path) -> str:
     return " ".join(f"gamma{i}" for i in indices) or "1"
 
 
-def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+def _default_insertion_gammas() -> tuple:
+    """Return the canonical names of the 16 default inserted Dirac matrices, in the order of their gamma index g.
+
+    A copy of GenPerambulatorHandler::defaultInsertionGammas() in quda_laph's perambulator_handler.cc (commit
+    5a27c74): Gamma_g = gamma1^i gamma2^j gamma3^k gamma4^l with i, j, k, l in {0, 1} and g = i + 2j + 4k + 8l, so
+    bit mu-1 of g tells whether gamma_mu is a factor. The factors are written in increasing mu order and separated by
+    single spaces, with "1" for the identity (g = 0): exactly the canonical form _canonical_gamma_name() produces.
+    So g = 3 is "gamma1 gamma2", g = 8 is "gamma4", and g = 15 is "gamma1 gamma2 gamma3 gamma4".
+
+    These 16 products are a basis of the 4x4 complex matrices, so every local Dirac structure (gamma5, gamma_mu gamma5,
+    sigma_munu, ...) is +-1 or +-i times one of them: the default set covers any Gamma at no extra inversion cost.
+    """
+    names = []
+    for g in range(16):
+        # (g >> (mu - 1)) & 1 is bit mu-1 of g: 1 if gamma_mu is a factor of Gamma_g.
+        factors = [f"gamma{mu}" for mu in range(1, 5) if (g >> (mu - 1)) & 1]
+        names.append(" ".join(factors) or "1")  # an empty product is the identity
+    return tuple(names)
+
+
+# The list a LAPH_GENER_PERAMBULATORS task uses when the yaml gives no insertion_gammas. Without testing mode, an
+# insertion_gammas list must be exactly this one, in this order (the position is the gamma index in the record keys).
+DEFAULT_INSERTION_GAMMAS = _default_insertion_gammas()
+
+
+def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool) -> None:
     """Validate one gen_perams `computations` entry (one <Computation> in the XML).
+
+    Only source_time and sink_time are required. The insertion times and the source eigenvectors are optional: by
+    default quda_laph uses every time from min(t_i, t_f) to max(t_i, t_f) and all eigenvectors. When given, they
+    must select exactly that default set, unless `testing` is true (then any times in [0, T) and any eigenvectors
+    are allowed, as in quda_laph's testing mode).
 
     Args:
         entry: the yaml mapping for this computation.
@@ -650,6 +820,7 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
         yaml_path: the run_details yaml, for error messages.
         n_time: temporal lattice extent T; every time must be in [0, T).
         n_eigs: number of LapH eigenvectors; every explicit source index must be in [0, n_eigs).
+        testing: the yaml's testing_mode.
     """
     if not isinstance(entry, dict):
         _fail(yaml_path, f"{where} must be a mapping, got {entry!r}")
@@ -658,23 +829,29 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
             _fail(yaml_path, f"{where}: missing required key '{key}'")
         _require_int_in_range(entry[key], 0, n_time, f"{where}.{key}", yaml_path)
 
-    # Insertion times (required): an explicit list, or an inclusive min/max range.
+    # The default insertion times of quda_laph's defaultInsertionTimes(): every time between source and sink, both
+    # included, without wrap-around through the time boundary - also when sink_time < source_time (backward).
+    t_low = min(entry["source_time"], entry["sink_time"])
+    t_high = max(entry["source_time"], entry["sink_time"])
+    default_times = set(range(t_low, t_high + 1))
+
+    # Insertion times (optional): an explicit list, or an inclusive min/max range, or neither (the default times).
     has_list = "insertion_times" in entry
     has_range = "insertion_time_min" in entry or "insertion_time_max" in entry
     if has_list and has_range:
         _fail(
             yaml_path,
-            f"{where}: has both 'insertion_times' and 'insertion_time_min'/'insertion_time_max' - use exactly one",
+            f"{where}: has both 'insertion_times' and 'insertion_time_min'/'insertion_time_max' - use at most one",
         )
-    if not has_list and not has_range:
-        _fail(yaml_path, f"{where}: needs either 'insertion_times' or 'insertion_time_min'+'insertion_time_max'")
+    selected_times = None  # stays None when no insertion-time key is given
     if has_list:
         times = entry["insertion_times"]
         if not isinstance(times, list) or not times:
-            _fail(yaml_path, f"{where}.insertion_times must be a non-empty list")
+            _fail(yaml_path, f"{where}.insertion_times must be a non-empty list (omit it to use the default times)")
         for k, t in enumerate(times):
             _require_int_in_range(t, 0, n_time, f"{where}.insertion_times[{k}]", yaml_path)
-    else:
+        selected_times = set(times)  # quda_laph also stores them in a std::set: repeats count once
+    elif has_range:
         if "insertion_time_min" not in entry or "insertion_time_max" not in entry:
             _fail(yaml_path, f"{where}: needs both 'insertion_time_min' and 'insertion_time_max'")
         tmin, tmax = entry["insertion_time_min"], entry["insertion_time_max"]
@@ -682,33 +859,39 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
         _require_int_in_range(tmax, 0, n_time, f"{where}.insertion_time_max", yaml_path)
         if tmin > tmax:
             _fail(yaml_path, f"{where}: insertion_time_min ({tmin}) is larger than insertion_time_max ({tmax})")
+        selected_times = set(range(tmin, tmax + 1))
+    if selected_times is not None:
+        _require_full_unless_testing(
+            selected_times == default_times,
+            testing,
+            where,
+            f"selects {len(selected_times)} insertion time{'' if len(selected_times) == 1 else 's'}, not exactly the "
+            f"{len(default_times)} times from {t_low} to {t_high} (between source_time and sink_time)",
+            "'insertion_times'/'insertion_time_min'/'insertion_time_max'",
+            yaml_path,
+        )
 
-    # Source LapH eigenvector indices (optional): an explicit list, an inclusive min/max
-    # range, or neither - quda_laph then uses all n_eigs eigenvectors. quda_laph clamps a
-    # min/max range to [0, n_eigs-1] itself, so only the explicit list is range-checked.
-    has_indices = "indices" in entry
-    has_index_range = "index_min" in entry or "index_max" in entry
-    if has_indices and has_index_range:
-        _fail(yaml_path, f"{where}: has both 'indices' and 'index_min'/'index_max' - use at most one")
-    if has_indices:
-        indices = entry["indices"]
-        if not isinstance(indices, list) or not indices:
-            _fail(yaml_path, f"{where}.indices must be a non-empty list (omit it to use all eigenvectors)")
-        for k, index in enumerate(indices):
-            _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
-    elif has_index_range:
-        if "index_min" not in entry or "index_max" not in entry:
-            _fail(yaml_path, f"{where}: needs both 'index_min' and 'index_max'")
-        for key in ("index_min", "index_max"):
-            if not _is_int(entry[key]):
-                _fail(yaml_path, f"{where}.{key} must be an integer, got {entry[key]!r}")
+    # Source LapH eigenvector indices (optional): the same forms and checks as for perams.
+    selected = _selected_source_eigvecs(entry, where, yaml_path, n_eigs, required=False)
+    if selected is not None:
+        _require_full_unless_testing(
+            selected == set(range(n_eigs)),
+            testing,
+            where,
+            f"selects {len(selected)} of the {n_eigs} source LapH eigenvectors",
+            "'indices'/'index_min'/'index_max'",
+            yaml_path,
+        )
 
 
-def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
+def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
+                                    testing: bool) -> None:
     """Validate one `gen_perambulator_tasks` entry (one LAPH_GENER_PERAMBULATORS task).
 
     The file_list/inverter part is checked exactly as for a `perams` task; the
-    computation_set part follows this task's own <ComputationSet> rules.
+    computation_set part follows this task's own <ComputationSet> rules. `testing` is the yaml's
+    testing_mode: only with it may insertion_gammas, the insertion times and the source
+    eigenvectors select other than the full default set (see the section comment above).
 
     Two file lists are required:
       - `file_list`: the generalized perambulator files (the <FileListInfo> that is a direct
@@ -781,26 +964,46 @@ def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_t
             f"{cs_where}.use_multi_src_inverter must be a boolean (true/false), got {multi_src!r}",
         )
 
-    gammas = comp_set.get("insertion_gammas")
-    if not isinstance(gammas, list) or not gammas:
-        _fail(yaml_path, f"{cs_where}.insertion_gammas must be a non-empty list")
-    seen = {}  # canonical Dirac-matrix name -> index of the first entry that produced it
-    for k, name in enumerate(gammas):
-        canonical = _canonical_gamma_name(name, f"{cs_where}.insertion_gammas[{k}]", yaml_path)
-        if canonical in seen:
+    # Inserted Dirac matrices (optional): without the key, quda_laph uses the 16 of DEFAULT_INSERTION_GAMMAS and the
+    # template writes no <InsertionGammas>. A given list is validated as quda_laph's parseInsertionGammas() does it
+    # (known factors, no repeated matrix), and must then be exactly the default list unless in testing mode.
+    if "insertion_gammas" in comp_set:
+        gammas = comp_set["insertion_gammas"]
+        if not isinstance(gammas, list) or not gammas:
             _fail(
                 yaml_path,
-                f"{cs_where}.insertion_gammas[{k}] ({name!r}) is the same Dirac matrix as "
-                f"insertion_gammas[{seen[canonical]}] ({gammas[seen[canonical]]!r}) - quda_laph "
-                "rejects repeated matrices",
+                f"{cs_where}.insertion_gammas must be a non-empty list (omit it to use the 16 default matrices)",
             )
-        seen[canonical] = k
+        seen = {}  # canonical Dirac-matrix name -> index of the first entry that produced it
+        canonical_names = []  # the canonical names in list order, compared with the default list below
+        for k, name in enumerate(gammas):
+            canonical = _canonical_gamma_name(name, f"{cs_where}.insertion_gammas[{k}]", yaml_path)
+            if canonical in seen:
+                _fail(
+                    yaml_path,
+                    f"{cs_where}.insertion_gammas[{k}] ({name!r}) is the same Dirac matrix as "
+                    f"insertion_gammas[{seen[canonical]}] ({gammas[seen[canonical]]!r}) - quda_laph "
+                    "rejects repeated matrices",
+                )
+            seen[canonical] = k
+            canonical_names.append(canonical)
+        # The ORDER matters too, not only the set: the position in the list is the gamma index g of the record keys
+        # (quda_laph compares the two lists element by element).
+        _require_full_unless_testing(
+            tuple(canonical_names) == DEFAULT_INSERTION_GAMMAS,
+            testing,
+            f"{cs_where}.insertion_gammas",
+            f"lists {len(gammas)} Dirac matri{'x' if len(gammas) == 1 else 'ces'}, not the 16 default ones "
+            "gamma1^i gamma2^j gamma3^k gamma4^l in the default order",
+            "insertion_gammas",
+            yaml_path,
+        )
 
     computations = comp_set.get("computations")
     if not isinstance(computations, list) or not computations:
         _fail(yaml_path, f"{cs_where}: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
-        _validate_gen_computation(entry, f"{cs_where}.computations[{k}]", yaml_path, n_time, n_eigs)
+        _validate_gen_computation(entry, f"{cs_where}.computations[{k}]", yaml_path, n_time, n_eigs, testing)
 
 
 def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
@@ -888,8 +1091,10 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     ensemble's gluon_stout_smearing, quark_laph_smearing and action blocks, plus the eigensolver
     block when a perams or gen_perams job needs it), that cluster.account names a real budget
     (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), that
-    cluster.userid is a login name, that paths.production is a boolean, the lattice extents and
-    number of LapH eigenvectors, each job's slurm block and task parameters (per job type),
+    cluster.userid is a login name, that paths.production and the optional testing_mode are
+    booleans and not both true, the lattice extents and number of LapH eigenvectors, each job's
+    slurm block and task parameters (per job type - including, for perams and gen_perams, that
+    only testing mode selects less than the full set; see _require_full_unless_testing()),
     every path and its placeholders - and, in production, the production layout (see
     _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
     ordinary perambulator stubs, and that job names are unique.
@@ -924,6 +1129,21 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     production = config["paths"]["production"]
     if not isinstance(production, bool):
         _fail(yaml_path, f"paths.production must be a boolean (true/false), got {production!r}")
+    # The top-level testing_mode (optional, default false - see testing_mode()). It must be a real yaml boolean for
+    # the same reason as paths.production: a quoted "false" is a non-empty string, which Python treats as true. A
+    # `testing_mode:` with no value is loaded as None, and refused too.
+    testing = config.get("testing_mode", False)
+    if not isinstance(testing, bool):
+        _fail(yaml_path, f"testing_mode must be a boolean (true/false), got {testing!r}")
+    # Production runs must compute the full set of (generalized) perambulators, so testing mode is refused there -
+    # the same way production mode refuses checks and merge jobs (path_policy.check_production()). Checked before
+    # the jobs, so that this, and not a message about one of their selections, is what the user sees.
+    if production and testing:
+        _fail(
+            yaml_path,
+            "paths.production is true, so testing_mode must be false: production runs compute the full set of "
+            "(generalized) perambulators - see docs/The-run_details-yaml.md#production-mode",
+        )
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
     # The keys inside those blocks (see REQUIRED_ENSEMBLE_BLOCK_KEYS). require() also fails,
@@ -1002,7 +1222,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 _fail(yaml_path, f"{where}: 'gen_perambulator_tasks' must be a non-empty list")
             for j, task in enumerate(job["gen_perambulator_tasks"]):
                 _validate_gen_perambulator_task(
-                    task, f"{where}.gen_perambulator_tasks[{j}]", yaml_path, n_time, n_eigs
+                    task, f"{where}.gen_perambulator_tasks[{j}]", yaml_path, n_time, n_eigs, testing
                 )
         else:
             require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
@@ -1011,7 +1231,9 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             if not job["perambulator_tasks"]:
                 _fail(yaml_path, f"{where}: 'perambulator_tasks' must be a non-empty list")
             for j, task in enumerate(job["perambulator_tasks"]):
-                _validate_perambulator_task(task, f"{where}.perambulator_tasks[{j}]", yaml_path, n_time, n_eigs)
+                _validate_perambulator_task(
+                    task, f"{where}.perambulator_tasks[{j}]", yaml_path, n_time, n_eigs, testing
+                )
 
     # Every job is valid now, so every path key the field tables of scripts/path_policy.py walk
     # exists: check the paths (placeholders, production layout), then compare the stubs.

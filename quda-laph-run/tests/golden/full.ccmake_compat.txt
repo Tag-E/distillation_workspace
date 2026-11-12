@@ -105,6 +105,7 @@
         <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -164,6 +165,7 @@
         <SourceLaphEigvecIndexMax>28</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/perams_cfg2000/in_job_perams_cfg2000.sh =====
@@ -384,6 +386,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </Computation>
     </ComputationSet>
     <Verbosity>low</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg2000/in_job_gen_perams_cfg2000.sh =====
@@ -583,6 +586,7 @@ Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this qu
         <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -642,6 +646,7 @@ Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this qu
         <SourceLaphEigvecIndexMax>28</SourceLaphEigvecIndexMax>
       </Computation>
     </ComputationSet>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/perams_cfg2004/in_job_perams_cfg2004.sh =====
@@ -862,6 +867,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </Computation>
     </ComputationSet>
     <Verbosity>low</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg2004/in_job_gen_perams_cfg2004.sh =====

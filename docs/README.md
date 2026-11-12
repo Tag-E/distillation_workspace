@@ -41,7 +41,7 @@ These pages give the details: every option, every yaml key, what each script doe
 
 - [Running quda_laph jobs](Running-quda_laph-jobs.md): overview, and setting up fyn
 - [The run_details yaml](The-run_details-yaml.md): reference of the `cluster`, `paths`, `ensemble` and `jobs`
-  sections, the placeholders of paths, the folders that are created, and production mode
+  sections, the placeholders of paths, the folders that are created, production mode and testing mode
 - [Job types](Job-types.md): `perams`, `checks` and `merge` jobs
 - [Generalized perambulators](Generalized-perambulators.md): `gen_perams` jobs
 - [Generating jobs](Generating-jobs.md): `generate_jobs.py`, the generated files, and the rounding of floats

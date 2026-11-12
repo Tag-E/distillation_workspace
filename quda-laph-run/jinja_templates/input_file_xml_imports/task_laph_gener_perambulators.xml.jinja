@@ -17,12 +17,20 @@
   perambulators: <QuarkPerambulatorInfo> holds a second file list
   (<PerambulatorFileListInfo>) and <ComputationSet> the two LapH-projection batch sizes.
   Builds from before that commit can't read this layout; scripts/repo_paths.py refuses them.
+
+  It also follows quda_laph commit 5a27c74: without <InsertionGammas>, insertion times or source
+  eigenvector tags, each computation covers the full set (all 16 Dirac matrices, every time
+  between source and sink, all eigenvectors), so those tags are only written when the yaml gives
+  them (see computation_sets.xml.jinja). Builds from before 5a27c74 require <InsertionGammas> and
+  the insertion times; scripts/repo_paths.py refuses them as well. Subsets are honoured only with
+  <TestingMode>true</TestingMode>, a direct child of <Task>, written below when the yaml's
+  top-level testing_mode is true (`testing_mode`); scripts/schema.py has refused subsets without it.
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 {% from "input_file_xml_imports/inverter_info.xml.jinja" import inverter_info %}
 {% from "input_file_xml_imports/computation_sets.xml.jinja" import gen_computation_set %}
 
-{% macro laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg) %}
+{% macro laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg, testing_mode) %}
 <Task>
   <Name>LAPH_GENER_PERAMBULATORS</Name>
   <QuarkPerambulatorInfo>
@@ -67,6 +75,13 @@
   {% endif %}
   {% if task.get("report_gflops") %}
   <ReportGflops/>
+  {% endif %}
+  {#
+    Allows subsets of the Dirac matrices, insertion times and source eigenvectors (see the header).
+    quda_laph only looks for this tag among the direct children of <Task>.
+  #}
+  {% if testing_mode %}
+  <TestingMode>true</TestingMode>
   {% endif %}
 </Task>
 {% endmacro %}

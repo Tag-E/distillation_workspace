@@ -65,9 +65,9 @@ files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry 
         num_sinks_before_project: 4
         num_sinks_in_project_batch: 4
         num_eigs_in_project_batch: 4
-        computations:
-          - {source_time: 8, indices: [24, 27, 28]}
-          - {source_time: 12, index_min: 29, index_max: 31}
+        computations:                # all source eigenvectors of each source time (the default)
+          - {source_time: 8}
+          - {source_time: 12}
 ```
 
 ### Keys of a `perams` job
@@ -99,18 +99,27 @@ has no effect in a `perams` task (only `gen_perams` tasks write `<ReportGflops/>
 
 ### Computations
 
-Each entry of `computations` is one source time and a set of source LapH eigenvectors:
+Each entry of `computations` is one source time, and by default the **full perambulator** of that source time:
+all `number_laph_eigvecs` source LapH eigenvectors (and, as always, all sink eigenvectors, sink times and spins).
 
-- `source_time`: an integer in [0, T−1], where T is `ensemble.lattice_extents[3]`;
-- the eigenvectors, in exactly one of two forms:
+- `source_time`: required, an integer in [0, T−1], where T is `ensemble.lattice_extents[3]`.
+- The source eigenvectors: optional. Left out, all of them are computed, which is what a real run needs. A
+  selection has one of two forms:
   - `indices`: a non-empty list of integers, each in [0, `number_laph_eigvecs`−1], written as
     `<SourceLaphEigvecIndices>`;
-  - `index_min` and `index_max`: an inclusive range, written as `<SourceLaphEigvecIndexMin>`/`…Max>`. Only
-    checked for being integers: quda_laph clamps the range to the eigenvectors that exist, so `index_max: 32` with
-    32 eigenvectors is fine.
+  - `index_min` and `index_max`: an inclusive range, written as `<SourceLaphEigvecIndexMin>`/`…Max>`. quda_laph
+    clamps it to the eigenvectors that exist, so `index_max: 32` with 32 eigenvectors is fine (and a negative
+    `index_min` counts as 0). `index_min` itself must be a valid index, below `number_laph_eigvecs`.
 
-quda_laph would reject a source time or an explicit index out of range, but only after the job waited in the
-queue and did its smearing, so `generate_jobs.py` checks them first.
+  **A selection of fewer than all eigenvectors needs the top-level [`testing_mode: true`](The-run_details-yaml.md#testing-mode)**,
+  as quda_laph only honours it in testing mode. Without testing mode, a selection is accepted only if it covers
+  every eigenvector, e.g. `index_min: 0, index_max: 31` with 32 eigenvectors.
+
+quda_laph would reject a source time or an index out of range, or a subset outside testing mode, but only after the
+job waited in the queue and did its smearing, so `generate_jobs.py` checks all of this first.
+
+A run that stops early, e.g. at the time limit, can be submitted again unchanged: quda_laph does not recompute the
+records already on file.
 
 ### The inverter
 
@@ -168,7 +177,7 @@ allowed in [production mode](The-run_details-yaml.md#production-mode).
 | --- | --- | --- | --- |
 | `file_list` | yes | `<FileListInfo>` | The perambulator files to check. |
 | `log_file_stub` | yes | `<LogFileStub>` | Stub of the log files the results are written to (with `{cfg}`). |
-| `checks` | yes | `<CheckSet>`, one `<Check>` each | A non-empty list of sources, with the same rules as the [computations](#computations) of `perams`. |
+| `checks` | yes | `<CheckSet>`, one `<Check>` each | A non-empty list of sources: a `source_time` and its eigenvectors, as in the [computations](#computations) of `perams`, except that the eigenvectors are required here, and that any subset may be checked without [testing mode](The-run_details-yaml.md#testing-mode) (the task only reads files). |
 
 **`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` is not registered on
 `ccmake_compat`. `generate_jobs.py` finds out which branch is installed by probing the binary, and refuses a
@@ -177,10 +186,11 @@ allowed in [production mode](The-run_details-yaml.md#production-mode).
 
 ## `merge` jobs
 
-The perambulators for all source eigenvectors often do not fit in a single run. Different subsets of the indices
-are then computed by separate `perams` jobs, each writing to its own file list. A `merge` job later combines these
-file lists into one final file list, for the correlator computation that follows. It runs quda_laph's
-`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`. It is not allowed in
+Perambulators computed by separate jobs that each wrote to their own file list, e.g. different source times, or,
+in [testing mode](The-run_details-yaml.md#testing-mode), different subsets of the eigenvectors, can be combined
+into one final file list, for the correlator computation that follows. A `merge` job does that: it runs quda_laph's
+`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`. (A run that stopped early needs no merge: submitted
+again, it continues in the same file list.) It is not allowed in
 [production mode](The-run_details-yaml.md#production-mode), where all perambulators go to a single file list.
 
 ```yaml

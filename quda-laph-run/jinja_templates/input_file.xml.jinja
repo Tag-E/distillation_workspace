@@ -14,6 +14,11 @@
     variant  schema variant of the installed quda_laph build: "develop", "ccmake_compat" or
              "unknown" (see scripts/repo_paths.py). Only `variant == "develop"` is ever tested;
              the other two get the more conservative ccmake_compat layout.
+    testing_mode
+             the yaml's top-level testing_mode (a bool, default false; scripts/schema.py:
+             testing_mode()). When true, the LAPH_QUARK_PERAMBULATORS and
+             LAPH_GENER_PERAMBULATORS tasks get <TestingMode>true</TestingMode>, which lets them
+             compute the subsets the yaml selects. schema.py has already refused subsets without it.
 
   How this template and those in input_file_xml_imports/ are written:
     - Each block of XML is a macro (a template function) with explicit arguments, imported
@@ -69,13 +74,13 @@
   {% if job.type == "perams" %}
   {# One LAPH_QUARK_PERAMBULATORS task per perambulator_tasks entry. #}
   {% for task in job.perambulator_tasks %}
-  {{ laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg) }}
+  {{ laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg, testing_mode) }}
   {% endfor %}
 
   {% elif job.type == "gen_perams" %}
   {# One LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry. #}
   {% for task in job.gen_perambulator_tasks %}
-  {{ laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg) }}
+  {{ laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg, testing_mode) }}
   {% endfor %}
 
   {% elif job.type == "checks" %}

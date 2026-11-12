@@ -5,13 +5,19 @@
 #   - a real-looking account and a mail_user WITHOUT mail_type (-> the "ALL" default);
 #   - a cfg_range giving two config numbers, so every {cfg} placeholder is filled twice;
 #   - a root-level verbosity other than the "none" default;
-#   - a checks job without slurm.time (-> falls back to cluster.time).
+#   - a checks job without slurm.time (-> falls back to cluster.time);
+#   - testing_mode true, with the perams and gen_perams jobs selecting SUBSETS (the selections
+#     example.yaml only shows as comments): every perambulator task gets
+#     <TestingMode>true</TestingMode>, and the selection tags are written as given.
 #
 # The paths below never have to exist: the test only renders text from them.
 # Changing a VALUE here changes the expected output, so after an intentional change rerun
 # `python3 tests/test_render.py --update` and review the golden-file diff.
 
 verbosity: medium
+
+# The subsets below (source eigvecs, insertion times, 3 Dirac matrices) are only allowed with it.
+testing_mode: true
 
 cluster:
   account: testproj

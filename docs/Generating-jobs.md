@@ -31,10 +31,12 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
    [The run_details yaml](The-run_details-yaml.md#how-the-yaml-is-checked)).
 4. **Resolves the config numbers**, from the yaml or from `--cfg`/`--cfg-range`, and prints them. It also prints
    the generation time, i.e. the values of `{date}` and `{timestamp}` for the whole batch, and whether
-   [production mode](The-run_details-yaml.md#production-mode) is on. If a path uses `{userid}` and
-   `cluster.userid` is not your login name, it warns.
+   [production mode](The-run_details-yaml.md#production-mode) and [testing mode](The-run_details-yaml.md#testing-mode)
+   are on (`Testing mode: on` comes with a warning that the output files may not hold the full set). If a path
+   uses `{userid}` and `cluster.userid` is not your login name, it warns.
 5. **Checks that the build can run every job type** in the yaml: `checks` and `merge` need `develop`,
-   `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task. Each type is checked once.
+   `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task, in its version from quda_laph commit `5a27c74` on (see
+   [Build variant detection](Build-variant-detection.md#the-gen_perams-probes)). Each type is checked once.
 6. **Fills in the placeholders** of every path, for every (config number, job), and **checks that every absolute
    gauge configuration exists**. A missing one stops it, with the list of the missing files.
 7. **Looks for existing job folders.** For each `jobs/<name>/` that exists, it asks

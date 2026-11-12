@@ -300,6 +300,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/checks_cfg2000/submit_job.sh
     </ComputationSet>
     <Verbosity>low</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -360,6 +361,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/checks_cfg2000/submit_job.sh
     </ComputationSet>
     <Verbosity>none</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/perams_cfg2000/in_job_perams_cfg2000.sh =====
@@ -725,6 +727,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/merge_cfg2000/submit_job.sh
       </Computation>
     </ComputationSet>
     <Verbosity>low</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg2000/in_job_gen_perams_cfg2000.sh =====
@@ -1117,6 +1120,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/checks_cfg2004/submit_job.sh
     </ComputationSet>
     <Verbosity>low</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
   <Task>
     <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -1177,6 +1181,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/checks_cfg2004/submit_job.sh
     </ComputationSet>
     <Verbosity>none</Verbosity>
     <PrintCoefficients />
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/perams_cfg2004/in_job_perams_cfg2004.sh =====
@@ -1542,6 +1547,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/merge_cfg2004/submit_job.sh
       </Computation>
     </ComputationSet>
     <Verbosity>low</Verbosity>
+    <TestingMode>true</TestingMode>
   </Task>
 </QudaLaph>
 ===== jobs/gen_perams_cfg2004/in_job_gen_perams_cfg2004.sh =====

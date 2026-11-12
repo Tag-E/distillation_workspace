@@ -44,6 +44,7 @@ import io
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -233,6 +234,70 @@ class ExampleYamlTest(unittest.TestCase):
                     self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
                     # Every placeholder was filled in: no "{" can be left in the XML.
                     self.assertNotIn("{", xml_text)
+
+
+class TestingModeXmlTest(unittest.TestCase):
+    """<TestingMode> and the optional selection tags in the input XML (quda_laph commit 5a27c74).
+
+    The golden files pin the full output; this test states the rules on their own:
+      - with testing_mode true, every LAPH_QUARK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS task, and no other task,
+        has <TestingMode>true</TestingMode>, as a direct child of <Task> (the only place quda_laph looks for it);
+      - with testing_mode false, no task has it, and a computation without selection keys gets no selection tags.
+    """
+
+    def render_xml_roots(self, config: dict, variant: str = "develop") -> list:
+        """Render the input XML of every job of `config` for its first config number; return the parsed roots."""
+        roots = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            schema.validate_config(config, Path("test.yaml"))  # exits (SystemExit) if the yaml is invalid
+            cfg = schema.resolve_cfg_list(config, Path("test.yaml"), None, None)[0]
+        for job in config["jobs"]:
+            if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
+                continue
+            resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT)
+            with contextlib.redirect_stderr(io.StringIO()):  # ccmake_compat warnings don't matter here
+                xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, cfg, variant)
+            roots.append(ET.fromstring(xml_text.split("\n", 1)[1]))  # without the <?xml ...?> line
+        return roots
+
+    def test_testing_mode_tag_on_every_perambulator_task(self):
+        config = schema.load_yaml(FIXTURES_DIR / "full.yaml")  # testing_mode: true
+        for variant in VARIANTS:
+            with self.subTest(variant=variant):
+                for root in self.render_xml_roots(config, variant):
+                    for task in root.findall("Task"):  # the <Task> children of <QudaLaph>
+                        name = task.findtext("Name")
+                        # findall("TestingMode") only looks at the DIRECT children of <Task>.
+                        flags = [flag.text for flag in task.findall("TestingMode")]
+                        if name in ("LAPH_QUARK_PERAMBULATORS", "LAPH_GENER_PERAMBULATORS"):
+                            self.assertEqual(flags, ["true"], name)
+                        else:
+                            self.assertEqual(flags, [], name)
+
+    def test_no_testing_mode_and_no_selection_tags_by_default(self):
+        config = schema.load_yaml(FIXTURES_DIR / "production.yaml")  # no testing_mode: false
+        for root in self.render_xml_roots(config):
+            # iter() walks the whole tree, so no <TestingMode> anywhere.
+            self.assertEqual(list(root.iter("TestingMode")), [])
+            for task in root.findall("Task"):
+                # Each job of production.yaml has one computation without selection keys: the perams one with
+                # source time 24, the gen_perams one 0 -> 12. It must hold the tags of its times and nothing else.
+                name = task.findtext("Name")
+                if name == "LAPH_QUARK_PERAMBULATORS":
+                    bare_source_time, expected_tags = "24", ["SourceTime"]
+                elif name == "LAPH_GENER_PERAMBULATORS":
+                    bare_source_time, expected_tags = "0", ["SinkTime", "SourceTime"]
+                    # No insertion_gammas in the yaml: no <InsertionGammas>, quda_laph uses its 16 defaults.
+                    self.assertIsNone(task.find("ComputationSet/InsertionGammas"))
+                else:  # the smearing tasks
+                    continue
+                bare = [
+                    computation
+                    for computation in task.findall("ComputationSet/Computation")
+                    if computation.findtext("SourceTime") == bare_source_time
+                ]
+                self.assertEqual(len(bare), 1, name)
+                self.assertEqual(sorted(child.tag for child in bare[0]), expected_tags, name)
 
 
 class RunLogHeaderFileTest(unittest.TestCase):

@@ -37,6 +37,10 @@ in here, with the moment this script started for {date}/{timestamp}. Before any 
 written, the script checks that every absolute gauge configuration exists, and creates
 paths.output_dir and the folder of every absolute path a job writes to (quda_laph does not
 create folders itself) - see scripts/path_policy.py and docs/The-run_details-yaml.md.
+
+The perambulator tasks compute the full set unless the yaml's top-level testing_mode is true, which allows subsets
+(and is refused in production mode); the script prints the mode and warns when it is on - see
+docs/The-run_details-yaml.md#testing-mode.
 """
 import argparse
 import getpass
@@ -122,6 +126,22 @@ def warn_if_other_user(config: dict) -> None:
         )
 
 
+def warn_testing_mode() -> None:
+    """Print a warning to stderr that the yaml's testing_mode is on, so that it cannot go unnoticed.
+
+    With testing_mode true, every perambulator task gets <TestingMode>true</TestingMode>, which lets quda_laph compute
+    the subsets the yaml selects (source LapH eigenvectors; for gen_perams also insertion times and inserted Dirac
+    matrices). Their output files may then hold less than the full set - fine for a test run, wrong for production
+    data. quda_laph prints a similar banner into the job's log.
+    """
+    print(
+        "Warning: testing_mode is true - the perams and gen_perams tasks may compute subsets (of the source LapH "
+        "eigenvectors, insertion times and Dirac matrices), so their output files may not hold the full set. Do not "
+        "use them as production data.",
+        file=sys.stderr,
+    )
+
+
 def render_job_files(resolved, cfg, name, variant, repo_root, quda_exec, run_dir, yaml_path, job_dir):
     """Render the 3 files of one job and return them as (path, text, executable) triples, without writing them.
 
@@ -185,6 +205,11 @@ def main():
     production = "on" if config["paths"]["production"] else "off"
     print(f"Generation time: {{date}} = {clock['date']}, {{timestamp}} = {clock['timestamp']}")
     print(f"Production mode: {production}")
+    # The top-level testing_mode (default off, never on together with production: validate_config() refuses that).
+    testing = schema.testing_mode(config)
+    print(f"Testing mode: {'on' if testing else 'off'}")
+    if testing:
+        warn_testing_mode()
     warn_if_other_user(config)
 
     job_templates = config["jobs"]
