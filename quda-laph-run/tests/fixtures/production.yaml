@@ -1,17 +1,18 @@
 # Regression-test fixture (tests/test_render.py, tests/test_schema.py, tests/test_path_policy.py): a valid
 # PRODUCTION run_details yaml (paths.production: true), exercising the placeholders and folder rules of
 # scripts/path_policy.py:
-#   - the production layout written with placeholders ({homefolder}, {ensemble_name}, {cfg}) in the perams job,
-#     and partly spelled out in full in the gen_perams job (both must be accepted);
+#   - the production layout (path_policy.PRODUCTION_LAYOUT), which fixes every path except the gauge
+#     configuration: written with placeholders ({homefolder}, {ensemble_name}, {cfg}) in the perams job, and
+#     partly spelled out in full in the gen_perams job (both must be accepted);
+#   - output_dir, also fixed in production, with a trailing "/" (the same folder, so accepted);
 #   - a home folder built from {account} and {userid};
-#   - {date} in output_dir and {timestamp} in a relative smeared_gauge_file_name, filled from the fixed
-#     generation time of the tests;
-#   - a relative stub with a folder part and a space in it, which submit_job.sh must create (shell-quoted)
-#     inside the run directory;
-#   - {ensemble_name} in the (unconstrained) gauge configuration path;
+#   - {ensemble_name} in the gauge configuration path, the only path production leaves free;
 #   - the job files of the production layout: three left out (their defaults are used), one spelled out
 #     in full, one with a doubled "/", one written exactly as the layout (all must be accepted).
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
+#
+# The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
+# exercised by tests/fixtures/edge.yaml instead.
 #
 # No testing_mode key, so it is false (and true would be refused in production): every perambulator computation
 # must cover the full set. Two forms are exercised for each job type: no selection keys at all (no selection tags
@@ -31,7 +32,7 @@ paths:
   production: true
   homefolder: "/p/scratch/{account}/{userid}/production"
   gauge_config_file: "/fake/cfgs/{ensemble_name}/{ensemble_name}_n{cfg}.lime"
-  output_dir: "{homefolder}/runs/{date}"
+  output_dir: "{homefolder}/run_folders/{ensemble_name}/"
   cfg_range: {min: 100, max: 108, step: 4}   # -> 100, 104
   # submit_script_file, slurm_job_file and quda_laph_log_file are left out: their defaults are used.
   input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_input_xml.xml"
@@ -72,11 +73,11 @@ jobs:
       nodes: 1
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
-    smeared_gauge_file_name: "smeared gauge/{timestamp}/sg_{cfg}"
-    smeared_quark_file_stub: "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector"
+    smeared_gauge_file_name: "{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
+    smeared_quark_file_stub: "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
     perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators"
+          file_name_stub: "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         inverter:
@@ -94,16 +95,16 @@ jobs:
       nodes: 1
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
-    smeared_gauge_file_name: "smeared gauge/{timestamp}/sg_{cfg}"
-    # The production path spelled out in full instead of through {homefolder}/{ensemble_name}: also accepted.
-    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector"
+    # The production paths spelled out in full instead of through {homefolder}/{ensemble_name}: also accepted.
+    smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/{cfg}/smeared_gauge_field_ensA653_cfg{cfg}"
+    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg{cfg}"
     gen_perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators"
+          file_name_stub: "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulator_ens{ensemble_name}_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         perambulator_file_list:
-          file_name_stub: "/p/scratch/{account}/{userid}/production/binary_data/perambulators/A653/{cfg}/perambulators"
+          file_name_stub: "/p/scratch/{account}/{userid}/production/binary_data/perambulators/A653/{cfg}/perambulator_ensA653_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         inverter:

@@ -19,7 +19,8 @@ jobs/<name>/                          links to those three: in_params_<type>_cfg
                                       in_job_<name>.sh, submit_job.sh
         │  fyn run run_jobs.py --yaml run_details/my_run.yaml   (or: bash jobs/<name>/submit_job.sh)
         ▼
-<output_dir>/cfg<NNNN>/               the run directory on scratch: quda_laph's output files
+<output_dir>/cfg<NNNN>/               the run directory on scratch, where the job runs
+{homefolder}/binary_data/…            quda_laph's output files (with the paths of example.yaml)
 {homefolder}/slurm_out/…, quda_laph_log/…     SLURM's .out and quda_laph's .log
 {homefolder}/run_logs/<ensemble>/cfg<cfg>_time_<ts>_jobid_<id>.log    the run log of the job, with
                                       links run_logs/time_<ts>_jobid_<id>.log and most_recent_run_log.log
@@ -113,4 +114,4 @@ The rest of these pages write `fyn run`; any of the three works.
 The examples assume that the current directory is `quda-laph-run/`. The scripts themselves find their files from
 their own location, so they also work from elsewhere. Two exceptions: a relative `--yaml` path is read from the
 current directory, and so is a relative `paths.output_dir` in the yaml, so prefer absolute paths for the latter
-(e.g. `{homefolder}/runs`).
+(e.g. `{homefolder}/run_folders/{ensemble_name}`, as in `run_details/example.yaml`).

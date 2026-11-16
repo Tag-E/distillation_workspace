@@ -32,8 +32,11 @@ and everything the tools do with paths goes through it:
     directory, where the job runs). The gauge configuration, which a job only reads, must already exist
     (missing_gauge_configs()).
 
-  - **Production layout.** With paths.production true, the data paths and the job files must follow
-    PRODUCTION_LAYOUT below, and only the job types in PRODUCTION_JOB_TYPES are allowed (check_production()).
+  - **Production layout.** With paths.production true, every path a job writes - the run directories
+    (paths.output_dir), the smeared gauge field, the eigenvectors, the (generalized) perambulators and the job
+    files - and the home folder they are built on must follow PRODUCTION_LAYOUT below. Only the inputs, which a job
+    only reads, are left free: that is paths.gauge_config_file. Only the job types in PRODUCTION_JOB_TYPES are
+    allowed (check_production()).
 
 How the path fields are described: PATHS_FIELDS (the `paths` section) and JOB_PATH_FIELDS (per job type) list each
 one with its *content* (what the files hold, e.g. "perambulators") and its *access* (whether a job READs or
@@ -56,32 +59,62 @@ from pathlib import Path
 # The production layout - EDIT HERE to change where production data goes
 # =================================================================================================================
 #
-# With paths.production true, every path field whose content (see JOB_PATH_FIELDS below) is a key of this table
-# must resolve to the same path as the template given here. The templates use the placeholders listed in
-# PLACEHOLDERS. The comparison is made after filling in {homefolder}, {account}, {userid} and {ensemble_name} and
-# normalizing both sides (os.path.normpath: no doubled or trailing "/"), with {cfg} kept as it is. So a yaml may
-# write either "{homefolder}/binary_data/..." or the same path spelled out in full, but must keep {cfg} exactly
-# where the template has it.
+# The production layout is one structured file system under the home folder, in which every file is found by its
+# kind, then its ensemble, then its config number:
+#
+#   {homefolder}/binary_data/<kind>/<ensemble>/<cfg>/<name>_ens<ensemble>_cfg<cfg>...   quda_laph's binary data
+#   {homefolder}/run_folders/<ensemble>/cfg<NNNN>/                                       the run directories
+#   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_<kind>...                              the files of each job
+#
+# The binary data repeats the ensemble and the config number in the file names, so that a file still says what it
+# holds once it is copied out of its folder.
+#
+# With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
+# key of this table must resolve to the same path as the template given here. Every path a production job writes
+# has an entry, and so has the home folder; only the inputs, which a job only reads (paths.gauge_config_file), are
+# free. tests/test_path_policy.py checks this: a new path key that perams or gen_perams jobs write needs an entry
+# here too.
+#
+# The templates use the placeholders listed in PLACEHOLDERS. The comparison is made after filling in {homefolder},
+# {account}, {userid} and {ensemble_name} and normalizing both sides (os.path.normpath: no doubled or trailing
+# "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same path
+# spelled out in full, but must keep {cfg} exactly where the template has it.
 #
 # The entries of the six job files (input_xml ... run_log) are also their DEFAULTS, in production or not: a yaml
 # that leaves out e.g. paths.input_xml_file gets the path given here (see JOB_FILE_FIELDS and PathField.value).
-# Editing one of them therefore also moves the files of every yaml that relies on the default.
+# Editing one of them therefore also moves the files of every yaml that relies on the default. The other entries
+# have no such role: their yaml keys are required, in production too.
 #
-# To change the layout, edit the strings below. To constrain one more kind of file in production, add an entry
-# whose key is that content, e.g. "smeared_gauge": "{homefolder}/binary_data/smeared_gauge/{ensemble_name}/{cfg}/sg".
-# Then update the table in docs/The-run_details-yaml.md#production-mode, the comment at the top of
-# run_details/example.yaml and tests/fixtures/production.yaml (tests/test_path_policy.py checks that the first two
-# list every entry of this table).
+# To change the layout, edit the strings below. Then update the table in
+# docs/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
+# of its jobs, which follow the layout) and tests/fixtures/production.yaml; tests/test_path_policy.py checks that
+# the first two list every entry of this table, and that example.yaml passes as a production yaml.
 PRODUCTION_LAYOUT = {
     # paths.homefolder: the user's production folder on scratch. On the JSC systems the scratch folder of a project
     # is /p/scratch/<project>/<user>; here the project is the budget the jobs are billed to (cluster.account).
     "homefolder": "/p/scratch/{account}/{userid}/production",
-    # smeared_quark_file_stub of perams and gen_perams jobs: the LapH eigenvectors.
-    "eigenvectors": "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector",
-    # Ordinary perambulators: file_list of perams tasks, perambulator_file_list of gen_perams tasks.
-    "perambulators": "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators",
-    # Generalized perambulators: file_list of gen_perams tasks.
-    "gen_perambulators": "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators",
+    # paths.output_dir: the folder of the run directories. Each config gets its own run directory
+    # <output_dir>/cfg<NNNN>/ (schema.run_dir_name(), zero-padded), the working directory of its jobs.
+    "run_dirs": "{homefolder}/run_folders/{ensemble_name}",
+    # smeared_gauge_file_name of perams and gen_perams jobs: the stout-smeared gauge field (one file).
+    "smeared_gauge": (
+        "{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/"
+        "smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
+    ),
+    # smeared_quark_file_stub of perams and gen_perams jobs: the stub of the LapH eigenvectors' files.
+    "eigenvectors": (
+        "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    ),
+    # Ordinary perambulators: file_list of perams tasks, perambulator_file_list of gen_perams tasks (a stub: the
+    # files are <stub>.<n>).
+    "perambulators": (
+        "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}"
+    ),
+    # Generalized perambulators: file_list of gen_perams tasks (a stub, as above).
+    "gen_perambulators": (
+        "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/"
+        "gen_perambulator_ens{ensemble_name}_cfg{cfg}"
+    ),
     # The files of each job (one per config number and job, told apart by {cfg} and {job}), each kind in a folder
     # of its own and one sub-folder per ensemble. Keys of `paths`: input_xml_file, submit_script_file,
     # slurm_job_file, slurm_out_file, quda_laph_log_file and run_log_stub.

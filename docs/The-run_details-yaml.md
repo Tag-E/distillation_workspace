@@ -13,7 +13,9 @@ cp run_details/example.yaml run_details/my_run.yaml
 ```
 
 `run_details/example.yaml` is a documented example with all four job types; copy it rather than editing it in
-place. Every other file in `run_details/` is git-ignored, so real account names and paths never reach GitHub.
+place. Every other file in `run_details/` is git-ignored, so real account names and paths never reach GitHub. All
+the paths it writes to follow the structured file system of the [production layout](#production-mode), also
+without production mode (see [The same layout outside production](#the-same-layout-outside-production)).
 
 Both `generate_jobs.py` and `run_jobs.py` take the file with `--yaml`. Without `--yaml`, they use the only
 `*.yaml` file in `run_details/` other than `example.yaml`, and stop if there is none or more than one. Only the
@@ -35,7 +37,7 @@ paths:                     # home folder, input gauge configurations, output dir
   homefolder: "/p/scratch/my_project/doe1/work"   # and (optional) where the files of each job go
   production: false
   gauge_config_file: "/path/to/cfgs/cfg_{cfg}.lime"
-  output_dir: "{homefolder}/runs"
+  output_dir: "{homefolder}/run_folders/{ensemble_name}"
   cfg: 2000
   # input_xml_file, submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub
 
@@ -178,7 +180,7 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 | `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
 | `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). |
 | `gauge_config_file` | yes | Path of the gauge configuration, with the `{cfg}` placeholder, e.g. `"/data/ens/cfg_{cfg}.lime"`. Written as `<FileName>` of `<GaugeConfigurationInfo>`. If absolute, the file must exist for every config number. |
-| `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where quda_laph writes its output (and relative paths of the jobs point). Put it on scratch storage, e.g. `"{homefolder}/runs"`. A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](Submitting-jobs.md#the-run-directory). |
+| `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where the jobs run (their working directory) and the relative paths of the jobs point. Put it on scratch storage, e.g. `"{homefolder}/run_folders/{ensemble_name}"`, the value of the [production layout](#production-mode) (in production mode, the only one allowed). A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](Submitting-jobs.md#the-run-directory). |
 | `cfg` | one of the two | A single config number (an integer). |
 | `cfg_range` | one of the two | A range of config numbers, `{min: …, max: …, step: …}` (integers, `step` not 0). |
 | `input_xml_file`, `submit_script_file`, `slurm_job_file`, `slurm_out_file`, `quda_laph_log_file`, `run_log_stub` | no | Where the files of each job go: see [Job files](#job-files). |
@@ -242,15 +244,20 @@ Without an override, the yaml must have exactly one of `cfg` and `cfg_range`. Wi
 
 ## Production mode
 
-With `paths.production: true`, the data of a run must go to the fixed places of the production layout, so that
-every production run is organized the same way:
+With `paths.production: true`, everything a run writes must go to the fixed places of the production layout, so
+that every production run is organized the same way. The layout is one structured file system under the home
+folder, in which every file is found by its kind, then its ensemble, then its config number. **Every path is
+fixed, except `paths.gauge_config_file`**: the gauge configuration is the input of the jobs, read where it already
+is.
 
 | Path | Must be |
 | --- | --- |
 | `paths.homefolder` | `/p/scratch/{account}/{userid}/production` |
-| `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector` |
-| `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators` |
-| `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators` |
+| `paths.output_dir` (the run directories `<output_dir>/cfg<NNNN>/`) | `{homefolder}/run_folders/{ensemble_name}` |
+| `smeared_gauge_file_name` (the smeared gauge field) | `{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` |
+| `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` |
+| `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}` |
+| `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulator_ens{ensemble_name}_cfg{cfg}` |
 | `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
 | `paths.submit_script_file` (the submit script) | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
 | `paths.slurm_job_file` (the SLURM job script) | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
@@ -259,23 +266,30 @@ every production run is organized the same way:
 | `paths.run_log_stub` (the run logs) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
 
 The last six are the [job files](#job-files), whose defaults are these same paths: leave them out of a production
-yaml, and they are right. The same table is the comment at the top of `run_details/example.yaml`. Together, a
-production home folder looks like this (for ensemble `A653`, the `perams` job of config 2000):
+yaml, and they are right. The other keys have no default, in production or not: write them out, as
+`run_details/example.yaml` does. The same table is the comment at the top of `run_details/example.yaml`. Together,
+a production home folder looks like this (for ensemble `A653`, the `perams` job of config 2000):
 
 ```text
 /p/scratch/<account>/<userid>/production/
-├── binary_data/
-│   ├── eigenvectors/A653/2000/eigenvector…
-│   ├── perambulators/A653/2000/perambulators…
-│   └── gen_perambulators/A653/2000/gen_perambulators…
+├── binary_data/                         quda_laph's binary data: <kind>/<ensemble>/<cfg>/<name>_ens<ensemble>_cfg<cfg>
+│   ├── smeared_gauge_field/A653/2000/smeared_gauge_field_ensA653_cfg2000
+│   ├── eigenvectors/A653/2000/eigenvector_ensA653_cfg2000…
+│   ├── perambulators/A653/2000/perambulator_ensA653_cfg2000.<n>
+│   └── gen_perambulators/A653/2000/gen_perambulator_ensA653_cfg2000.<n>
+├── run_folders/A653/cfg2000/            the run directory: the jobs' working directory
 ├── input_xml/A653/cfg2000_perams_input_xml.xml
 ├── submit_script/A653/cfg2000_perams_submit_script.sh
 ├── slurm_job/A653/cfg2000_perams_slurm_job.sh
 ├── slurm_out/A653/cfg2000_perams_slurm_out.out
 ├── quda_laph_log/A653/cfg2000_perams_quda_laph_log.log
-├── run_logs/A653/cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-└── <the run directories, wherever paths.output_dir puts them>
+└── run_logs/A653/cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
 ```
+
+The binary data repeats the ensemble and the config number in its file names, so that a file still says what it
+holds once it is copied out of its folder. Note that the folders of the binary data use the config number as it is
+(`…/A653/42/`), while the run directories always have the zero-padded name of
+[Generating jobs](Generating-jobs.md#names-of-the-generated-files) (`run_folders/A653/cfg0042/`).
 
 Only `perams` and `gen_perams` jobs are allowed: `checks` and `merge` jobs are refused. (All production
 perambulators of a config go to one file list, so there is nothing to merge.)
@@ -285,13 +299,34 @@ perambulators of a config go to one file list, so there is nothing to merge.)
 
 A path matches when it names the same file. It may be written with the placeholders, as in the table, or spelled
 out (`/p/scratch/my_project/doe1/production/binary_data/…`), and a doubled or trailing `/` makes no difference.
-`{cfg}` must be written exactly as in the table, though, not e.g. `{cfg:04d}`. The other paths
-(`gauge_config_file`, `output_dir`, `smeared_gauge_file_name`) are free. A path that does not match stops the
-scripts with a message that shows the expected path, spelled out for this yaml:
+`{cfg}` must be written exactly as in the table, though, not e.g. `{cfg:04d}`. Only `gauge_config_file` is free.
+A path that does not match stops the scripts with a message that shows the expected path, spelled out for this
+yaml:
 
 ```text
-paths.production is true, so jobs[0].smeared_quark_file_stub must be '{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector' (here '/p/scratch/my_project/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector'), got 'eigvecs_{cfg}' - see docs/The-run_details-yaml.md#production-mode
+paths.production is true, so jobs[0].smeared_quark_file_stub must be '{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}' (here '/p/scratch/my_project/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg{cfg}'), got 'eigvecs_{cfg}' - see docs/The-run_details-yaml.md#production-mode
 ```
+
+Production yamls written for the earlier layout (with the file names `eigenvector`, `perambulators` and
+`gen_perambulators`, and a free `output_dir` and `smeared_gauge_file_name`) are refused with this message. Since
+the data of a production run is found through these paths, files already written under the earlier names are not
+reused: rename them to the new names, or compute them again.
+
+### The same layout outside production
+
+Without production mode the layout is not enforced, and any path may be used. `run_details/example.yaml` follows
+it all the same, for every path it writes, so a copy of it starts out with the structured file system. Its `checks`
+and `merge` jobs, which production refuses, follow the same pattern:
+
+| Path in `example.yaml` | Value |
+| --- | --- |
+| `log_file_stub` of a `checks` task (the check logs) | `{homefolder}/check_logs/{ensemble_name}/{cfg}/check_log_ens{ensemble_name}_cfg{cfg}` |
+| `file_list` of a `checks` task, `output_file_list` of a `merge` task | the ordinary perambulators of the layout |
+| `input_file_lists` of a `merge` task (partial file lists) | the ordinary perambulators of the layout, with `_part1`, `_part2`, … appended |
+
+So a copy of `example.yaml` becomes a production yaml by setting `production: true` and the production
+`homefolder`, and deleting the `checks` and `merge` jobs; a test makes sure it stays that way (see
+[Testing](Testing.md#test_path_policypy)).
 
 The production home folder is built from `cluster.account`, the Slurm budget. This assumes that the budget has the
 same name as the project folder on scratch, `/p/scratch/<project>`, as is usual on the JSC systems.
@@ -300,18 +335,20 @@ same name as the project folder on scratch, `/p/scratch/<project>`, as is usual 
 
 The layout is defined in one place: the table `PRODUCTION_LAYOUT` at the top of
 `quda-laph-run/scripts/path_policy.py`, with the allowed job types in `PRODUCTION_JOB_TYPES` next to it. The keys
-of the table name what the files hold (`homefolder`, `eigenvectors`, `perambulators`, `gen_perambulators`, and
-`input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`, `run_log` for the job files); which yaml
-key holds what is listed in `PATHS_FIELDS`, `JOB_FILE_FIELDS` and `JOB_PATH_FIELDS`, in the same file.
+of the table name what the files hold (`homefolder`, `run_dirs`, `smeared_gauge`, `eigenvectors`,
+`perambulators`, `gen_perambulators`, and `input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`,
+`run_log` for the job files); which yaml key holds what is listed in `PATHS_FIELDS`, `JOB_FILE_FIELDS` and
+`JOB_PATH_FIELDS`, in the same file.
 
 - To move a kind of file, edit its string in `PRODUCTION_LAYOUT`. For a job file, this also moves the files of
   every yaml that leaves its key out, production or not, since the table is also their default.
-- To fix the place of one more kind of file, e.g. the smeared gauge field, add an entry for its content
-  (`smeared_gauge`).
+- A new path key that `perams` or `gen_perams` jobs write needs an entry for its content too: every path a
+  production job writes is fixed, and a test fails as long as one is not.
 
-Then update the table above, the comment at the top of `quda-laph-run/run_details/example.yaml` and
-`quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
-[Testing](Testing.md#the-tests-of-quda-laph-run)): they check that the table and the comment list every entry.
+Then update the table above, the comment at the top of `quda-laph-run/run_details/example.yaml`, the paths of its
+jobs, and `quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
+[Testing](Testing.md#the-tests-of-quda-laph-run)): they check that the table and the comment list every entry,
+and that `example.yaml` still passes as a production yaml.
 
 ## Testing mode
 

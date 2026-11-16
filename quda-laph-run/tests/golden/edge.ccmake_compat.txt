@@ -204,7 +204,7 @@
 #SBATCH --account=edge.proj-1
 #SBATCH -N 2
 #SBATCH --gres=gpu:4
-#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --chdir=/fake/scratch/edge/20260101/cfg0007
 #SBATCH --output=/fake/scratch/edge/out/peramsMG-7.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -216,7 +216,7 @@ RUN_LOG_JOB_TYPE="perams"
 RUN_LOG_CFG="7"
 RUN_LOG_NAME=peramsMG_cfg0007
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/edge.yaml
-RUN_LOG_RUN_DIR=/fake/scratch/edge/cfg0007
+RUN_LOG_RUN_DIR=/fake/scratch/edge/20260101/cfg0007
 RUN_LOG_XML_PATH='/fake/scratch/edge home/in & out/cfg7_peramsMG_it'"'"'s.xml'
 RUN_LOG_SH_PATH='/fake/scratch/edge home/slurm jobs/peramsMG_007.sh'
 RUN_LOG_SUBMIT_PATH='/fake/scratch/edge/$HOME stays literal/peramsMG_cfg7_submit.sh'
@@ -242,7 +242,7 @@ in='/fake/scratch/edge home/in & out/cfg7_peramsMG_it'"'"'s.xml'
 NPARTITIONS="1 2 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
-GPU_CSV=/fake/scratch/edge/cfg0007"/gpu_usage_${SLURM_JOB_ID}.csv"
+GPU_CSV=/fake/scratch/edge/20260101/cfg0007"/gpu_usage_${SLURM_JOB_ID}.csv"
 nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw --format=csv -l 5 > "$GPU_CSV" &
 NVIDIA_SMI_PID=$!
 srun -n 8 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& '/fake/scratch/edge/log "q"/peramsMG-7.log'
@@ -258,7 +258,7 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /fake/scratch/edge/cfg0007
+mkdir -p /fake/scratch/edge/20260101/cfg0007
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p '/fake/scratch/edge/log "q"'
@@ -271,7 +271,7 @@ JOBID=$(sbatch --parsable '/fake/scratch/edge home/slurm jobs/peramsMG_007.sh')
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/fake/scratch/edge/cfg0007
+echo RUN_DIR=/fake/scratch/edge/20260101/cfg0007
 echo RUN_LOG_STUB='/fake/scratch/edge home/run logs/peramsMG_7'
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -330,23 +330,23 @@ Cluster     : account=edge.proj-1 partition=booster
 GPU monitor : True
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /fake/scratch/edge/cfg0007
+Run dir (#SBATCH --chdir)          : /fake/scratch/edge/20260101/cfg0007
 Input XML (input_xml_file)         : /fake/scratch/edge home/in & out/cfg7_peramsMG_it's.xml
 Submit script (submit_script_file) : /fake/scratch/edge/$HOME stays literal/peramsMG_cfg7_submit.sh
 SLURM job script (slurm_job_file)  : /fake/scratch/edge home/slurm jobs/peramsMG_007.sh
 SLURM output (slurm_out_file)      : /fake/scratch/edge/out/peramsMG-7.out
 quda_laph log (quda_laph_log_file) : /fake/scratch/edge/log "q"/peramsMG-7.log
 Run logs (run_log_stub)            : /fake/scratch/edge home/run logs/peramsMG_7_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-GPU usage (gpu_monitor)            : /fake/scratch/edge/cfg0007/gpu_usage_<jobid>.csv
+GPU usage (gpu_monitor)            : /fake/scratch/edge/20260101/cfg0007/gpu_usage_<jobid>.csv
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /fake/scratch/edge home
 paths.gauge_config_file                                : /fake/cfgs/run A&B/cfg_7.lime
-paths.output_dir                                       : /fake/scratch/edge
-jobs[0].smeared_gauge_file_name                        : /fake/scratch/edge/cfg0007/sg_7&<>
-jobs[0].smeared_quark_file_stub                        : /fake/scratch/edge/cfg0007/sq_7
-jobs[0].perambulator_tasks[0].file_list.file_name_stub : /fake/scratch/edge/cfg0007/pp_7
-jobs[0].perambulator_tasks[1].file_list.file_name_stub : /fake/scratch/edge/cfg0007/pp_7
+paths.output_dir                                       : /fake/scratch/edge/20260101
+jobs[0].smeared_gauge_file_name                        : /fake/scratch/edge/20260101/cfg0007/sg_7&<>
+jobs[0].smeared_quark_file_stub                        : /fake/scratch/edge/20260101/cfg0007/sq_7
+jobs[0].perambulator_tasks[0].file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
+jobs[0].perambulator_tasks[1].file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -370,11 +370,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
 Cfg         : 7
 Job type    : perams
 Cluster     : account=edge.proj-1 partition=booster
-Run dir     : /fake/scratch/edge/cfg0007
-XML path    : /fake/scratch/edge/cfg0007/in_params_perams_cfg0007.xml
-Script path : /fake/scratch/edge/cfg0007/in_job_peramsMG_cfg0007.sh
-Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/peramsMG_cfg0007.out
-Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/peramsMG_cfg0007.log
+Run dir     : /fake/scratch/edge/20260101/cfg0007
+XML path    : /fake/scratch/edge/20260101/cfg0007/in_params_perams_cfg0007.xml
+Script path : /fake/scratch/edge/20260101/cfg0007/in_job_peramsMG_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/20260101/cfg0007/peramsMG_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/20260101/cfg0007/peramsMG_cfg0007.log
 GPU monitor : True
 Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
 ======================================================================
@@ -407,7 +407,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       <LinkIterations>10</LinkIterations>
       <LinkStapleWeight>0.125</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>sg_7</SmearedGaugeFileName>
+    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_7</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -422,7 +422,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       <LinkIterations>10</LinkIterations>
       <LinkStapleWeight>0.125</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>sg_7</SmearedGaugeFileName>
+    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_7</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.5</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
@@ -594,7 +594,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
 #SBATCH --account=edge.proj-1
 #SBATCH -N 1
 #SBATCH --gres=gpu:2
-#SBATCH --chdir=/fake/scratch/edge/cfg0007
+#SBATCH --chdir=/fake/scratch/edge/20260101/cfg0007
 #SBATCH --output=/fake/scratch/edge/out/gen_perams-7.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -606,7 +606,7 @@ RUN_LOG_JOB_TYPE="gen_perams"
 RUN_LOG_CFG="7"
 RUN_LOG_NAME=gen_perams_cfg0007
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/edge.yaml
-RUN_LOG_RUN_DIR=/fake/scratch/edge/cfg0007
+RUN_LOG_RUN_DIR=/fake/scratch/edge/20260101/cfg0007
 RUN_LOG_XML_PATH='/fake/scratch/edge home/in & out/cfg7_gen_perams_it'"'"'s.xml'
 RUN_LOG_SH_PATH='/fake/scratch/edge home/slurm jobs/gen_perams_007.sh'
 RUN_LOG_SUBMIT_PATH='/fake/scratch/edge/$HOME stays literal/gen_perams_cfg7_submit.sh'
@@ -644,7 +644,8 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /fake/scratch/edge/cfg0007
+mkdir -p /fake/scratch/edge/20260101/cfg0007
+mkdir -p '/fake/scratch/edge/20260101/cfg0007/smeared gauge/20260101_123045'
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p '/fake/scratch/edge/log "q"'
@@ -657,7 +658,7 @@ JOBID=$(sbatch --parsable '/fake/scratch/edge home/slurm jobs/gen_perams_007.sh'
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/fake/scratch/edge/cfg0007
+echo RUN_DIR=/fake/scratch/edge/20260101/cfg0007
 echo RUN_LOG_STUB='/fake/scratch/edge home/run logs/gen_perams_7'
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -716,7 +717,7 @@ Cluster     : account=edge.proj-1 partition=booster
 GPU monitor : False
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /fake/scratch/edge/cfg0007
+Run dir (#SBATCH --chdir)          : /fake/scratch/edge/20260101/cfg0007
 Input XML (input_xml_file)         : /fake/scratch/edge home/in & out/cfg7_gen_perams_it's.xml
 Submit script (submit_script_file) : /fake/scratch/edge/$HOME stays literal/gen_perams_cfg7_submit.sh
 SLURM job script (slurm_job_file)  : /fake/scratch/edge home/slurm jobs/gen_perams_007.sh
@@ -727,13 +728,13 @@ Run logs (run_log_stub)            : /fake/scratch/edge home/run logs/gen_perams
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /fake/scratch/edge home
 paths.gauge_config_file                                                 : /fake/cfgs/run A&B/cfg_7.lime
-paths.output_dir                                                        : /fake/scratch/edge
-jobs[1].smeared_gauge_file_name                                         : /fake/scratch/edge/cfg0007/sg_7
-jobs[1].smeared_quark_file_stub                                         : /fake/scratch/edge/cfg0007/sq_7
-jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /fake/scratch/edge/cfg0007/gp_7
-jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /fake/scratch/edge/cfg0007/pp_7
-jobs[1].gen_perambulator_tasks[1].file_list.file_name_stub              : /fake/scratch/edge/cfg0007/gp2_7
-jobs[1].gen_perambulator_tasks[1].perambulator_file_list.file_name_stub : /fake/scratch/edge/cfg0007/pp2_7
+paths.output_dir                                                        : /fake/scratch/edge/20260101
+jobs[1].smeared_gauge_file_name                                         : /fake/scratch/edge/20260101/cfg0007/smeared gauge/20260101_123045/sg_7
+jobs[1].smeared_quark_file_stub                                         : /fake/scratch/edge/20260101/cfg0007/sq_7
+jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /fake/scratch/edge/20260101/cfg0007/gp_7
+jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
+jobs[1].gen_perambulator_tasks[1].file_list.file_name_stub              : /fake/scratch/edge/20260101/cfg0007/gp2_7
+jobs[1].gen_perambulator_tasks[1].perambulator_file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp2_7
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -757,11 +758,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/edge.yaml
 Cfg         : 7
 Job type    : gen_perams
 Cluster     : account=edge.proj-1 partition=booster
-Run dir     : /fake/scratch/edge/cfg0007
-XML path    : /fake/scratch/edge/cfg0007/in_params_gen_perams_cfg0007.xml
-Script path : /fake/scratch/edge/cfg0007/in_job_gen_perams_cfg0007.sh
-Out path (SBATCH --output)       : /fake/scratch/edge/cfg0007/gen_perams_cfg0007.out
-Log path (program stdout+stderr) : /fake/scratch/edge/cfg0007/gen_perams_cfg0007.log
+Run dir     : /fake/scratch/edge/20260101/cfg0007
+XML path    : /fake/scratch/edge/20260101/cfg0007/in_params_gen_perams_cfg0007.xml
+Script path : /fake/scratch/edge/20260101/cfg0007/in_job_gen_perams_cfg0007.sh
+Out path (SBATCH --output)       : /fake/scratch/edge/20260101/cfg0007/gen_perams_cfg0007.out
+Log path (program stdout+stderr) : /fake/scratch/edge/20260101/cfg0007/gen_perams_cfg0007.log
 GPU monitor : False
 Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0007/submit_job.sh
 ======================================================================

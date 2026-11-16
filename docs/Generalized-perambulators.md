@@ -197,9 +197,10 @@ itself would raise, but only after the job had waited in the queue and done the 
   aborts when it opens them. Give the new computation a new stub.
 - **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams`/`checks`/`merge`
   stubs, e.g. so that a `checks` job reads it, or so that all ordinary perambulators of a config end up in one file
-  list. The output is one file per (source time, source spin), as for `perams`. If a `perams` job and a
-  `gen_perams` job write the **same** stub, never run them for the same config at the same time, because both
-  would write to the same files.
+  list. The output is one file per (source time, source spin), as for `perams`. In
+  [production mode](The-run_details-yaml.md#production-mode) it must be the stub of the `perams` jobs, and
+  `run_details/example.yaml` does the same. If a `perams` job and a `gen_perams` job write the **same** stub, never
+  run them for the same config at the same time, because both would write to the same files.
 
 ## Reusing the smearing of a `perams` job
 

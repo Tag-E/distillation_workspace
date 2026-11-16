@@ -96,9 +96,12 @@ cp run_details/example.yaml run_details/my_run.yaml
 Edit `run_details/my_run.yaml`: at least `cluster.account` (your budget), `cluster.userid` (your login name),
 `paths.homefolder` (an absolute folder of yours, e.g. on scratch), `paths.production` (`false`, unless this is a
 [production run](The-run_details-yaml.md#production-mode)), `paths.gauge_config_file`, `paths.output_dir` (a
-directory on scratch storage, e.g. `{homefolder}/runs`), the config number(s), the `ensemble` block, and the
-`jobs` you want. Every file in `run_details/` except `example.yaml` is git-ignored, so account names and paths never
-reach GitHub. [The run_details yaml](The-run_details-yaml.md) explains every key, and
+directory on scratch storage; the example's `{homefolder}/run_folders/{ensemble_name}` is fine), the config
+number(s), the `ensemble` block, and the `jobs` you want. The example writes every output under `paths.homefolder`,
+in the structured file system of the [production layout](The-run_details-yaml.md#production-mode): keep its
+paths, and every file is found by its kind, ensemble and config number. Every file in `run_details/` except
+`example.yaml` is git-ignored, so account names and paths never reach GitHub.
+[The run_details yaml](The-run_details-yaml.md) explains every key, and
 [Job types](Job-types.md) the jobs.
 
 ## 7. Check, generate and submit
@@ -126,7 +129,7 @@ defaults (`{job}` is the job's `name`, or its type):
 
 | What | Where (default) |
 | --- | --- |
-| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config, or where the yaml's absolute paths point (in [production](The-run_details-yaml.md#production-mode): `{homefolder}/binary_data/…`) |
+| quda_laph's output files (smeared fields, perambulators, …) | where the yaml's paths point: with the paths of `example.yaml` (and in [production](The-run_details-yaml.md#production-mode)), `{homefolder}/binary_data/<kind>/{ensemble_name}/{cfg}/…`; a relative path is inside the run directory of the config, `<output_dir>/cfg<NNNN>/` |
 | the input XML the job read | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
 | the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_submit_script.sh` |
 | SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |

@@ -29,9 +29,10 @@ Run them after any change to a template, to `scripts/render.py`, `scripts/schema
 ### `test_render.py`
 
 For the three fixture yamls in `tests/fixtures/` (`full.yaml`, in testing mode with subset selections; `edge.yaml`,
-with the optional keys and edge cases, also in testing mode; and `production.yaml`, with production mode, the
-placeholders of the paths, and only full-set computations, with and without selection keys) and both quda_laph
-variants
+with the optional keys and edge cases, also in testing mode, including `{date}` and `{timestamp}` in the paths and
+a relative path with a space whose folder the submit script creates; and `production.yaml`, with production mode,
+every path of the production layout written with placeholders or spelled out, and only full-set computations, with
+and without selection keys) and both quda_laph variants
 (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
 the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
 of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
@@ -103,7 +104,12 @@ The rules about paths of `scripts/path_policy.py` (see
 - guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
   `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know, and the comment at the
   top of `run_details/example.yaml` and the table of [Production mode](The-run_details-yaml.md#production-mode)
-  list every entry of the production layout.
+  list every entry of the production layout;
+- the rule of production mode itself: every path a `perams` or `gen_perams` job writes has its place in the
+  production layout, and the only path left free is the input, `paths.gauge_config_file`. A new path key without
+  a layout entry makes this test fail;
+- that `run_details/example.yaml` follows the production layout: with `production: true`, the production home
+  folder and only its `perams` and `gen_perams` jobs, it must pass the checks of production mode.
 
 ### `test_run_log.py`
 

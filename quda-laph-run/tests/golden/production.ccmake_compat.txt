@@ -24,7 +24,7 @@
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -39,12 +39,12 @@
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -73,7 +73,7 @@
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -82,7 +82,7 @@
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulators</FileNameStub>
+        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulator_ensA653_cfg100</FileNameStub>
         <MinFileNumber>0</MinFileNumber>
         <MaxFileNumber>100</MaxFileNumber>
       </FileListInfo>
@@ -117,7 +117,7 @@
 #SBATCH --account=testproj
 #SBATCH -N 1
 #SBATCH --gres=gpu:4
-#SBATCH --chdir=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+#SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_perams_slurm_out.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -129,7 +129,7 @@ RUN_LOG_JOB_TYPE="perams"
 RUN_LOG_CFG="100"
 RUN_LOG_NAME=perams_cfg0100
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/production.yaml
-RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 RUN_LOG_XML_PATH=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_input_xml.xml
 RUN_LOG_SH_PATH=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_perams_slurm_job.sh
 RUN_LOG_SUBMIT_PATH=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_perams_submit_script.sh
@@ -167,8 +167,7 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
-mkdir -p '/p/scratch/testproj/doe1/production/runs/20260101/cfg0100/smeared gauge/20260101_123045'
+mkdir -p /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p /p/scratch/testproj/doe1/production/quda_laph_log/A653
@@ -181,7 +180,7 @@ JOBID=$(sbatch --parsable /p/scratch/testproj/doe1/production/slurm_job/A653/cfg
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+echo RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 echo RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg100
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -240,7 +239,7 @@ Cluster     : account=testproj partition=dc-gpu
 GPU monitor : False
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 Input XML (input_xml_file)         : /p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_input_xml.xml
 Submit script (submit_script_file) : /p/scratch/testproj/doe1/production/submit_script/A653/cfg100_perams_submit_script.sh
 SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_perams_slurm_job.sh
@@ -251,10 +250,10 @@ Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_log
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                : /fake/cfgs/A653/A653_n100.lime
-paths.output_dir                                       : /p/scratch/testproj/doe1/production/runs/20260101
-jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/smeared gauge/20260101_123045/sg_100
-jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector
-jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulators
+paths.output_dir                                       : /p/scratch/testproj/doe1/production/run_folders/A653
+jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100
+jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100
+jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulator_ensA653_cfg100
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -278,11 +277,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/production.yaml
 Cfg         : 100
 Job type    : perams
 Cluster     : account=testproj partition=dc-gpu
-Run dir     : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
-XML path    : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/in_params_perams_cfg0100.xml
-Script path : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/in_job_perams_cfg0100.sh
-Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/perams_cfg0100.out
-Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/perams_cfg0100.log
+Run dir     : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
+XML path    : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/in_params_perams_cfg0100.xml
+Script path : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/in_job_perams_cfg0100.sh
+Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/perams_cfg0100.out
+Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/perams_cfg0100.log
 GPU monitor : False
 Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
 ======================================================================
@@ -312,7 +311,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -327,12 +326,12 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -361,7 +360,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -370,13 +369,13 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/100/gen_perambulators</FileNameStub>
+        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/100/gen_perambulator_ensA653_cfg100</FileNameStub>
         <MinFileNumber>0</MinFileNumber>
         <MaxFileNumber>100</MaxFileNumber>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
-          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulators</FileNameStub>
+          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulator_ensA653_cfg100</FileNameStub>
           <MinFileNumber>0</MinFileNumber>
           <MaxFileNumber>100</MaxFileNumber>
         </FileListInfo>
@@ -416,7 +415,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
 #SBATCH --account=testproj
 #SBATCH -N 1
 #SBATCH --gres=gpu:4
-#SBATCH --chdir=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+#SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_gen_perams_slurm_out.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -428,7 +427,7 @@ RUN_LOG_JOB_TYPE="gen_perams"
 RUN_LOG_CFG="100"
 RUN_LOG_NAME=gen_perams_cfg0100
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/production.yaml
-RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 RUN_LOG_XML_PATH=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_input_xml.xml
 RUN_LOG_SH_PATH=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_gen_perams_slurm_job.sh
 RUN_LOG_SUBMIT_PATH=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_gen_perams_submit_script.sh
@@ -466,8 +465,7 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
-mkdir -p '/p/scratch/testproj/doe1/production/runs/20260101/cfg0100/smeared gauge/20260101_123045'
+mkdir -p /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p /p/scratch/testproj/doe1/production/quda_laph_log/A653
@@ -480,7 +478,7 @@ JOBID=$(sbatch --parsable /p/scratch/testproj/doe1/production/slurm_job/A653/cfg
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+echo RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 echo RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg100
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -539,7 +537,7 @@ Cluster     : account=testproj partition=dc-gpu
 GPU monitor : False
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
+Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 Input XML (input_xml_file)         : /p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_input_xml.xml
 Submit script (submit_script_file) : /p/scratch/testproj/doe1/production/submit_script/A653/cfg100_gen_perams_submit_script.sh
 SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_gen_perams_slurm_job.sh
@@ -550,11 +548,11 @@ Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_log
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                                 : /fake/cfgs/A653/A653_n100.lime
-paths.output_dir                                                        : /p/scratch/testproj/doe1/production/runs/20260101
-jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/smeared gauge/20260101_123045/sg_100
-jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector
-jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/100/gen_perambulators
-jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulators
+paths.output_dir                                                        : /p/scratch/testproj/doe1/production/run_folders/A653
+jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/100/smeared_gauge_field_ensA653_cfg100
+jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100
+jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/100/gen_perambulator_ensA653_cfg100
+jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/100/perambulator_ensA653_cfg100
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -578,11 +576,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/production.yaml
 Cfg         : 100
 Job type    : gen_perams
 Cluster     : account=testproj partition=dc-gpu
-Run dir     : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100
-XML path    : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/in_params_gen_perams_cfg0100.xml
-Script path : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/in_job_gen_perams_cfg0100.sh
-Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/gen_perams_cfg0100.out
-Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/runs/20260101/cfg0100/gen_perams_cfg0100.log
+Run dir     : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
+XML path    : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/in_params_gen_perams_cfg0100.xml
+Script path : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/in_job_gen_perams_cfg0100.sh
+Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/gen_perams_cfg0100.out
+Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/gen_perams_cfg0100.log
 GPU monitor : False
 Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
 ======================================================================
@@ -612,7 +610,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -627,12 +625,12 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -661,7 +659,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -670,7 +668,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulators</FileNameStub>
+        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulator_ensA653_cfg104</FileNameStub>
         <MinFileNumber>0</MinFileNumber>
         <MaxFileNumber>100</MaxFileNumber>
       </FileListInfo>
@@ -705,7 +703,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
 #SBATCH --account=testproj
 #SBATCH -N 1
 #SBATCH --gres=gpu:4
-#SBATCH --chdir=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+#SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_perams_slurm_out.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -717,7 +715,7 @@ RUN_LOG_JOB_TYPE="perams"
 RUN_LOG_CFG="104"
 RUN_LOG_NAME=perams_cfg0104
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/production.yaml
-RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 RUN_LOG_XML_PATH=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_input_xml.xml
 RUN_LOG_SH_PATH=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_perams_slurm_job.sh
 RUN_LOG_SUBMIT_PATH=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_perams_submit_script.sh
@@ -755,8 +753,7 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
-mkdir -p '/p/scratch/testproj/doe1/production/runs/20260101/cfg0104/smeared gauge/20260101_123045'
+mkdir -p /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p /p/scratch/testproj/doe1/production/quda_laph_log/A653
@@ -769,7 +766,7 @@ JOBID=$(sbatch --parsable /p/scratch/testproj/doe1/production/slurm_job/A653/cfg
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+echo RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 echo RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg104
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -828,7 +825,7 @@ Cluster     : account=testproj partition=dc-gpu
 GPU monitor : False
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 Input XML (input_xml_file)         : /p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_input_xml.xml
 Submit script (submit_script_file) : /p/scratch/testproj/doe1/production/submit_script/A653/cfg104_perams_submit_script.sh
 SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_perams_slurm_job.sh
@@ -839,10 +836,10 @@ Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_log
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                : /fake/cfgs/A653/A653_n104.lime
-paths.output_dir                                       : /p/scratch/testproj/doe1/production/runs/20260101
-jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/smeared gauge/20260101_123045/sg_104
-jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector
-jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulators
+paths.output_dir                                       : /p/scratch/testproj/doe1/production/run_folders/A653
+jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104
+jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104
+jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulator_ensA653_cfg104
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -866,11 +863,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/production.yaml
 Cfg         : 104
 Job type    : perams
 Cluster     : account=testproj partition=dc-gpu
-Run dir     : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
-XML path    : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/in_params_perams_cfg0104.xml
-Script path : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/in_job_perams_cfg0104.sh
-Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/perams_cfg0104.out
-Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/perams_cfg0104.log
+Run dir     : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
+XML path    : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/in_params_perams_cfg0104.xml
+Script path : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/in_job_perams_cfg0104.sh
+Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/perams_cfg0104.out
+Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/perams_cfg0104.log
 GPU monitor : False
 Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
 ======================================================================
@@ -900,7 +897,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -915,12 +912,12 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>smeared gauge/20260101_123045/sg_104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector</SmearedQuarkFileStub>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -949,7 +946,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -958,13 +955,13 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/104/gen_perambulators</FileNameStub>
+        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/104/gen_perambulator_ensA653_cfg104</FileNameStub>
         <MinFileNumber>0</MinFileNumber>
         <MaxFileNumber>100</MaxFileNumber>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
-          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulators</FileNameStub>
+          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulator_ensA653_cfg104</FileNameStub>
           <MinFileNumber>0</MinFileNumber>
           <MaxFileNumber>100</MaxFileNumber>
         </FileListInfo>
@@ -1004,7 +1001,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
 #SBATCH --account=testproj
 #SBATCH -N 1
 #SBATCH --gres=gpu:4
-#SBATCH --chdir=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+#SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_gen_perams_slurm_out.out
 
 source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
@@ -1016,7 +1013,7 @@ RUN_LOG_JOB_TYPE="gen_perams"
 RUN_LOG_CFG="104"
 RUN_LOG_NAME=gen_perams_cfg0104
 RUN_LOG_YAML_PATH=/fake/repo/quda-laph-run/run_details/production.yaml
-RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+RUN_LOG_RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 RUN_LOG_XML_PATH=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_input_xml.xml
 RUN_LOG_SH_PATH=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_gen_perams_slurm_job.sh
 RUN_LOG_SUBMIT_PATH=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_gen_perams_submit_script.sh
@@ -1054,8 +1051,7 @@ exit $SRUN_EXIT
 set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
-mkdir -p /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
-mkdir -p '/p/scratch/testproj/doe1/production/runs/20260101/cfg0104/smeared gauge/20260101_123045'
+mkdir -p /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p /p/scratch/testproj/doe1/production/quda_laph_log/A653
@@ -1068,7 +1064,7 @@ JOBID=$(sbatch --parsable /p/scratch/testproj/doe1/production/slurm_job/A653/cfg
 JOBID=${JOBID%%;*}
 echo "Submitted batch job $JOBID"
 echo "JOBID=$JOBID"
-echo RUN_DIR=/p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+echo RUN_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 echo RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg104
 
 # ---- The run log ----------------------------------------------------------------------------
@@ -1127,7 +1123,7 @@ Cluster     : account=testproj partition=dc-gpu
 GPU monitor : False
 
 --- Files of this job ---
-Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
+Run dir (#SBATCH --chdir)          : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 Input XML (input_xml_file)         : /p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_input_xml.xml
 Submit script (submit_script_file) : /p/scratch/testproj/doe1/production/submit_script/A653/cfg104_gen_perams_submit_script.sh
 SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_gen_perams_slurm_job.sh
@@ -1138,11 +1134,11 @@ Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_log
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                                 : /fake/cfgs/A653/A653_n104.lime
-paths.output_dir                                                        : /p/scratch/testproj/doe1/production/runs/20260101
-jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/smeared gauge/20260101_123045/sg_104
-jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector
-jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/104/gen_perambulators
-jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulators
+paths.output_dir                                                        : /p/scratch/testproj/doe1/production/run_folders/A653
+jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/104/smeared_gauge_field_ensA653_cfg104
+jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/104/eigenvector_ensA653_cfg104
+jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/gen_perambulators/A653/104/gen_perambulator_ensA653_cfg104
+jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/perambulators/A653/104/perambulator_ensA653_cfg104
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -1166,11 +1162,11 @@ Yaml config : /fake/repo/quda-laph-run/run_details/production.yaml
 Cfg         : 104
 Job type    : gen_perams
 Cluster     : account=testproj partition=dc-gpu
-Run dir     : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104
-XML path    : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/in_params_gen_perams_cfg0104.xml
-Script path : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/in_job_gen_perams_cfg0104.sh
-Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/gen_perams_cfg0104.out
-Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/runs/20260101/cfg0104/gen_perams_cfg0104.log
+Run dir     : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
+XML path    : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/in_params_gen_perams_cfg0104.xml
+Script path : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/in_job_gen_perams_cfg0104.sh
+Out path (SBATCH --output)       : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/gen_perams_cfg0104.out
+Log path (program stdout+stderr) : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/gen_perams_cfg0104.log
 GPU monitor : False
 Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0104/submit_job.sh
 ======================================================================

@@ -16,7 +16,12 @@
 #     without smear_quark_field and without slurm.time (-> the "00:10:00" default);
 #   - testing_mode true (subsets everywhere), including a backward gen computation
 #     (source_time > sink_time) that selects nothing, i.e. the full default set even in
-#     testing mode (no insertion-time or eigvec tags written).
+#     testing mode (no insertion-time or eigvec tags written);
+#   - the clock placeholders, filled from the fixed generation time of the tests: {date} in
+#     output_dir (so in every run directory), and {timestamp} in a RELATIVE smeared_gauge_file_name
+#     with a folder part and a space in it, whose folder submit_job.sh must create (shell-quoted)
+#     inside the run directory. (production.yaml had these until production mode fixed every
+#     written path.)
 #
 # The paths below never have to exist: the test only renders text from them.
 
@@ -35,7 +40,8 @@ paths:
   homefolder: "/fake/scratch/edge home/"
   production: false
   gauge_config_file: "/fake/cfgs/run A&B/cfg_{cfg}.lime"
-  output_dir: "/fake/scratch/edge"
+  # {date}: one run directory per day of generation, /fake/scratch/edge/20260101/cfg0007 in the tests.
+  output_dir: "/fake/scratch/edge/{date}"
   cfg: 7
   # Job files with characters the shell treats specially - a space, &, a single and a double quote, $ -
   # which every shell line of the generated scripts must quote; a doubled "/" and a {cfg} format spec.
@@ -154,7 +160,8 @@ jobs:
       nodes: 1
       gpus_per_node: 2
       npartitions: [1, 1, 1, 2]
-    smeared_gauge_file_name: sg_{cfg}
+    # Relative, with a folder part (created by submit_job.sh in the run directory), a space and {timestamp}.
+    smeared_gauge_file_name: "smeared gauge/{timestamp}/sg_{cfg}"
     smeared_quark_file_stub: sq_{cfg}
     gen_perambulator_tasks:
       - file_list:

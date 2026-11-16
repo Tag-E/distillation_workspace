@@ -74,6 +74,7 @@ FULL_CHECKS_READ_STUB = ("jobs", 0, "check_tasks", 0, "file_list", "file_name_st
 FULL_MERGE_INPUT_STUB = ("jobs", 2, "merge_tasks", 0, "input_file_lists", 0, "file_name_stub")
 FULL_GEN_STUB = ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
 # production.yaml's jobs: [0] perams, [1] gen_perams.
+PROD_SMEARED_GAUGE = ("jobs", 0, "smeared_gauge_file_name")
 PROD_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
 PROD_PERAMS_STUB = ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub")
 PROD_GEN_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
@@ -323,15 +324,24 @@ class ProductionTest(unittest.TestCase, CheckMixin):
     """With paths.production true, the layout of path_policy.PRODUCTION_LAYOUT and its job types are enforced."""
 
     def test_each_constrained_path_must_follow_the_layout(self):
+        data = "{homefolder}/binary_data"  # the folder of the binary data in the layout
+        tag = "_ens{ensemble_name}_cfg{cfg}"  # the end of each binary data file name in the layout
         cases = [
             (("paths", "homefolder"), "/p/scratch/{account}/{userid}/prod", "homefolder"),
-            (PROD_EIGVECS, "{homefolder}/binary_data/eigvecs/{ensemble_name}/{cfg}/eigenvector", "eigenvectors"),
-            (PROD_PERAMS_STUB, "{homefolder}/binary_data/perambulators/{cfg}/perambulators", "perambulators"),
-            (PROD_GEN_STUB, "{homefolder}/gen/{ensemble_name}/{cfg}/gen_perambulators", "gen_perambulators"),
+            # The run directories: one folder per ensemble, and never relative (that would be relative to wherever
+            # generate_jobs.py happens to be started).
+            (("paths", "output_dir"), "{homefolder}/runs", "run_dirs"),
+            (("paths", "output_dir"), "run_folders/{ensemble_name}", "run_dirs"),
+            (PROD_SMEARED_GAUGE, "sg_{cfg}", "smeared_gauge"),  # relative: into the run directory
+            (PROD_SMEARED_GAUGE, f"{data}/smeared_gauge_field/{{ensemble_name}}/{{cfg}}/sg", "smeared_gauge"),
+            (PROD_EIGVECS, f"{data}/eigvecs/{{ensemble_name}}/{{cfg}}/eigenvector{tag}", "eigenvectors"),
+            # The folder of the layout, with the file name the layout had before it held the ensemble and config.
+            (PROD_EIGVECS, f"{data}/eigenvectors/{{ensemble_name}}/{{cfg}}/eigenvector", "eigenvectors"),
+            (PROD_PERAMS_STUB, f"{data}/perambulators/{{cfg}}/perambulator{tag}", "perambulators"),
+            (PROD_GEN_STUB, f"{data}/gen/{{ensemble_name}}/{{cfg}}/gen_perambulator{tag}", "gen_perambulators"),
             (PROD_GEN_ORDINARY_STUB, "perambs_{cfg}", "perambulators"),
             # Same path, but {cfg} written with a format spec: production wants {cfg} exactly as in the layout.
-            (PROD_EIGVECS, "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg:04d}/eigenvector",
-             "eigenvectors"),
+            (PROD_EIGVECS, f"{data}/eigenvectors/{{ensemble_name}}/{{cfg:04d}}/eigenvector{tag}", "eigenvectors"),
         ]  # fmt: skip
         for location, value, content in cases:
             with self.subTest(location=label_of(location), value=value):
@@ -347,22 +357,24 @@ class ProductionTest(unittest.TestCase, CheckMixin):
     def test_the_message_shows_the_paths_spelled_out(self):
         config = set_at(load_fixture("production"), PROD_EIGVECS, "{homefolder}/eig/{cfg}/e")
         message = validation_error(config)
-        self.assertIn("(here '/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector')",
-                      message)  # fmt: skip
-        self.assertIn("(= '/p/scratch/testproj/doe1/production/eig/{cfg}/e')", message)
+        home = "/p/scratch/testproj/doe1/production"
+        self.assertIn(f"(here '{home}/binary_data/eigenvectors/A653/{{cfg}}/eigenvector_ensA653_cfg{{cfg}}')", message)
+        self.assertIn(f"(= '{home}/eig/{{cfg}}/e')", message)
 
     def test_equivalent_spellings_are_accepted(self):
         config = load_fixture("production")
         # Written out in full, with a trailing "/" on the home folder and a doubled "/" in a stub: same paths.
         set_at(config, ("paths", "homefolder"), "/p/scratch/testproj/doe1/production/")
-        doubled = "/p/scratch/testproj/doe1/production//binary_data/eigenvectors/A653/{cfg}/eigenvector"
-        set_at(config, PROD_EIGVECS, doubled)
+        doubled = "/p/scratch/testproj/doe1/production//binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg"
+        set_at(config, PROD_EIGVECS, doubled + "{cfg}")
+        set_at(config, ("paths", "output_dir"), "/p/scratch/testproj/doe1/production/run_folders/A653")
         self.assert_valid(config)
 
-    def test_unconstrained_paths_are_free(self):
+    def test_only_the_gauge_config_is_free(self):
+        # The gauge configuration is the one input of a production job (it only reads it), so it may be anywhere.
+        # Every path the jobs write is fixed: see test_each_constrained_path_must_follow_the_layout above, and
+        # GuardTest.test_every_written_path_is_fixed_in_production for the rule itself.
         config = load_fixture("production")
-        set_at(config, ("paths", "output_dir"), "/anywhere/{timestamp}")
-        set_at(config, ("jobs", 0, "smeared_gauge_file_name"), "sg_{cfg}")
         set_at(config, ("paths", "gauge_config_file"), "/other/cfg_{cfg}.lime")
         self.assert_valid(config)
 
@@ -1006,7 +1018,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, ("paths", "homefolder"), layout_home)
         set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "{ensemble_name}_{cfg}.lime"))
         # The paths production.yaml spells out in full (with /p/scratch/...) are written with {homefolder} here.
-        for location, content in ((("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
+        for location, content in ((("jobs", 1, "smeared_gauge_file_name"), "smeared_gauge"),
+                                  (("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
                                   (PROD_GEN_ORDINARY_STUB, "perambulators"),
                                   (("paths", "input_xml_file"), "input_xml")):  # fmt: skip
             set_at(config, location, path_policy.PRODUCTION_LAYOUT[content])
@@ -1017,7 +1030,11 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIsNone(status, stderr)
         self.assertIn("Production mode: on", stdout)
         home = self.tmp / "scratch" / "testproj" / "doe1" / "production"
-        for folder in ("runs/20260101", "binary_data/eigenvectors/A653/100", "binary_data/perambulators/A653/104",
+        # Every folder of the layout that the jobs write into exists before any job runs: the folder of the run
+        # directories (the run directories themselves are made by the submit scripts) and the folders of the
+        # binary data, one per kind, ensemble and config number.
+        for folder in ("run_folders/A653", "binary_data/smeared_gauge_field/A653/100",
+                       "binary_data/eigenvectors/A653/100", "binary_data/perambulators/A653/104",
                        "binary_data/gen_perambulators/A653/100"):  # fmt: skip
             self.assertTrue((home / folder).is_dir(), folder)
         for path in ("input_xml/A653/cfg100_perams_input_xml.xml",
@@ -1061,6 +1078,39 @@ class GuardTest(unittest.TestCase):
             for label in strings_with_braces(config):
                 with self.subTest(fixture=fixture, key=label):
                     self.assertIn(label, known)
+
+    def test_every_written_path_is_fixed_in_production(self):
+        # The rule of production mode: every path a production job writes (and the home folder they are all built
+        # on) has its place in PRODUCTION_LAYOUT; only the inputs, which a job READs, are free - today that is
+        # paths.gauge_config_file alone. A new path key added to PATHS_FIELDS, or to the fields of a production job
+        # type in JOB_PATH_FIELDS, must therefore come with a layout entry for its content, or this test fails.
+        specs = list(path_policy.PATHS_FIELDS)
+        for job_type in path_policy.PRODUCTION_JOB_TYPES:
+            specs.extend(path_policy.JOB_PATH_FIELDS[job_type])
+        free = []
+        for spec in specs:
+            if spec.access == path_policy.READ:
+                free.append(spec.key)  # an input: it must already exist, wherever the user keeps it
+                continue
+            with self.subTest(key=spec.key, content=spec.content):
+                # assertTrue with a message of its own: assertIn would print the whole table.
+                self.assertTrue(spec.content in path_policy.PRODUCTION_LAYOUT,
+                                f"{spec.key} is written by production jobs, but PRODUCTION_LAYOUT has no "
+                                f"{spec.content!r} entry for it")  # fmt: skip
+        # And the input really is just the gauge configuration: a new READ key here would deserve a second look.
+        self.assertEqual(free, ["gauge_config_file"])
+
+    def test_example_follows_the_production_layout(self):
+        # run_details/example.yaml is the template people copy. Every path its jobs write follows the production
+        # layout, so a copy becomes a production yaml by switching production on, moving the home folder to the
+        # production one and dropping the checks and merge jobs (refused in production) - nothing else.
+        config = load_fixture("../../run_details/example")
+        set_at(config, ("cluster", "account"), "testproj")  # the example ships CHANGE_ME, which is refused
+        set_at(config, ("paths", "production"), True)
+        set_at(config, ("paths", "homefolder"), path_policy.PRODUCTION_LAYOUT["homefolder"])
+        config["jobs"] = [job for job in config["jobs"] if job["type"] in path_policy.PRODUCTION_JOB_TYPES]
+        self.assertEqual(sorted({job["type"] for job in config["jobs"]}), sorted(path_policy.PRODUCTION_JOB_TYPES))
+        self.assertIsNone(validation_error(config))
 
     def test_the_production_layout_is_listed_in_full(self):
         # PRODUCTION_LAYOUT defines the layout (and the defaults of the job files); users read it in the comment at
