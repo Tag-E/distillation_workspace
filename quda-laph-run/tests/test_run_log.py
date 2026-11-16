@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#     "pyyaml",
+#     "jinja2",
+# ]
+# ///
+"""Tests of the run logs: written by the submit script, continued by scripts/run_log.sh, reported by run_jobs.py.
+
+What is tested
+--------------
+  - the submit script (jinja_templates/submit_job.sh.jinja), run for real with bash and a fake `sbatch`, in a
+    temporary folder whose name has a space: the run log at <run_log_stub>_time_<ts>_jobid_<id>.log with the
+    header, the link to it in run_logs/ and most_recent_run_log.log, the RUN_LOG= line; a run log that the job
+    already started is continued instead of doubled; a run log that cannot be written leaves the submission a
+    success, with a warning; a real file is never replaced by a link; sbatch's "<id>;<cluster>" output;
+  - scripts/run_log.sh, sourced by a small stand-in for the SLURM job script: it appends to the run log the submit
+    script started, builds a header (and the two links) when there is none, and keeps working for jobs generated
+    before RUN_LOG_STUB existed (run log as a plain file in run_logs/);
+  - run_jobs.py: the run log of a current submit script is only reported; a submit script of the old layout (no
+    RUN_LOG_STUB= line) still gets its header from scripts/run_log.py; dangling links in jobs/ are named.
+
+Usage (from quda-laph-run/):
+    python3 -m unittest discover tests        # run every test
+    python3 tests/test_run_log.py             # run this file's tests
+"""
+import contextlib
+import io
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+TESTS_DIR = Path(__file__).resolve().parent
+RUN_PACKAGE_DIR = TESTS_DIR.parent
+# quda-laph-run/, put on sys.path so that `from scripts import ...` and `import run_jobs` work however the test is
+# started (the same trick generate_jobs.py and run_jobs.py use).
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
+
+import run_jobs  # noqa: E402  (imports after the sys.path change above)
+from scripts import path_policy, render, schema  # noqa: E402
+
+FIXTURES_DIR = TESTS_DIR / "fixtures"
+GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
+RUN_LOG_SH = RUN_PACKAGE_DIR / "scripts" / "run_log.sh"
+
+
+class TempFolderTest(unittest.TestCase):
+    """A temporary folder whose name holds a space (every path below inherits it), and a fake `sbatch`."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="run log test ")
+        self.tmp = Path(self._tmp.name).resolve()
+        # The quda-laph-run/ folder of the test: run_logs/ and most_recent_run_log.log go there.
+        self.package = self.tmp / "quda laph run"
+        self.package.mkdir()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.set_sbatch_output("4242")
+
+    def tearDown(self):
+        for folder, _, _ in os.walk(self.tmp):  # give back write permission a test may have taken away
+            os.chmod(folder, stat.S_IRWXU)
+        self._tmp.cleanup()
+
+    def set_sbatch_output(self, text: str, status: int = 0) -> None:
+        """Make the fake `sbatch` print `text` (what --parsable prints: the job id) and exit with `status`."""
+        (self.bin / "sbatch").write_text(f"#!/bin/bash\necho '{text}'\nexit {status}\n")
+        os.chmod(self.bin / "sbatch", 0o755)
+
+    def env(self, **extra) -> dict:
+        """The environment of the scripts: the fake programs in self.bin come first on PATH."""
+        return dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", **extra)
+
+
+# ---------------------------------------------------------------------------
+# The submit script
+# ---------------------------------------------------------------------------
+
+
+class SubmitScriptRunLogTest(TempFolderTest):
+    """The generated submit script, run with bash, writes the run log and its two links."""
+
+    def setUp(self):
+        super().setUp()
+        # full.yaml's perams job, with its job files in the temporary folder - with quotes, & and $ in them.
+        config = schema.load_yaml(FIXTURES_DIR / "full.yaml")
+        files = self.tmp / "files 'q' & $x"
+        config["paths"]["output_dir"] = str(self.tmp / "runs")
+        config["paths"]["input_xml_file"] = f"{files}/in_{{job}}_{{cfg}}.xml"
+        config["paths"]["submit_script_file"] = f"{files}/submit_{{job}}_{{cfg}}.sh"
+        config["paths"]["slurm_job_file"] = f"{files}/job_{{job}}_{{cfg}}.sh"
+        config["paths"]["slurm_out_file"] = f"{files}/out/{{job}}_{{cfg}}.out"
+        config["paths"]["quda_laph_log_file"] = f"{files}/log/{{job}}_{{cfg}}.log"
+        config["paths"]["run_log_stub"] = f"{files}/run logs/cfg{{cfg}}"
+        self.config = config
+        self.resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.stub = self.resolved.job_files["run_log_stub"]
+        self.script = Path(self.resolved.job_files["submit_script_file"])
+        self.script.parent.mkdir(parents=True)
+        self.script.write_text(
+            render.render_submit_script(
+                resolved=self.resolved,
+                name="perams_cfg2000",
+                cluster=config["cluster"],
+                yaml_path=self.tmp / "run.yaml",
+                generated_at=GENERATED_AT,
+                run_dir=self.tmp / "runs" / "cfg2000",
+                run_package_dir=self.package,
+            )
+        )
+
+    def submit(self) -> subprocess.CompletedProcess:
+        """Run the submit script as run_jobs.py does (bash <script>) and return the result."""
+        return subprocess.run(["bash", str(self.script)], capture_output=True, text=True, env=self.env())
+
+    def run_logs(self, jobid: str = "4242") -> list:
+        """The run logs of job `jobid` under the stub."""
+        return sorted(Path(self.stub).parent.glob(f"{Path(self.stub).name}_time_*_jobid_{jobid}.log"))
+
+    def test_run_log_and_links(self):
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        (run_log,) = self.run_logs()
+        lines = result.stdout.splitlines()
+        self.assertIn("JOBID=4242", lines)
+        self.assertIn(f"RUN_DIR={self.tmp / 'runs' / 'cfg2000'}", lines)
+        self.assertIn(f"RUN_LOG_STUB={self.stub}", lines)
+        self.assertIn(f"RUN_LOG={run_log}", lines)
+        # The folders of the run directory and of the files written while the job runs exist now.
+        self.assertTrue((self.tmp / "runs" / "cfg2000").is_dir())
+        for key in ("slurm_out_file", "quda_laph_log_file"):
+            self.assertTrue(Path(self.resolved.job_files[key]).parent.is_dir(), key)
+
+        # The local link has the old name of the run logs; both links point at the one real file.
+        local_link = self.package / "run_logs" / run_log.name[len("cfg2000_"):]
+        self.assertRegex(local_link.name, r"^time_\d{8}_\d{6}_jobid_4242\.log$")
+        self.assertEqual(Path(os.readlink(local_link)), run_log)
+        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
+
+        content = run_log.read_text()
+        self.assertTrue(content.startswith("=" * 70 + "\nRun log: perams_cfg2000  (job id 4242)\n"))
+        self.assertIn(f"\nThis file   : {run_log}\n", content)
+        self.assertIn(f"\nLocal link  : {local_link}\n", content)
+        self.assertIn(f"\nSubmitted via : {self.script}\n", content)
+        # The part rendered at generation time comes through the here-document unchanged: no $ was expanded.
+        self.assertIn("Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)\n", content)
+        self.assertIn(f"Input XML (input_xml_file)         : {self.resolved.job_files['input_xml_file']}\n", content)
+        self.assertIn("files 'q' & $x", content)
+        self.assertTrue(content.endswith("=" * 70 + "\n"))
+
+        # The next submission moves most_recent_run_log.log to its own run log.
+        self.set_sbatch_output("4243")
+        self.assertEqual(self.submit().returncode, 0)
+        (second,) = self.run_logs("4243")
+        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), second)
+
+    def test_a_run_log_the_job_started_is_continued(self):
+        # The job started before the header was written, and scripts/run_log.sh began a run log of its own.
+        started = Path(f"{self.stub}_time_20260101_000000_jobid_4242.log")
+        started.parent.mkdir(parents=True)
+        started.write_text("header of run_log.sh\n")
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_logs(), [started])  # no second run log for the same job id
+        self.assertTrue(started.read_text().startswith("header of run_log.sh\n====="))
+        self.assertEqual(Path(os.readlink(self.package / "run_logs" / "time_20260101_000000_jobid_4242.log")), started)
+
+    def test_a_run_log_that_cannot_be_written_only_warns(self):
+        # The run logs' folder exists but is read-only, so the run log cannot be created in it. (The submit script
+        # makes that folder before sbatch already; a folder that cannot be made at all stops it there, under
+        # `set -e`, before anything is submitted.)
+        run_logs_folder = Path(self.stub).parent
+        run_logs_folder.mkdir(parents=True)
+        os.chmod(run_logs_folder, stat.S_IRUSR | stat.S_IXUSR)  # r-x: no new files
+        if os.access(run_logs_folder, os.W_OK):
+            self.skipTest("this user can write into read-only folders (root)")
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)  # the job was submitted: that is what counts
+        self.assertIn("JOBID=4242", result.stdout.splitlines())
+        self.assertNotIn("RUN_LOG=", result.stdout)
+        self.assertIn("Warning: the run log of job 4242 could not be written completely", result.stderr)
+
+    def test_a_real_file_is_never_replaced_by_a_link(self):
+        (self.package / "most_recent_run_log.log").write_text("my notes")
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.package / "most_recent_run_log.log").read_text(), "my notes")
+        self.assertIn("most_recent_run_log.log is a file, not a link - not replaced", result.stderr)
+
+    def test_federation_job_id_and_failed_sbatch(self):
+        # On a federation of clusters, sbatch --parsable prints "<jobid>;<cluster>": only the id is kept.
+        self.set_sbatch_output("4242;jureca")
+        result = self.submit()
+        self.assertIn("JOBID=4242", result.stdout.splitlines())
+        self.assertEqual(len(self.run_logs()), 1)
+        # A refused submission fails the script (set -e), before any run log is written.
+        self.set_sbatch_output("sbatch: error: invalid account", status=1)
+        result = self.submit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("RUN_LOG_STUB=", result.stdout)
+
+
+# ---------------------------------------------------------------------------
+# scripts/run_log.sh
+# ---------------------------------------------------------------------------
+
+
+class RunLogShTest(TempFolderTest):
+    """scripts/run_log.sh, sourced by a stand-in for the SLURM job script, on a fake compute node."""
+
+    def setUp(self):
+        super().setUp()
+        # A fake sacct, so that the footer does not depend on whether this machine has SLURM.
+        (self.bin / "sacct").write_text("#!/bin/bash\necho 'fake sacct output'\n")
+        os.chmod(self.bin / "sacct", 0o755)
+        self.run_logs_dir = self.package / "run_logs"
+        self.stub = self.tmp / "home" / "run logs" / "cfg2000"
+
+    def run_job(self, with_stub: bool = True, exit_code: int = 0) -> subprocess.CompletedProcess:
+        """Run the part of a SLURM job script that concerns the run log, as job 777, ending with `exit_code`."""
+        variables = {
+            "RUN_LOGS_DIR": self.run_logs_dir,
+            "RUN_LOG_JOB_TYPE": "perams",
+            "RUN_LOG_NAME": "perams_cfg2000",
+            "RUN_LOG_XML_PATH": self.tmp / "in.xml",
+            "RUN_LOG_SUBMIT_PATH": self.tmp / "submit.sh",
+        }
+        if with_stub:
+            variables["RUN_LOG_STUB"] = self.stub
+            variables["RUN_LOG_MOST_RECENT"] = self.package / "most_recent_run_log.log"
+        # Every value is a path without a single quote, so '...' quotes it for bash.
+        lines = [f"{name}='{value}'" for name, value in variables.items()]
+        lines += [f"source '{RUN_LOG_SH}'", 'init_run_log "$RUN_LOGS_DIR"', f"exit {exit_code}"]
+        return subprocess.run(["bash", "-c", "\n".join(lines)], capture_output=True, text=True,
+                              env=self.env(SLURM_JOB_ID="777", SLURM_JOB_NODELIST="node[01-02]"))  # fmt: skip
+
+    def test_appends_to_the_run_log_of_the_submit_script(self):
+        header = Path(f"{self.stub}_time_20260102_030405_jobid_777.log")
+        header.parent.mkdir(parents=True)
+        header.write_text("header written at submission\n")
+        result = self.run_job(exit_code=3)
+        self.assertEqual(result.returncode, 3)  # the job's own exit status is kept
+        self.assertIn(f"Run log      : {header}", result.stdout)
+        content = header.read_text()
+        self.assertTrue(content.startswith("header written at submission\n\n--- Runtime (compute node) ---\n"))
+        self.assertIn("Node(s)         : node[01-02]\n", content)
+        self.assertIn("Status    : failed (exit code 3)\n", content)
+        self.assertIn("fake sacct output\n", content)
+        # The links were the submit script's job: none is made here.
+        self.assertFalse((self.package / "most_recent_run_log.log").exists())
+
+    def test_builds_header_and_links_when_none_was_written(self):
+        result = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run_log,) = self.stub.parent.glob("cfg2000_time_*_jobid_777.log")
+        content = run_log.read_text()
+        self.assertIn("Note        : no submission-time header found", content)
+        self.assertIn(f"Submit script : {self.tmp / 'submit.sh'}\n", content)
+        self.assertIn(f"This file   : {run_log}\n", content)
+        self.assertIn("Status    : success (exit code 0)\n", content)
+        local_link = self.run_logs_dir / run_log.name[len("cfg2000_"):]
+        self.assertEqual(Path(os.readlink(local_link)), run_log)
+        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
+
+    def test_jobs_generated_before_the_stub_keep_their_old_run_log(self):
+        # A job generated (and maybe submitted) with the old code: its SLURM script sets no RUN_LOG_STUB, and its
+        # run log is a plain file in run_logs/.
+        self.run_logs_dir.mkdir()
+        old = self.run_logs_dir / "time_20260102_030405_jobid_777.log"
+        old.write_text("header written by run_jobs.py\n")
+        result = self.run_job(with_stub=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--- Runtime (compute node) ---", old.read_text())
+        self.assertFalse(self.stub.parent.exists())
+        # Without a header, the fallback header goes into run_logs/ as a plain file, as before.
+        old.unlink()
+        self.run_job(with_stub=False)
+        (fallback,) = self.run_logs_dir.glob("time_*_jobid_777.log")
+        self.assertFalse(fallback.is_symlink())
+        self.assertIn("no submission-time header found", fallback.read_text())
+
+
+# ---------------------------------------------------------------------------
+# run_jobs.py
+# ---------------------------------------------------------------------------
+
+
+class RunJobsTest(TempFolderTest):
+    """run_jobs.main() with the submissions replaced by canned submit-script output (no SLURM needed)."""
+
+    def setUp(self):
+        super().setUp()
+        config = schema.load_yaml(FIXTURES_DIR / "full.yaml")
+        config["jobs"] = [config["jobs"][1]]  # only the perams job: one submission per config
+        self.yaml_path = self.tmp / "run.yaml"
+        self.yaml_path.write_text(yaml.safe_dump(config))
+        self.submit_script = self.package / "jobs" / "perams_cfg2000" / "submit_job.sh"
+        self.submit_script.parent.mkdir(parents=True)
+
+    def run_main(self, submit_output: str):
+        """Run run_jobs.main() for config 2000; return (stdout, stderr, exit status, the commands run)."""
+        commands = []
+
+        def fake_run(command, **kwargs):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout=submit_output, stderr="")
+
+        stdout, stderr, status = io.StringIO(), io.StringIO(), None
+        argv = ["run_jobs.py", "--yaml", str(self.yaml_path), "--cfg", "2000"]
+        with mock.patch.object(run_jobs, "HERE", self.package), \
+                mock.patch.object(run_jobs.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):  # fmt: skip
+            try:
+                run_jobs.main()
+            except SystemExit as exit_:
+                status = exit_.code
+        return stdout.getvalue(), stderr.getvalue(), status, commands
+
+    def test_current_submit_scripts_write_their_own_run_log(self):
+        self.submit_script.write_text("# stands in for a generated submit script\n")
+        output = "JOBID=55\nRUN_DIR=/fake/run dir/cfg2000\nRUN_LOG_STUB=/h/run_logs/A/cfg2000\n" \
+                 "RUN_LOG=/h/run_logs/A/cfg2000_time_20260101_000000_jobid_55.log\n"  # fmt: skip
+        stdout, stderr, status, commands = self.run_main(output)
+        self.assertIsNone(status, stderr)
+        self.assertEqual(commands, [["bash", str(self.submit_script)]])  # through bash, not executed directly
+        self.assertIn("    Run log: /h/run_logs/A/cfg2000_time_20260101_000000_jobid_55.log\n", stdout)
+        self.assertFalse((self.package / "run_logs").exists())  # run_jobs.py wrote no header of its own
+        # A submit script whose run log could not be written: a warning, nothing else.
+        stdout, stderr, status, _ = self.run_main("JOBID=55\nRUN_DIR=/r/cfg2000\nRUN_LOG_STUB=/h/cfg2000\n")
+        self.assertIsNone(status, stderr)
+        self.assertIn("could not write its run log", stderr)
+        self.assertFalse((self.package / "run_logs").exists())
+
+    def test_old_submit_scripts_still_get_a_header(self):
+        self.submit_script.write_text("# an old submit_job.sh\n")
+        stdout, stderr, status, _ = self.run_main("Submitted batch job 56\nJOBID=56\nRUN_DIR=/fake/runs/cfg2000\n")
+        self.assertIsNone(status, stderr)
+        (header,) = (self.package / "run_logs").glob("time_*_jobid_56.log")
+        self.assertIn(f"    Run log: {header}\n", stdout)
+        # The paths of the old layout: the job's files in the run directory.
+        self.assertIn("XML path    : /fake/runs/cfg2000/in_params_perams_cfg2000.xml\n", header.read_text())
+
+    def test_dangling_links_are_named(self):
+        self.submit_script.symlink_to(self.tmp / "purged" / "submit.sh")
+        _, stderr, status, commands = self.run_main("")
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])  # nothing is submitted
+        self.assertIn("The submit scripts of the following jobs no longer exist (their links point nowhere):", stderr)
+        self.assertIn(f"perams_cfg2000: {self.submit_script} -> {self.tmp / 'purged' / 'submit.sh'}", stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

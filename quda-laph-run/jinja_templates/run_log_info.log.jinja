@@ -1,0 +1,43 @@
+{#
+  ==============================================================================================
+  run_log_info.log.jinja - the part of a job's run-log header known at generation time
+  ==============================================================================================
+  Rendered by scripts/render.py:render_run_log_info() when generate_jobs.py writes the job, and
+  embedded into the job's submit script (submit_job.sh.jinja). Right after sbatch has accepted
+  the job, the submit script writes the lines only it knows (job id, submission time, host,
+  user, the run log's own path) into <run_log_stub>_time_<ts>_jobid_<id>.log, followed by this
+  text, unchanged. On the compute node, scripts/run_log.sh later appends a runtime block and a
+  result footer (see docs/Run-logs.md).
+
+  It is written into the submit script inside a quoted bash "here-document" (<<'END...'), whose
+  text bash copies as it is: nothing here is expanded by the shell, so the paths may contain
+  any character except a newline (which scripts/path_policy.py refuses in every path).
+
+  Variables passed in:
+    job, cfg, cluster   the job's entry in the yaml (filled in), its config number, `cluster`
+    yaml_path           the run_details yaml the job was generated from (absolute)
+    generated_at        when generate_jobs.py started (a Python datetime); `clock` holds the
+                        {date} and {timestamp} values it gave
+    most_recent_run_log quda-laph-run/most_recent_run_log.log, the link to the newest run log
+    job_rows            (label, path) of the run directory and of every file of the job
+    yaml_rows           (label, path) of every other path of the yaml, filled in for this job
+                        (the labels of both lists are padded to the same width)
+#}
+Most recent : {{ most_recent_run_log }} (a link to the newest run log)
+Yaml config : {{ yaml_path }}
+Generated   : {{ generated_at.strftime("%Y-%m-%d %H:%M:%S") }} ({date} = {{ clock.date }}, {timestamp} = {{ clock.timestamp }})
+Cfg         : {{ cfg }}
+Job type    : {{ job.type }}
+Cluster     : account={{ cluster.account }} partition={{ cluster.partition }}
+GPU monitor : {{ job.slurm.get("gpu_monitor", false) }}
+
+--- Files of this job ---
+{% for label, path in job_rows %}
+{{ label }} : {{ path }}
+{% endfor %}
+
+--- Other paths of the yaml, filled in for this job (shown absolute) ---
+{% for label, path in yaml_rows %}
+{{ label }} : {{ path }}
+{% endfor %}
+======================================================================

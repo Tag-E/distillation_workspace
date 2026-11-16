@@ -97,7 +97,8 @@ distillation_workspace/
 │       └── versions.sh        # allow-listed remotes/branches/known-good commits
 │
 ├── quda-laph-run/
-│   ├── generate_jobs.py       # reads a run_details yaml, writes jobs/<name>/{xml,sh,submit_job.sh}
+│   ├── generate_jobs.py       # reads a run_details yaml, writes each job's input XML, SLURM job script
+│   │                          # and submit script (by default under paths.homefolder), linked from jobs/<name>/
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
@@ -107,15 +108,17 @@ distillation_workspace/
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
 │   │   ├── slurm_job.sh.jinja
 │   │   ├── submit_job.sh.jinja
+│   │   ├── run_log_info.log.jinja
 │   │   └── run_log_header.log.jinja
 │   ├── tests/                 # regression tests: fixture yamls + golden outputs of every template,
-│   │                          # the rules about paths (test_path_policy.py) and the build probes
-│   │                          # (test_repo_paths.py)
+│   │                          # the rules about paths (test_path_policy.py), the run logs
+│   │                          # (test_run_log.py) and the build probes (test_repo_paths.py)
 │   ├── run_details/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)
-│   ├── jobs/                  # generated per-job folders: git-ignored
-│   └── run_logs/              # per-job run logs (see docs/Run-logs.md): git-ignored
+│   ├── jobs/                  # generated per-job folders, links to the job files: git-ignored
+│   ├── run_logs/              # links to the per-job run logs (see docs/Run-logs.md): git-ignored
+│   └── most_recent_run_log.log  # link to the newest run log: git-ignored
 │
 ├── docs/                      # the documentation (start at docs/README.md)
 └── tests/
@@ -126,7 +129,9 @@ Only the scripts, the templates, the tests, `run_details/example.yaml` and the d
 version-controlled (`.gitignore` ignores everything it does not list). Running the build scripts creates
 `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache and
 the [build configuration logs](docs/Build-configuration-logs.md) `compile.log` and `compile_logs/`. Running the
-job tools creates `jobs/` and `run_logs/` under `quda-laph-run/`. All of these are generated and git-ignored.
+job tools creates `jobs/`, `run_logs/` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
+every job where the yaml says, by default under its `paths.homefolder` (see
+[Job files](docs/The-run_details-yaml.md#job-files)). All of these are generated and git-ignored.
 
 ## Requirements
 

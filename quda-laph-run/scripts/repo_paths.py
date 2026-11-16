@@ -64,6 +64,28 @@ def quda_laph_exec_path(repo_root: Path) -> Path:
     return repo_root / "quda-laph-build" / "install" / "quda_laph" / "bin" / "quda_laph"
 
 
+# The local index of the run logs, inside quda-laph-run/ (see docs/Run-logs.md#where-the-run-logs-are). The real
+# run logs are written at paths.run_log_stub; these are only symbolic links to them:
+#   run_logs/time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log   one link per job, named as the run logs were before
+#   most_recent_run_log.log                            a link to the run log created last
+LOCAL_RUN_LOGS_DIRNAME = "run_logs"
+MOST_RECENT_RUN_LOG_NAME = "most_recent_run_log.log"
+
+
+def local_run_logs_dir(run_package_dir: Path) -> Path:
+    """Return the folder of the local run-log links, <quda-laph-run>/run_logs.
+
+    `run_package_dir` is the quda-laph-run/ folder (generate_jobs.HERE, run_jobs.HERE), passed in rather than
+    derived from the repository root so that the tests can point it into a temporary folder.
+    """
+    return run_package_dir / LOCAL_RUN_LOGS_DIRNAME
+
+
+def most_recent_run_log_path(run_package_dir: Path) -> Path:
+    """Return the path of the link to the newest run log, <quda-laph-run>/most_recent_run_log.log."""
+    return run_package_dir / MOST_RECENT_RUN_LOG_NAME
+
+
 def require_quda_laph_built(repo_root: Path) -> Path:
     exec_path = quda_laph_exec_path(repo_root)
     if not exec_path.is_file() or not os.access(exec_path, os.X_OK):

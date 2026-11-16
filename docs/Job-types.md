@@ -231,15 +231,8 @@ job reads the perambulators that a `perams` job of the same config wrote, and a 
   smeared files while another is still writing them.
 - **Order.** Jobs that read what other jobs write must start after those have finished. `run_jobs.py` submits all
   jobs at once, without dependencies; see [Submitting jobs](Submitting-jobs.md#dependent-jobs).
-- **Two jobs of the same type.** Give them different `name`s (job names must be unique). Note the limitation
-  below.
-
-> [!WARNING]
-> **Two jobs of the same type share the name of their input XML.** The input XML is named after the job's
-> *type*, `in_params_<type>_cfg<NNNN>.xml`, not after its name, and every job of a config copies its input into
-> the same run directory. Two `perams` jobs with different `name`s (e.g. the parts of a later merge) therefore
-> write the same file `in_params_perams_cfg<NNNN>.xml`: submitting the second one replaces the input of the first,
-> and the first job reads the wrong input if it has not started yet. Until this is changed, never have two jobs of
-> the same type and config waiting in the queue at the same time: submit the second one once the first is running.
-> The copy in the run directory then holds the input of the second job; the input the first job actually read is
-> echoed at the top of its `<name>.log` (the XML starts with `<EchoXML/>`).
+- **Two jobs of the same type.** Give them different `name`s (job names must be unique). Each job has files of its
+  own: the default [job files](The-run_details-yaml.md#job-files) (input XML, scripts, `.out`, `.log`) contain the
+  job's name, `{job}`, so e.g. two `perams` jobs named `part1` and `part2` (the parts of a later merge) get
+  `cfg2000_part1_input_xml.xml` and `cfg2000_part2_input_xml.xml`, and may wait in the queue at the same time.
+  If you set the job files yourself, keep `{job}` in them: `generate_jobs.py` stops if two jobs would share one.

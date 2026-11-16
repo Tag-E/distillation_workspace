@@ -23,20 +23,27 @@ Usage (plain python3, if pyyaml and jinja2 are already importable):
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
 templates (any mix of perams, gen_perams, checks and merge). For every (config number, job
-template) pair it writes a jobs/<name>/ folder containing exactly 3 files, each rendered from
-a Jinja template in jinja_templates/ (see scripts/render.py): the quda_laph input XML, the
-SLURM submission script, and a submit_job.sh that copies both into the shared scratch
-run directory (paths.output_dir) and submits from there - automatically pointed at this repo's
-own quda-laph-build install and adapted to whichever quda_laph branch is built (detected by
-probing the installed binary; pass
---variant to assert it yourself if a private fork's binary doesn't match either known signature -
-see docs/Build-variant-detection.md). Use run_jobs.py to submit an entire batch at once.
+template) pair it writes 3 files, each rendered from a Jinja template in jinja_templates/ (see
+scripts/render.py): the quda_laph input XML, the SLURM job script, and a submit script that makes
+the shared run directory (paths.output_dir/cfg<NNNN>), submits the job script from there and
+starts the job's run log. The jobs are automatically pointed at this repo's own quda-laph-build
+install and adapted to whichever quda_laph branch is built (detected by probing the installed
+binary; pass --variant to assert it yourself if a private fork's binary doesn't match either
+known signature - see docs/Build-variant-detection.md). Use run_jobs.py to submit an entire batch
+at once.
 
-The placeholders of the yaml's paths ({cfg}, {date}, {timestamp}, {homefolder}, ...) are filled
-in here, with the moment this script started for {date}/{timestamp}. Before any job file is
-written, the script checks that every absolute gauge configuration exists, and creates
-paths.output_dir and the folder of every absolute path a job writes to (quda_laph does not
-create folders itself) - see scripts/path_policy.py and docs/The-run_details-yaml.md.
+Each file is written ONCE, where the yaml's paths.input_xml_file, paths.slurm_job_file and
+paths.submit_script_file say - by default under paths.homefolder, in the layout of
+scripts/path_policy.py:PRODUCTION_LAYOUT (input_xml/<ensemble>/cfg<cfg>_<job>_input_xml.xml, ...).
+jobs/<name>/ then holds symbolic links to them under their usual names (in_params_<type>_cfg<NNNN>.xml,
+in_job_<name>.sh, submit_job.sh), so `bash jobs/<name>/submit_job.sh` works as before.
+
+The placeholders of the yaml's paths ({cfg}, {date}, {timestamp}, {homefolder}, {job}, ...) are
+filled in here, with the moment this script started for {date}/{timestamp}. Before any job file is
+written, the script checks that every absolute gauge configuration exists and that no two jobs
+share a job file, and creates paths.output_dir, the folders of the job files and the folder of
+every absolute path a job writes to (quda_laph does not create folders itself) - see
+scripts/path_policy.py and docs/The-run_details-yaml.md.
 
 The perambulator tasks compute the full set unless the yaml's top-level testing_mode is true, which allows subsets
 (and is refused in production mode); the script prints the mode and warns when it is on - see
@@ -46,6 +53,7 @@ import argparse
 import getpass
 import os
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -58,11 +66,18 @@ HERE = Path(__file__).resolve().parent
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--yaml", type=Path, help="path to a run_details/*.yaml file")
-    p.add_argument("--overwrite", action="store_true", help="overwrite existing job directories without prompting")
+    p.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="overwrite existing job files and jobs/ folders without prompting",
+    )
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="validate, render and report (incl. the folders that would be created), but don't write anything",
+        help=(
+            "validate, render and report (incl. the files that would be written and the folders that would be "
+            "created), but don't write anything"
+        ),
     )
     p.add_argument("--cfg", type=int, default=None, help="override paths.cfg/cfg_range with a single config number")
     p.add_argument(
@@ -95,11 +110,42 @@ def fail(yaml_path: Path, message: str) -> None:
     sys.exit(1)
 
 
-def confirm_overwrite(job_dir: Path) -> None:
-    print(f"Found an existing job directory:\n  - {job_dir}")
-    reply = input("Overwrite it and continue? [y/N] ")
+# The job files whose existence means that a job was generated (or even run) before, in the order the overwrite
+# prompt lists them: the three files this script writes, and the .out and .log of an earlier run of the job, which
+# its next run overwrites. Keys of path_policy.ResolvedJob.job_files.
+PREVIOUS_RUN_FILES = ("input_xml_file", "slurm_job_file", "submit_script_file", "slurm_out_file", "quda_laph_log_file")
+
+
+def existing_job_files(resolved_job, job_dir: Path) -> list:
+    """Return the files of one job that exist already: its jobs/<name>/ folder and any of PREVIOUS_RUN_FILES.
+
+    os.path.lexists() also counts a symbolic link whose target is gone (e.g. a jobs/<name>/ link after its file was
+    deleted), which a plain exists() would miss.
+    """
+    candidates = [job_dir] + [Path(resolved_job.job_files[key]) for key in PREVIOUS_RUN_FILES]
+    return [path for path in candidates if os.path.lexists(path)]
+
+
+def confirm_overwrite(existing: list) -> None:
+    """Ask once whether to overwrite the files of jobs generated before (`existing`); exit unless the answer is y.
+
+    The question says what overwriting means: the input XML and scripts are written in place (no copy is taken at
+    submission), so a job of these that still waits in the queue would start with the new input XML, and the next
+    run of a job overwrites the .out and .log of the last one.
+    """
+    print(f"Found {len(existing)} file(s) of jobs that were generated (or run) before:")
+    for path in existing:
+        print(f"  - {path}")
+    print(
+        "Overwriting replaces their input XML and scripts in place: a job that is still waiting in the queue would "
+        "start with the new input XML. Running a job again overwrites its .out and .log."
+    )
+    reply = input("Overwrite them and continue? [y/N] ")
     if reply.strip().lower() != "y":
-        print("Aborting. Remove it manually, re-run with --overwrite, or rename the job.", file=sys.stderr)
+        print(
+            "Aborting. Remove them, re-run with --overwrite, or change the job files' paths or the job names.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
 
@@ -142,38 +188,109 @@ def warn_testing_mode() -> None:
     )
 
 
-def render_job_files(resolved, cfg, name, variant, repo_root, quda_exec, run_dir, yaml_path, job_dir):
-    """Render the 3 files of one job and return them as (path, text, executable) triples, without writing them.
+@dataclass
+class GeneratedFile:
+    """One file generate_jobs.py writes for a job.
 
-    `resolved` is path_policy.resolve_job()'s result for this job and config number `cfg`: every file is rendered
-    from its filled-in config and job (so no template ever sees an unfilled placeholder), and submit_job.sh
-    creates its relative folders inside the run directory `run_dir`.
+    path        where it is written: its job-file path of the yaml (e.g. paths.input_xml_file, filled in)
+    text        its content, rendered from a Jinja template
+    executable  whether to make it executable (the two scripts)
+    link_name   the name of the symbolic link to it in jobs/<name>/ (the name the file had there before the job
+                files got their own paths, so that `bash jobs/<name>/submit_job.sh` still works)
     """
-    config, job = resolved.config, resolved.job
-    xml_filename = schema.xml_filename(job, cfg)
+
+    path: Path
+    text: str
+    executable: bool
+    link_name: str
+
+
+def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at) -> list:
+    """Render the 3 files of one job and return them as GeneratedFile objects, without writing anything.
+
+    `resolved` is path_policy.resolve_job()'s result for this job: every file is rendered from its filled-in config
+    and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. The submit
+    script creates the relative folders inside the run directory `run_dir`. `generated_at` is recorded in the run
+    log.
+    """
+    config, job, cfg = resolved.config, resolved.job, resolved.cfg
+    job_files = resolved.job_files
     return [
         # The quda_laph input XML (jinja_templates/input_file.xml.jinja). The template picks the tasks from the
         # job's type and adapts tag placement to the build's variant; render_input_xml() also prints any warning
         # about options this build ignores.
-        (job_dir / xml_filename, render.render_input_xml(config, job, cfg, variant), False),
-        # The SLURM batch script (jinja_templates/slurm_job.sh.jinja). Executable, like any shell script, though
-        # sbatch would not need that.
-        (
-            job_dir / schema.sh_filename(name),
-            render.render_slurm_script(
-                job, config["cluster"], name, cfg, variant, repo_root, quda_exec, run_dir, yaml_path
-            ),
-            True,
+        GeneratedFile(
+            path=Path(job_files["input_xml_file"]),
+            text=render.render_input_xml(config, job, cfg, variant),
+            executable=False,
+            link_name=schema.xml_filename(job, cfg),
         ),
-        # The helper that copies both files into run_dir and submits from there
-        # (jinja_templates/submit_job.sh.jinja). It must be executable: run_jobs.py runs it directly, not through
-        # `bash`.
-        (
-            job_dir / "submit_job.sh",
-            render.render_submit_script(job_dir, run_dir, xml_filename, name, resolved.written_relative_dirs),
-            True,
+        # The SLURM job script (jinja_templates/slurm_job.sh.jinja). Executable, like any shell script, though
+        # sbatch would not need that.
+        GeneratedFile(
+            path=Path(job_files["slurm_job_file"]),
+            text=render.render_slurm_script(
+                job,
+                config["cluster"],
+                name,
+                cfg,
+                variant,
+                repo_root,
+                quda_exec,
+                run_dir,
+                yaml_path,
+                job_files=job_files,
+                run_package_dir=HERE,
+            ),
+            executable=True,
+            link_name=schema.sh_filename(name),
+        ),
+        # The submit script, which makes the run directory, submits the SLURM job script and starts the run log
+        # (jinja_templates/submit_job.sh.jinja). Executable, so that it can also be started as ./submit_job.sh.
+        GeneratedFile(
+            path=Path(job_files["submit_script_file"]),
+            text=render.render_submit_script(
+                resolved=resolved,
+                name=name,
+                cluster=config["cluster"],
+                yaml_path=yaml_path,
+                generated_at=generated_at,
+                run_dir=run_dir,
+                run_package_dir=HERE,
+            ),
+            executable=True,
+            link_name="submit_job.sh",
         ),
     ]
+
+
+def write_job_files(job_dir: Path, files: list) -> None:
+    """Write the files of one job at their paths, then link each of them from `job_dir` (jobs/<name>/).
+
+    The files are written once, where the yaml says; jobs/<name>/ only holds symbolic links to them, so nothing
+    exists twice. Their folders exist already (path_policy.directories_to_create()).
+
+    A link left in place by an earlier generation is never written through: write_text() on a link would change
+    whatever file it points to, which may be the file of another layout. So a link found at a file's own path is
+    removed first, and every entry of jobs/<name>/ - a link of an earlier generation, or a real file of the time
+    before the job files had their own paths - is replaced by the new link.
+    """
+    for generated in files:
+        if generated.path.is_symlink():
+            generated.path.unlink()
+        generated.path.write_text(generated.text)
+        if generated.executable:
+            os.chmod(generated.path, 0o755)  # rwxr-xr-x
+    job_dir.mkdir(parents=True, exist_ok=True)
+    for generated in files:
+        link = job_dir / generated.link_name
+        # The yaml may put a job file into jobs/<name>/ itself: the file is then its own entry there.
+        if os.path.abspath(link) == os.path.abspath(generated.path):
+            continue
+        if os.path.lexists(link):  # also true for a link whose target no longer exists
+            link.unlink()
+        # symlink_to() makes `link` a symbolic link pointing at the given (absolute) path.
+        link.symlink_to(generated.path)
 
 
 def main():
@@ -234,6 +351,19 @@ def main():
     for job_type in dict.fromkeys(job["type"] for job in job_templates):
         repo_paths.require_task_supported(variant, job_type, quda_exec)
 
+    # Two jobs (or two files of one job) at the same path would overwrite each other - e.g. a job-file path of the
+    # yaml without {cfg} or {job}. The defaults never collide.
+    collisions = path_policy.colliding_job_files(resolved_jobs)
+    if collisions:
+        listing = "".join(
+            f"\n  - {path}, used by: {', '.join(users)}" for path, users in collisions
+        )
+        fail(
+            yaml_path,
+            f"{len(collisions)} job file(s) would be shared by several jobs or files:{listing}\n"
+            "Put {cfg} and {job} into the job files' paths of `paths` (as their defaults do).",
+        )
+
     # Every job reads its gauge configuration: a missing one would only fail after the queue wait. (A relative
     # gauge_config_file is relative to the run directory, which does not exist yet, so only absolute ones are
     # checked.)
@@ -246,28 +376,31 @@ def main():
             "Fix paths.gauge_config_file or the config numbers (paths.cfg/cfg_range, --cfg/--cfg-range).",
         )
 
-    for cfg, job, name, _ in resolved:
-        job_dir = jobs_root / name
-        if job_dir.exists() and not args.overwrite:
-            if args.dry_run:
-                print(f"Dry run: existing job directory would need --overwrite or confirmation: {job_dir}")
-            else:
-                confirm_overwrite(job_dir)
+    # Files of jobs generated (or run) before: one question for all of them, unless --overwrite.
+    existing = [path for _, _, name, resolved_job in resolved
+                for path in existing_job_files(resolved_job, jobs_root / name)]  # fmt: skip
+    if existing and not args.overwrite:
+        if args.dry_run:
+            print("Dry run: these existing files would need --overwrite or confirmation:")
+            for path in existing:
+                print(f"  - {path}")
+        else:
+            confirm_overwrite(existing)
 
     # Render every file into memory first: a template error (e.g. a value the XML cannot hold) then stops the
     # script before it has created any folder or written any job - and --dry-run checks the rendering too.
-    rendered = []  # (job_dir, [(path, text, executable), ...]) per job
+    rendered = []  # (name, job_dir, [GeneratedFile, ...]) per job
     for cfg, job, name, resolved_job in resolved:
-        job_dir = jobs_root / name
         # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
-        files = render_job_files(resolved_job, cfg, name, variant, repo_root, quda_exec, run_dir, yaml_path, job_dir)
-        rendered.append((job_dir, files))
+        files = render_job_files(resolved_job, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at)
+        rendered.append((name, jobs_root / name, files))
 
-    # The folders the jobs write into: paths.output_dir and those of the absolute paths the jobs write to.
-    # (Relative paths are relative to the run directory; submit_job.sh creates the run directory and the folders
-    # inside it at submit time.) The folders that jobs only read from are not created; a missing one is reported.
+    # The folders the jobs write into: paths.output_dir, the folders of the job files, and those of the absolute
+    # paths the jobs write to. (Relative paths are relative to the run directory; the submit script creates the run
+    # directory and the folders inside it at submit time.) The folders that jobs only read from are not created; a
+    # missing one is reported.
     try:
         to_create = path_policy.directories_to_create(resolved_jobs)
     except path_policy.PathPolicyError as err:
@@ -282,6 +415,9 @@ def main():
     if args.dry_run:
         for folder in to_create:
             print(f"Dry run: would create folder {folder}")
+        for _, _, files in rendered:
+            for generated in files:
+                print(f"Dry run: would write {generated.path}")
         print(f"Dry run OK - would generate {len(resolved)} job(s): {[name for _, _, name, _ in resolved]}")
         return
 
@@ -292,15 +428,11 @@ def main():
     for folder in to_create:
         print(f"Created folder {folder}")
 
-    for job_dir, files in rendered:
-        job_dir.mkdir(parents=True, exist_ok=True)
-        for path, text, executable in files:
-            path.write_text(text)
-            if executable:
-                os.chmod(path, 0o755)  # rwxr-xr-x
-        print(f"Generated {job_dir}/")
-        for path, _, _ in files:
-            print(f"  {path.name}")
+    for name, job_dir, files in rendered:
+        write_job_files(job_dir, files)
+        print(f"Generated {name} (links in {job_dir}/):")
+        for generated in files:
+            print(f"  {generated.path}")
 
     print("\nSubmit each job:")
     for _, _, name, _ in resolved:

@@ -5,7 +5,7 @@ system `python3`:
 
 | Tests | Where to run them | Checks |
 | --- | --- | --- |
-| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation, the rules about paths and the probes of the quda_laph build |
+| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation, the rules about paths, the run logs and the probes of the quda_laph build |
 | `tests/test_docs.py` | the root of the repository | these documentation pages |
 
 The build scripts have no automated tests: they need the cluster, its modules and its GPUs.
@@ -23,8 +23,8 @@ They need `pyyaml` and `jinja2`, like the scripts (see
 [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing else: no quda_laph build, no
 SLURM.
 
-Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py` or
-`scripts/repo_paths.py`.
+Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
+`scripts/repo_paths.py`, `scripts/run_log.sh` or `scripts/run_log.py`.
 
 ### `test_render.py`
 
@@ -33,8 +33,12 @@ with the optional keys and edge cases, also in testing mode; and `production.yam
 placeholders of the paths, and only full-set computations, with and without selection keys) and both quda_laph
 variants
 (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
-the SLURM script, `submit_job.sh`, the run-log header, and the warnings printed while rendering. The paths are
-filled in as `generate_jobs.py` does it. `checks` and `merge` jobs are rendered for `develop` only, since only it
+the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
+of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
+link in `jobs/<name>/`. The paths are filled in as `generate_jobs.py` does it. `full.yaml` gives the six
+[job files](The-run_details-yaml.md#job-files) so that they reproduce the layout of the time before they had their
+own paths, `edge.yaml` gives them with characters the shell treats specially, and `production.yaml` leaves some out
+(their defaults) and spells others out. `checks` and `merge` jobs are rendered for `develop` only, since only it
 can run them. The result is compared byte for byte with `tests/golden/<fixture>.<variant>.txt`, and a failure
 prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
 independent of where and when the test runs.
@@ -83,17 +87,37 @@ The rules about paths of `scripts/path_policy.py` (see
 [Production mode](The-run_details-yaml.md#production-mode)), and how the scripts apply them:
 
 - the yaml checks: the keys `cluster.userid`, `paths.homefolder` and `paths.production`, every malformed or
-  misplaced placeholder, the names used in paths, each rule of the production layout and the refused job types,
-  and generalized perambulator stubs that are ordinary ones spelled differently;
+  misplaced placeholder, the names used in paths (also through the defaults), each rule of the production layout
+  and the refused job types, and generalized perambulator stubs that are ordinary ones spelled differently;
+- the [job files](The-run_details-yaml.md#job-files): their defaults, `{job}`, the absolute-path rule, control
+  characters, the characters of `slurm_out_file`, the production layout, and files shared by several jobs;
 - filling in the placeholders, and which folders are created, by which script;
 - the file-system helpers, on a temporary folder: folders to create, missing gauge configurations, folders that
   cannot be created;
-- the shell quoting of the folders `submit_job.sh` creates, and the `RUN_DIR=` line `run_jobs.py` reads;
+- the shell quoting of the folders the submit script creates, and the `RUN_DIR=` line `run_jobs.py` reads;
 - `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
-  normal run, a dry run, a missing gauge configuration, a production run. A generated `submit_job.sh` is then run
-  for real, with a stand-in for `sbatch`;
-- two guards: no template fills in placeholders itself, and every string with a placeholder in the fixtures and in
-  `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know.
+  normal run (files at their yaml paths, links in `jobs/<name>/`), the single overwrite question (and that a link is
+  never written through), old `jobs/<name>/` folders, a dry run, shared job files, a missing gauge configuration, a
+  production run. A generated submit script is then run for real, with a stand-in for `sbatch`, and the run log and
+  its two links are checked;
+- guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
+  `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know, and the comment at the
+  top of `run_details/example.yaml` and the table of [Production mode](The-run_details-yaml.md#production-mode)
+  list every entry of the production layout.
+
+### `test_run_log.py`
+
+The [run logs](Run-logs.md), with the real bash code, in a temporary folder whose name holds a space:
+
+- the submit script, run with a stand-in for `sbatch`: the run log under the stub with its header, its two links
+  and the `RUN_LOG=` line; a run log that the job already began is continued, not doubled; a run log that cannot be
+  written leaves the submission a success, with a warning; a real file is never replaced by a link; `sbatch`'s
+  `<id>;<cluster>` output; a refused submission;
+- `scripts/run_log.sh`, sourced by a stand-in for the SLURM job script with a fake `sacct`: it continues the run log
+  of the submit script, builds a header and the links when there is none, records the exit status, and keeps the
+  old behaviour for jobs generated before `RUN_LOG_STUB` existed;
+- `run_jobs.py`: it only reports the run log of a current submit script, writes the header for a `submit_job.sh` of
+  older code, and names dangling links in `jobs/`.
 
 ## Checks of the documentation
 

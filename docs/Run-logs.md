@@ -1,21 +1,44 @@
 # Run logs
 
-Every SLURM job submitted from `quda-laph-run/` gets a plain-text log in `quda-laph-run/run_logs/`: who
-submitted what, where it ran, how long it took, whether it succeeded, and SLURM's accounting of it. It is the
+Every SLURM job submitted from `quda-laph-run/` gets a plain-text run log: who submitted what, where every file of
+the job is, where it ran, how long it took, whether it succeeded, and SLURM's accounting of it. It is the
 counterpart of the [build configuration logs](Build-configuration-logs.md) for jobs.
 
-The run log is not the job's output. That is in the run directory (see
-[Submitting jobs](Submitting-jobs.md#the-run-directory)): `<name>.out` is SLURM's output of the job script, and
-`<name>.log` quda_laph's own output. The run log points to both.
+The run log is not the job's output. That is SLURM's output of the job script (`paths.slurm_out_file`, the `.out`)
+and quda_laph's own output (`paths.quda_laph_log_file`, the `.log`), see
+[The run_details yaml](The-run_details-yaml.md#job-files). The run log points to both, and to every other path of
+the job.
+
+## Where the run logs are
+
+Each run log is **one real file**, at the place the yaml's `paths.run_log_stub` gives, and two symbolic links
+point to it from `quda-laph-run/`, so that the newest logs are at hand there too:
+
+| Path | What it is |
+| --- | --- |
+| `<run_log_stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log`, by default `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_…_jobid_….log` | the run log |
+| `quda-laph-run/run_logs/time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log` | a link to it, under the name run logs had before they moved under the home folder |
+| `quda-laph-run/most_recent_run_log.log` | a link to the run log created last, i.e. normally that of the job submitted last |
+
+The links are not copies: a run log is written in three stages on two machines (below), and every one of them
+reaches all three names at once. Reading a link (`less`, `cat`, an editor) shows the file. If the real file is
+deleted, e.g. by the purge of old files on scratch, its links point nowhere; delete such links by hand. The run
+logs of the home folder stay with the other files of the production layout, so a copy or archive of the home folder
+holds them.
+
+Jobs generated before the run logs had their own path (their SLURM script sets no `RUN_LOG_STUB`) still have their
+run log as a plain file in `quda-laph-run/run_logs/`, as before.
 
 ## File names
 
-Each log is named `time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log`, so the files sort by time and are easy to find by
-job id. Unlike `compile.log`, there is no single "latest" file: every submission has its own job id, so every job
-gets its own file, and (like `compile_logs/`) nothing is ever pruned. Delete old logs by hand.
+Each log is named `<run_log_stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log`, e.g. `cfg2000_time_20261116_143005_jobid_1234567.log`,
+so that the files of one config sort by time and are easy to find by job id. Unlike `compile.log`, there is no
+single file that is overwritten: every submission has its own job id, so every job gets its own file, and (like
+`compile_logs/`) nothing is ever pruned. Delete old logs by hand. The time is the submission time, or the start
+time for a log that the job had to begin itself (see [Jobs without a submission header](#jobs-without-a-submission-header)).
 
-On the compute node, the job finds its log by the job id. If several files carry the same job id (after SLURM's
-job-id counter wrapped around, with old logs still there), it takes the newest.
+On the compute node, the job finds its log by the stub and the job id. If several files carry the same job id
+(after SLURM's job-id counter wrapped around, with old logs still there), it takes the newest.
 
 ## The three stages of a log
 
@@ -23,8 +46,9 @@ A log is written in up to three stages, split across the two machines a SLURM jo
 
 ### Stage 1: submission (login node)
 
-`run_jobs.py` runs the job's `submit_job.sh`, reads the job id from its `JOBID=<id>` line, and writes the header
-(from the template `jinja_templates/run_log_header.log.jinja`):
+The job's submit script (see [Submitting jobs](Submitting-jobs.md#what-the-submit-script-does)) submits the job,
+and right after `sbatch` has accepted it, it writes the header. This happens the same way whether the submit script
+is run by `run_jobs.py` or by hand. The first lines are only known at that moment:
 
 | Line | Content |
 | --- | --- |
@@ -32,23 +56,35 @@ A log is written in up to three stages, split across the two machines a SLURM jo
 | `Submitted` | the submission time |
 | `Submitted from (login node)` | the host name |
 | `User` | who submitted |
+| `Submitted via` | the submit script, as it was called (e.g. its link `jobs/<name>/submit_job.sh`) |
+| `This file` | the run log itself |
+| `Local link` | its link in `quda-laph-run/run_logs/` |
+
+The rest was rendered when `generate_jobs.py` wrote the job (from the template
+`jinja_templates/run_log_info.log.jinja`), so it holds the paths exactly as they were filled in, `{date}` and
+`{timestamp}` included:
+
+| Line | Content |
+| --- | --- |
+| `Most recent` | the path of `most_recent_run_log.log` |
 | `Yaml config` | the yaml the job was generated from |
+| `Generated` | when, and the values of `{date}` and `{timestamp}` it gave |
 | `Cfg`, `Job type` | the config number and the job type |
 | `Cluster` | account and partition |
-| `Run dir` | the run directory |
-| `XML path`, `Script path` | the job's input XML and SLURM script in the run directory |
-| `Out path (SBATCH --output)` | SLURM's output file, `<name>.out` |
-| `Log path (program stdout+stderr)` | quda_laph's output file, `<name>.log` |
 | `GPU monitor` | whether the [GPU monitor](#gpu-monitor) is on |
-| `Submitted via` | the submit command |
+| `--- Files of this job ---` | the run directory, the input XML, the submit script, the SLURM job script, SLURM's output, quda_laph's log, the name pattern of the run logs, and the CSV file of the GPU monitor if it is on, each labelled with its yaml key |
+| `--- Other paths of the yaml, filled in for this job ---` | every other path of the yaml for this job: `paths.homefolder`, `paths.gauge_config_file`, `paths.output_dir`, and the job's own files (smeared fields, eigenvectors, perambulators, …), each labelled with its yaml key (e.g. `jobs[1].perambulator_tasks[0].file_list.file_name_stub`); relative ones shown inside the run directory |
 
-If the job id cannot be read from sbatch's output, `run_jobs.py` warns and writes no header (the job is still
-submitted).
+The submit script then points the two links at the file and prints `RUN_LOG=<path>`, which `run_jobs.py` shows.
+
+Writing the header is best effort: the job is already submitted, so if the header or a link cannot be written (a
+folder without write permission, say), the submit script only prints a warning and still succeeds. A link is never
+put where a real file of that name is.
 
 ### Stage 2: job start (compute node)
 
-The SLURM script sources `scripts/run_log.sh` and calls `init_run_log`, which finds the log by the job id and
-appends a runtime block:
+The SLURM script sources `scripts/run_log.sh` and calls `init_run_log`, which finds the log by the stub and the job
+id and appends a runtime block:
 
 | Line | Content |
 | --- | --- |
@@ -98,13 +134,20 @@ which is the same limitation as for the [build logs](Build-configuration-logs.md
   since SLURM only finalizes the accounting once the whole batch script has exited. The `Status` and `Duration`
   lines above the `sacct` output, which the script measures itself, are the authoritative ones.
 
-## Jobs submitted without `run_jobs.py`
+## Jobs without a submission header
 
-A job submitted directly with `bash jobs/<name>/submit_job.sh` has no header from stage 1. `run_log.sh` then builds
-one on the compute node from values that `generate_jobs.py` wrote into the SLURM script: job type, config number,
-name, yaml, account and partition, run directory, file paths and the GPU monitor setting, with a `Note` that no
-submission-time header was found. This header lacks the submission time, the login node, the user and the submit
-command, and the file is named after the time the job **started**, not when it was submitted.
+A job whose log has no header from stage 1 - submitted with `sbatch` directly instead of through its submit script,
+or whose submit script could not write the header - gets one on the compute node instead: `run_log.sh` builds it
+from values that `generate_jobs.py` wrote into the SLURM script (job type, config number, name, yaml, account and
+partition, the run directory and the job files, the GPU monitor setting), with a `Note` that no submission-time
+header was found, and makes the two links itself. This header lacks the submission time, the login node, the user,
+the yaml paths of the job's data, and the file is named after the time the job **started**. Should the submit script
+write its header after the job has already started this way, it appends to that same file rather than starting a
+second one.
+
+Jobs generated before the run log was written at submission get their header from `run_jobs.py` instead, as before
+(`scripts/run_log.py`), in `quda-laph-run/run_logs/`; submitted by hand with their old `submit_job.sh`, they get the
+header of the compute node, in the same folder.
 
 ## GPU monitor
 
@@ -115,6 +158,6 @@ nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,
 ```
 
 in the background before `srun`, and stops it afterwards. It writes one line per GPU every 5 seconds to
-`<run dir>/gpu_usage_<jobid>.csv`, next to the job's `.out` and `.log` on scratch, not under `run_logs/`. It runs
-in the batch script, so it samples the GPUs of the **first node** of the allocation only; in a multi-node job, the
-other nodes are not monitored.
+`<run dir>/gpu_usage_<jobid>.csv`, in the run directory on scratch, not next to the run logs; the run log names
+it. It runs in the batch script, so it samples the GPUs of the **first node** of the allocation only; in a
+multi-node job, the other nodes are not monitored.

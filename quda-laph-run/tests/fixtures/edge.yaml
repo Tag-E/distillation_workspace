@@ -29,13 +29,23 @@ cluster:
   mail_type: END
 
 paths:
-  # Trailing "/" on the home folder; no path uses it, and the ensemble name below (with characters a
-  # folder name can't have) is fine as long as no path uses {ensemble_name}.
+  # Trailing "/" on the home folder, and a space in it. The ensemble name below (with characters a
+  # folder name can't have) is fine as long as no path uses {ensemble_name} - so all six job files are
+  # given here, since their defaults use it.
   homefolder: "/fake/scratch/edge home/"
   production: false
   gauge_config_file: "/fake/cfgs/run A&B/cfg_{cfg}.lime"
   output_dir: "/fake/scratch/edge"
   cfg: 7
+  # Job files with characters the shell treats specially - a space, &, a single and a double quote, $ -
+  # which every shell line of the generated scripts must quote; a doubled "/" and a {cfg} format spec.
+  # Not in slurm_out_file, which goes unquoted into "#SBATCH --output=" (no space, % or \ allowed).
+  input_xml_file: "{homefolder}/in & out/cfg{cfg}_{job}_it's.xml"
+  submit_script_file: "/fake/scratch/edge/$HOME stays literal/{job}_cfg{cfg}_submit.sh"
+  slurm_job_file: "{homefolder}//slurm jobs/{job}_{cfg:03d}.sh"
+  slurm_out_file: "/fake/scratch/edge/out/{job}-{cfg}.out"
+  quda_laph_log_file: "/fake/scratch/edge/log \"q\"/{job}-{cfg}.log"
+  run_log_stub: "{homefolder}/run logs/{job}_{cfg}"
 
 ensemble:
   name: "ens<&>\"q'"

@@ -3,10 +3,11 @@
   run_log_header.log.jinja - submission-time header of a job's run log
   ==============================================================================================
   Rendered by scripts/render.py:render_run_log_header(), called from
-  scripts/run_log.py:write_run_log_header() when run_jobs.py has just submitted a job. It
-  starts the file run_logs/time_<timestamp>_jobid_<jobid>.log; on the compute node,
-  scripts/run_log.sh later appends a runtime block and a result footer (see
-  docs/Run-logs.md).
+  scripts/run_log.py:write_run_log_header() when run_jobs.py has just submitted a job whose
+  submit script was generated before the run log was written at submission (the current
+  submit scripts write their header themselves, from run_log_info.log.jinja). It starts the
+  file run_logs/time_<timestamp>_jobid_<jobid>.log; on the compute node, scripts/run_log.sh
+  later appends a runtime block and a result footer (see docs/Run-logs.md).
 
   Variables passed in:
     jobid, name, cfg   SLURM job id, the job's resolved name, the gauge-configuration number

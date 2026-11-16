@@ -12,19 +12,28 @@ and everything the tools do with paths goes through it:
         {account}        cluster.account
         {userid}         cluster.userid
         {ensemble_name}  ensemble.name
+        {job}            the job's name: its `name` key, or its `type` (only in the job-file paths, see below)
 
     {date} and {timestamp} are taken ONCE per run of generate_jobs.py, so every job of a batch gets the same value.
     check_field() decides which placeholders each field may use, and rejects any other use of curly braces up
     front, so that filling them in can never fail halfway through generation.
 
+  - **Job files.** Six optional keys of `paths` say where the files of each job go: its input XML, its submit
+    script, its SLURM job script, SLURM's output (.out), quda_laph's log (.log) and its run log (JOB_FILE_FIELDS).
+    They are written once, at that place: generate_jobs.py writes the first three there, SLURM and srun write the
+    .out and the .log there, and the submit script starts the run log there. A key that is left out gets its
+    PRODUCTION_LAYOUT entry as its default (PathField.value), so a yaml without them follows the production layout.
+    They must be absolute, since generate_jobs.py writes them before the run directory exists.
+
   - **Folders.** quda_laph does not create folders: a stub such as /data/eigvecs/2000/eigenvector only works if
     /data/eigvecs/2000/ exists when the job runs. So generate_jobs.py creates the folder of every ABSOLUTE path a
-    job writes to (directories_to_create(), create_directories()), and submit_job.sh creates the folder of every
-    RELATIVE one inside the run directory (relative paths are relative to the run directory, where the job runs).
-    The gauge configuration, which a job only reads, must already exist (missing_gauge_configs()).
+    job writes to, the job files included (directories_to_create(), create_directories()), and submit_job.sh
+    creates the folder of every RELATIVE one inside the run directory (relative paths are relative to the run
+    directory, where the job runs). The gauge configuration, which a job only reads, must already exist
+    (missing_gauge_configs()).
 
-  - **Production layout.** With paths.production true, the data paths must follow PRODUCTION_LAYOUT below, and
-    only the job types in PRODUCTION_JOB_TYPES are allowed (check_production()).
+  - **Production layout.** With paths.production true, the data paths and the job files must follow
+    PRODUCTION_LAYOUT below, and only the job types in PRODUCTION_JOB_TYPES are allowed (check_production()).
 
 How the path fields are described: PATHS_FIELDS (the `paths` section) and JOB_PATH_FIELDS (per job type) list each
 one with its *content* (what the files hold, e.g. "perambulators") and its *access* (whether a job READs or
@@ -54,9 +63,15 @@ from pathlib import Path
 # write either "{homefolder}/binary_data/..." or the same path spelled out in full, but must keep {cfg} exactly
 # where the template has it.
 #
+# The entries of the six job files (input_xml ... run_log) are also their DEFAULTS, in production or not: a yaml
+# that leaves out e.g. paths.input_xml_file gets the path given here (see JOB_FILE_FIELDS and PathField.value).
+# Editing one of them therefore also moves the files of every yaml that relies on the default.
+#
 # To change the layout, edit the strings below. To constrain one more kind of file in production, add an entry
 # whose key is that content, e.g. "smeared_gauge": "{homefolder}/binary_data/smeared_gauge/{ensemble_name}/{cfg}/sg".
-# Then update the table in docs/The-run_details-yaml.md#production-mode and tests/fixtures/production.yaml.
+# Then update the table in docs/The-run_details-yaml.md#production-mode, the comment at the top of
+# run_details/example.yaml and tests/fixtures/production.yaml (tests/test_path_policy.py checks that the first two
+# list every entry of this table).
 PRODUCTION_LAYOUT = {
     # paths.homefolder: the user's production folder on scratch. On the JSC systems the scratch folder of a project
     # is /p/scratch/<project>/<user>; here the project is the budget the jobs are billed to (cluster.account).
@@ -67,6 +82,19 @@ PRODUCTION_LAYOUT = {
     "perambulators": "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators",
     # Generalized perambulators: file_list of gen_perams tasks.
     "gen_perambulators": "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators",
+    # The files of each job (one per config number and job, told apart by {cfg} and {job}), each kind in a folder
+    # of its own and one sub-folder per ensemble. Keys of `paths`: input_xml_file, submit_script_file,
+    # slurm_job_file, slurm_out_file, quda_laph_log_file and run_log_stub.
+    "input_xml": "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml",
+    "submit_script": "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh",
+    "slurm_job": "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh",
+    # SLURM's output of the job script (#SBATCH --output).
+    "slurm_out": "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out",
+    # quda_laph's own stdout and stderr (the srun line of the job script redirects them here).
+    "quda_laph_log": "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log",
+    # A STUB: each run log is <stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log, e.g. cfg2000_time_..._jobid_42.log.
+    # It needs no {job}: the job id alone keeps the run logs of the jobs of a config apart.
+    "run_log": "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}",
 }
 
 # Job types allowed in a production yaml. checks and merge jobs are refused: production perambulators are only
@@ -93,6 +121,7 @@ PLACEHOLDERS = {
     "account": "cluster.account",
     "userid": "cluster.userid",
     "ensemble_name": "ensemble.name",
+    "job": "the job's name (its `name`, or its `type`)",
 }
 
 # The placeholders that depend on the clock. A path that a job only READS may not use them: the run of
@@ -121,6 +150,16 @@ def is_safe_path_component(value) -> bool:
     """Return True if `value` can be used as one folder name: a non-empty string of letters, digits, "_", "." and
     "-", other than "." and ".." (which would mean "this folder" and "the parent folder")."""
     return isinstance(value, str) and bool(_COMPONENT_RE.fullmatch(value)) and value not in (".", "..")
+
+
+def job_key(job: dict) -> str:
+    """Return the name of a job template: its `name` key, or its `type` when it has no (or an empty) name.
+
+    It is the value of the {job} placeholder, and the start of the job's resolved name "<job key>_cfg<NNNN>"
+    (scripts/schema.py:resolve_job_dir_name()). schema.validate_config() makes sure that no two jobs of a yaml have
+    the same key, so {job} tells the jobs of one config number apart.
+    """
+    return job.get("name") or job["type"]
 
 
 def placeholder_names(template: str) -> list:
@@ -213,24 +252,53 @@ FOLDER = "folder"  # a folder itself
 class FieldSpec:
     """One path key of the yaml, as listed in PATHS_FIELDS and JOB_PATH_FIELDS.
 
-    key      dotted key inside its section or job; "name[]" means every entry of the list `name`
-    content  what the files hold - the key of PRODUCTION_LAYOUT that constrains this field in production
-    access   READ, WRITE or ANCHOR (see above)
-    kind     FILE or FOLDER (see above)
+    key       dotted key inside its section or job; "name[]" means every entry of the list `name`
+    content   what the files hold - the key of PRODUCTION_LAYOUT that constrains this field in production
+    access    READ, WRITE or ANCHOR (see above)
+    kind      FILE or FOLDER (see above)
+    job_file  True for the six keys of `paths` that name the files of one job (JOB_FILE_FIELDS). These are the
+              only optional path keys: when one is left out, its PRODUCTION_LAYOUT entry is used instead (see
+              `default`). They are also the only paths that may use {job}, and they must be absolute.
     """
 
     key: str
     content: str
     access: str
     kind: str = FILE
+    job_file: bool = False
+
+    @property
+    def default(self):
+        """The value used when the key is not in the yaml: its PRODUCTION_LAYOUT entry for a job file, else None
+        (every other path key is required, which scripts/schema.py checks before any path is looked at)."""
+        return PRODUCTION_LAYOUT[self.content] if self.job_file else None
 
 
-# The path keys of the `paths` section.
+# The six keys of `paths` that say where the files of each job go. Each is resolved once per (config number, job),
+# so it may use {job} (and should use {cfg} and {job}, or the jobs would overwrite each other's files: see
+# colliding_job_files()). All are WRITE: generate_jobs.py writes the first three, SLURM and srun write the .out
+# and the .log when the job runs, and the submit script (or scripts/run_log.sh) starts the run log.
+JOB_FILE_FIELDS = (
+    # The quda_laph input XML of the job (srun ... -i <it>).
+    FieldSpec("input_xml_file", "input_xml", WRITE, FILE, job_file=True),
+    # The submit script: creates the run directory, submits the SLURM job script and starts the run log.
+    FieldSpec("submit_script_file", "submit_script", WRITE, FILE, job_file=True),
+    # The SLURM batch script that sbatch submits.
+    FieldSpec("slurm_job_file", "slurm_job", WRITE, FILE, job_file=True),
+    # SLURM's output of the job script (#SBATCH --output).
+    FieldSpec("slurm_out_file", "slurm_out", WRITE, FILE, job_file=True),
+    # quda_laph's own stdout and stderr.
+    FieldSpec("quda_laph_log_file", "quda_laph_log", WRITE, FILE, job_file=True),
+    # The stub of the run logs: each one is <stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log.
+    FieldSpec("run_log_stub", "run_log", WRITE, FILE, job_file=True),
+)
+
+# The path keys of the `paths` section: three shared by all jobs, then the job files.
 PATHS_FIELDS = (
     FieldSpec("homefolder", "homefolder", ANCHOR, FOLDER),
     FieldSpec("gauge_config_file", "gauge_config", READ, FILE),
     FieldSpec("output_dir", "run_dirs", WRITE, FOLDER),
-)
+) + JOB_FILE_FIELDS
 
 # The path keys of each job type. Every key listed here is required by scripts/schema.py's per-type checks, which
 # run before these tables are walked.
@@ -274,9 +342,25 @@ class PathField:
     spec: FieldSpec
 
     @property
+    def is_default(self) -> bool:
+        """True if the key is not in the yaml and its default (a job file's PRODUCTION_LAYOUT entry) is used."""
+        return self.spec.job_file and self.key not in self.parent
+
+    @property
     def value(self):
-        """The path as written in the yaml (or as filled in, in a resolved copy)."""
+        """The path as written in the yaml (or as filled in, in a resolved copy), or its default if left out.
+
+        The defaults are applied here, when a path is read, and never written into the loaded yaml: every check
+        and resolve_job() read the paths through this property, so they all see the same value.
+        """
+        if self.is_default:
+            return self.spec.default
         return self.parent[self.key]
+
+    @property
+    def description(self) -> str:
+        """The label for messages: "paths.input_xml_file", or "paths.input_xml_file (its default)" if left out."""
+        return f"{self.label} (its default)" if self.is_default else self.label
 
 
 def _walk(node, parts: list, label: str):
@@ -330,24 +414,36 @@ def allowed_placeholders(spec: FieldSpec) -> dict:
                 "this path is only read, and the files were written by an earlier run of generate_jobs.py, at "
                 "another time"
             )
+    if not spec.job_file:
+        job_files = ", ".join(f"paths.{job_spec.key}" for job_spec in JOB_FILE_FIELDS)
+        refused["job"] = f"only the paths of the job files may use it ({job_files})"
     return refused
+
+
+# Any ASCII control character (codes 0-31 and 127): a newline, a tab, a carriage return, ...
+_CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def check_field(path_field: PathField) -> None:
     """Raise PathPolicyError unless the path is well formed. Pure syntax: nothing is filled in or looked up.
 
-    A path must be a non-empty string. Curly braces may only enclose a placeholder of PLACEHOLDERS, written
-    {name}; only {cfg} may carry a format spec, e.g. {cfg:04d} for 4-digit zero padding. Everything else that
-    str.format() would accept is refused, because it either failed halfway through generation before
+    A path must be a non-empty string without control characters (a newline would break the line of the
+    generated shell script it is written into). Curly braces may only enclose a placeholder of PLACEHOLDERS,
+    written {name}; only {cfg} may carry a format spec, e.g. {cfg:04d} for 4-digit zero padding. Everything else
+    that str.format() would accept is refused, because it either failed halfway through generation before
     ({unknown}, {}, {0}) or cannot be handled consistently: conversions ({cfg!r}), attribute and index access
     ({cfg.real}, {cfg[0]}), nested specs ({cfg:{w}}) and literal braces ({{ and }}). On top of that:
       - allowed_placeholders() removes the placeholders that make no sense in this field;
       - a FILE may not end in "/" (it must name a file or a stub, not a folder);
-      - paths.homefolder must be absolute.
+      - paths.homefolder must be absolute, and so must the job files: they start with "/" or with {homefolder}
+        (itself absolute). generate_jobs.py writes the input XML and the scripts before the run directory exists,
+        so they cannot be relative to it, as the other relative paths are.
     """
-    label, value, spec = path_field.label, path_field.value, path_field.spec
+    label, value, spec = path_field.description, path_field.value, path_field.spec
     if not isinstance(value, str) or not value.strip():
         raise PathPolicyError(f"{label} must be a non-empty path (a string), got {value!r}")
+    if _CONTROL_CHARACTER_RE.search(value):
+        raise PathPolicyError(f"{label} {value!r} contains a control character (e.g. a newline or a tab)")
     try:
         pieces = list(_FORMATTER.parse(value))
     except ValueError as err:  # a single "{" or "}"
@@ -376,6 +472,11 @@ def check_field(path_field: PathField) -> None:
         raise PathPolicyError(f"{label} {value!r} ends in '/': it must name a file (or a file stub), not a folder")
     if spec.content == "homefolder" and not os.path.isabs(value):
         raise PathPolicyError(f"{label} must be an absolute path (starting with '/'), got {value!r}")
+    if spec.job_file and not (os.path.isabs(value) or value.startswith("{homefolder}")):
+        raise PathPolicyError(
+            f"{label} must be an absolute path (starting with '/' or '{{homefolder}}'), got {value!r}: "
+            "generate_jobs.py writes the job files before the run directory exists, so they cannot be relative to it"
+        )
 
 
 def _check_format_spec(label: str, value: str, name: str, format_spec: str) -> None:
@@ -390,35 +491,87 @@ def _check_format_spec(label: str, value: str, name: str, format_spec: str) -> N
         raise PathPolicyError(f"{label} {value!r}: invalid format spec {format_spec!r} for {{cfg}} ({err})") from err
 
 
-def placeholders_used(config: dict) -> set:
-    """Return the names of the placeholders that any path of the validated yaml uses, including those of the
-    production layout when paths.production is true (its paths are then the yaml's)."""
-    used = set()
+def placeholder_users(config: dict) -> dict:
+    """Return each placeholder that a path of the validated yaml uses, mapped to the first path that uses it.
+
+    The paths are described as in messages, e.g. "paths.input_xml_file (its default)" for a job file that is left
+    out (its default is then the path that uses the placeholder). With paths.production true, the placeholders of
+    the production layout count as used too (its paths are then the yaml's), described as "the production layout".
+    """
+    users = {}
     for path_field in iter_path_fields(config):
-        used.update(placeholder_names(path_field.value))
+        for name in placeholder_names(path_field.value):
+            users.setdefault(name, path_field.description)
     if config["paths"]["production"]:
         for template in PRODUCTION_LAYOUT.values():
-            used.update(placeholder_names(template))
-    return used
+            for name in placeholder_names(template):
+                users.setdefault(name, "the production layout")
+    return users
+
+
+def placeholders_used(config: dict) -> set:
+    """Return the names of the placeholders that any path of the validated yaml uses, including those of the
+    default job files and, when paths.production is true, of the production layout (see placeholder_users())."""
+    return set(placeholder_users(config))
+
+
+# The rule shared by the messages of check_component_values().
+_FOLDER_NAME_RULE = "only letters, digits, '_', '.' and '-' (not '.' or '..')"
 
 
 def check_component_values(config: dict) -> None:
     """Raise PathPolicyError if a placeholder in use has a value that is not a safe folder name.
 
-    {account}, {userid} and {ensemble_name} each stand for one folder (or file name) inside a path. A "/" in the
-    value would add a folder level, ".." would climb out of one, and quotes or spaces would end up in the shell
-    scripts. So whenever a path uses one of them (see placeholders_used()), its value must pass
+    {account}, {userid}, {ensemble_name} and {job} each stand for one folder (or file name) inside a path. A "/" in
+    the value would add a folder level, ".." would climb out of one, and quotes or spaces would end up in the shell
+    scripts. So whenever a path uses one of them (see placeholder_users()), its value must pass
     is_safe_path_component(). A placeholder no path uses is not checked, so e.g. an ensemble name with special
-    characters stays allowed as long as it only goes into the XML.
+    characters stays allowed as long as it only goes into the XML. Note that the default job files use
+    {ensemble_name} and {job}: those two are only free when all six job-file keys are given without them.
     """
-    used = placeholders_used(config)
+    users = placeholder_users(config)
     for name, (section, key) in COMPONENT_PLACEHOLDERS.items():
         value = config[section][key]
-        if name in used and not is_safe_path_component(str(value)):
+        if name in users and not is_safe_path_component(str(value)):
             raise PathPolicyError(
-                f"{section}.{key} {value!r} is used in a path ({{{name}}}), so it must be a plain folder name: "
-                "only letters, digits, '_', '.' and '-' (not '.' or '..')"
+                f"{section}.{key} {value!r} is used in a path ({{{name}}}, e.g. by {users[name]}), so it must be a "
+                f"plain folder name: {_FOLDER_NAME_RULE}"
             )
+    if "job" in users:
+        for index, job in enumerate(config["jobs"]):
+            if not is_safe_path_component(str(job_key(job))):
+                raise PathPolicyError(
+                    f"jobs[{index}]: the job's name {job_key(job)!r} is used in a path ({{job}}, e.g. by "
+                    f"{users['job']}), so it must be a plain folder name: {_FOLDER_NAME_RULE}"
+                )
+
+
+# Characters that slurm_out_file may not contain. It is written into the line "#SBATCH --output=<path>" of the job
+# script, where it cannot be quoted, and SLURM reads "%" as the start of one of its file-name patterns (%j is the
+# job id, %x the job name, ...) and "\" as an escape character.
+_SLURM_OUTPUT_FORBIDDEN = "%\\"
+
+
+def check_job_files(config: dict) -> None:
+    """Raise PathPolicyError if paths.slurm_out_file (or its default) cannot be written into #SBATCH --output.
+
+    The path is checked as it will be written: with {homefolder}, {account}, {userid} and {ensemble_name} filled
+    in from the yaml, and {cfg}, {job}, {date} and {timestamp} with sample values (their real values are digits,
+    plain folder names and "_", which are always fine; {cfg} with the sample 1 shows the padding of a format spec
+    such as {cfg:>8}). It may not contain whitespace, '%' or '\\'. Assumes check_field() and
+    check_component_values() have passed.
+    """
+    path_field = next(field for field in iter_path_fields(config) if field.spec.key == "slurm_out_file")
+    sample = dict(placeholder_values(config), cfg=1, job="job", **clock_values(datetime(2026, 1, 1)))
+    filled = substitute(path_field.value, sample)
+    bad = sorted({char for char in filled if char.isspace() or char in _SLURM_OUTPUT_FORBIDDEN})
+    if bad:
+        spelled_out = f" (here {filled!r})" if filled != path_field.value else ""
+        raise PathPolicyError(
+            f"{path_field.description} {path_field.value!r}{spelled_out} contains {''.join(bad)!r}: it is written "
+            "unquoted into the job script's '#SBATCH --output=' line, so it may not contain whitespace, '%' (which "
+            "starts a SLURM file-name pattern such as %j) or '\\'"
+        )
 
 
 def check_production(config: dict) -> None:
@@ -460,11 +613,18 @@ class ResolvedJob:
     """The paths of one job for one config number, with every placeholder filled in (see resolve_job()).
 
     config                 deep copy of the yaml whose `paths` are filled in (gauge_config_file, output_dir,
-                           homefolder); the input XML reads gauge_config_file from it
+                           homefolder, and the six job files, with the defaults of those left out written in); the
+                           input XML reads gauge_config_file from it
     job                    deep copy of the job with every path field filled in; the input XML is rendered from it
+    cfg, where             the config number, and the job's place in the yaml (e.g. "jobs[2]"), for messages
     output_dir             paths.output_dir filled in, as written (relative to the current folder if relative); the
                            run directory is output_dir / schema.run_dir_name(cfg)
-    written_absolute_dirs  folders of the absolute paths the job writes to: created by generate_jobs.py
+    job_files              the six job files, filled in: key of `paths` -> absolute path (e.g.
+                           "input_xml_file" -> "/p/scratch/.../input_xml/A653/cfg2000_perams_input_xml.xml");
+                           "run_log_stub" maps to the stub, not to a file
+    job_file_dirs          the folders of job_files: created by generate_jobs.py (and again by the submit script,
+                           for those the job writes when it runs)
+    written_absolute_dirs  folders of the absolute paths the job's tasks write to: created by generate_jobs.py
     written_relative_dirs  folders, relative to the run directory, of the relative paths the job writes to that
                            have a folder part (e.g. "eigvecs/2000" for "eigvecs/2000/eigenvector"): created by
                            submit_job.sh, inside the run directory
@@ -475,6 +635,10 @@ class ResolvedJob:
     config: dict
     job: dict
     output_dir: Path
+    cfg: int = None
+    where: str = "job"
+    job_files: dict = field(default_factory=dict)
+    job_file_dirs: list = field(default_factory=list)
     written_absolute_dirs: list = field(default_factory=list)
     written_relative_dirs: list = field(default_factory=list)
     read_absolute_dirs: list = field(default_factory=list)
@@ -484,19 +648,27 @@ def resolve_job(config: dict, job: dict, cfg: int, generated_at: datetime, where
     """Return the paths of `job` (an entry of config["jobs"]) for config number `cfg`, filled in.
 
     Every placeholder is replaced: {cfg} by `cfg`, {date}/{timestamp} by `generated_at` (pass the same value for
-    every job of a batch), the others from the yaml. `config` and `job` are not modified; the result holds filled
+    every job of a batch), {job} by the job's name (job_key()), the others from the yaml. A job file left out of
+    the yaml gets its default (PathField.value). `config` and `job` are not modified; the result holds filled
     copies, which are what the templates must be rendered from. `where` (e.g. "jobs[2]") starts the labels of
     read_absolute_dirs. Only for a yaml that passed validate_config().
     """
-    values = dict(placeholder_values(config, generated_at), cfg=cfg)
+    values = dict(placeholder_values(config, generated_at), cfg=cfg, job=job_key(job))
 
     resolved_config = copy.deepcopy(config)
     paths = resolved_config["paths"]
     for spec in PATHS_FIELDS:
-        paths[spec.key] = fill(paths[spec.key], values)
+        # Read through PathField, so that a job file left out of the yaml gets its default; the filled-in value is
+        # then written into the copy, so the templates find every key there.
+        paths[spec.key] = fill(PathField(f"paths.{spec.key}", paths, spec.key, spec).value, values)
 
     resolved_job = copy.deepcopy(job)
-    result = ResolvedJob(config=resolved_config, job=resolved_job, output_dir=Path(paths["output_dir"]))
+    result = ResolvedJob(
+        config=resolved_config, job=resolved_job, output_dir=Path(paths["output_dir"]), cfg=cfg, where=where
+    )
+    result.job_files = {spec.key: paths[spec.key] for spec in JOB_FILE_FIELDS}
+    # The folder of each job file (of the run logs, for the stub); sorted and without repeats, like the lists below.
+    result.job_file_dirs = sorted({os.path.dirname(os.path.normpath(path)) for path in result.job_files.values()})
     for path_field in iter_job_path_fields(resolved_job, where):
         path_field.parent[path_field.key] = path = fill(path_field.value, values)
         # The folder the file (or the numbered files of the stub) goes into; "" for a bare file name.
@@ -547,17 +719,39 @@ def missing_gauge_configs(resolved_jobs: list) -> list:
     return missing
 
 
+def colliding_job_files(resolved_jobs: list) -> list:
+    """Return the job files that two or more (config number, job) pairs - or two keys of one job - share.
+
+    Each entry is (path, [description, ...]), e.g. ("/h/input_xml/A/cfg2000_input.xml", ["paths.input_xml_file of
+    jobs[0] for cfg 2000", "paths.input_xml_file of jobs[1] for cfg 2000"]). Such files would overwrite each other:
+    one job's input XML replacing another's, or SLURM and quda_laph writing into the same .out/.log. The paths are
+    compared after os.path.normpath(), so "a//b" and "a/b" are the same file. run_log_stub is left out: all the jobs
+    of a config may share it, since the job id in each run log's name keeps the files apart.
+    """
+    users = {}
+    for resolved in resolved_jobs:
+        for key, path in resolved.job_files.items():
+            if key == "run_log_stub":
+                continue
+            users.setdefault(os.path.normpath(path), []).append(
+                f"paths.{key} of {resolved.where} for cfg {resolved.cfg}"
+            )
+    return [(path, labels) for path, labels in sorted(users.items()) if len(labels) > 1]
+
+
 def directories_to_create(resolved_jobs: list) -> list:
     """Return the folders generate_jobs.py must create for `resolved_jobs`: those that do not exist yet, sorted.
 
-    They are paths.output_dir (made absolute: a relative one is relative to the current folder) and the folder of
-    every absolute path a job writes to. Folders that a job only reads are never created: creating them would hide
-    a typo. paths.homefolder is not created for its own sake, only as the parent of a folder that is.
+    They are paths.output_dir (made absolute: a relative one is relative to the current folder), the folders of
+    the job files (input XML, scripts, .out, .log, run logs) and the folder of every absolute path a job writes to.
+    Folders that a job only reads are never created: creating them would hide a typo. paths.homefolder is not
+    created for its own sake, only as the parent of a folder that is (with the default job files, it always is).
     Raises PathPolicyError if one of them exists as something other than a folder.
     """
     folders = set()
     for resolved in resolved_jobs:
         folders.add(os.path.abspath(resolved.output_dir))
+        folders.update(resolved.job_file_dirs)
         folders.update(resolved.written_absolute_dirs)
     for folder in sorted(folders):
         if os.path.exists(folder) and not os.path.isdir(folder):

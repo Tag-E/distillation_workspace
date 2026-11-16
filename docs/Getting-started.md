@@ -105,15 +105,15 @@ reach GitHub. [The run_details yaml](The-run_details-yaml.md) explains every key
 
 ```bash
 fyn run generate_jobs.py --yaml run_details/my_run.yaml --dry-run   # validate only, write nothing
-fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write jobs/<name>/ for every job
+fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the files of every job
 fyn run run_jobs.py --yaml run_details/my_run.yaml                  # submit them all
 ```
 
 `generate_jobs.py` checks the whole yaml, and that the installed quda_laph can run every job type in it, before it
-writes anything. For every config number and every job it writes a folder `jobs/<name>/` with the quda_laph input
-XML, the SLURM script and a `submit_job.sh` (see [Generating jobs](Generating-jobs.md)). `run_jobs.py` runs every
-`submit_job.sh`, which copies the two inputs into the run directory on scratch and submits them (see
-[Submitting jobs](Submitting-jobs.md)).
+writes anything. For every config number and every job it writes the quda_laph input XML, the SLURM job script
+and a submit script, by default under the home folder, and links them from a folder `jobs/<name>/` (see
+[Generating jobs](Generating-jobs.md)). `run_jobs.py` runs every submit script, which makes the run directory on
+scratch, submits the job script and writes the job's run log (see [Submitting jobs](Submitting-jobs.md)).
 
 `run_jobs.py` submits all jobs at once, with no ordering between them. If some jobs read what others write (a
 `checks` or `merge` job after `perams` jobs), submit them in stages: see
@@ -121,10 +121,15 @@ XML, the SLURM script and a `submit_job.sh` (see [Generating jobs](Generating-jo
 
 ## 8. Find the results
 
-| What | Where |
+Every file of a job is written once, where the yaml's [job files](The-run_details-yaml.md#job-files) say. With the
+defaults (`{job}` is the job's `name`, or its type):
+
+| What | Where (default) |
 | --- | --- |
-| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config, or where the yaml's absolute paths point |
-| the input XML and SLURM script that actually ran | the same run directory: `in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` |
-| SLURM's output of the job script | `<output_dir>/cfg<NNNN>/<name>.out` |
-| quda_laph's own stdout and stderr | `<output_dir>/cfg<NNNN>/<name>.log` |
-| a summary of the job (submission, nodes, duration, status, `sacct`) | `quda-laph-run/run_logs/time_<timestamp>_jobid_<jobid>.log` (see [Run logs](Run-logs.md)) |
+| quda_laph's output files (smeared fields, perambulators, …) | `<output_dir>/cfg<NNNN>/`, the run directory of the config, or where the yaml's absolute paths point (in [production](The-run_details-yaml.md#production-mode): `{homefolder}/binary_data/…`) |
+| the input XML the job read | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
+| the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_submit_script.sh` |
+| SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
+| quda_laph's own stdout and stderr | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
+| a summary of the job, with every path of it (submission, nodes, duration, status, `sacct`) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_<timestamp>_jobid_<jobid>.log`, linked from `quda-laph-run/run_logs/` (see [Run logs](Run-logs.md)) |
+| the run log of the job submitted last | `quda-laph-run/most_recent_run_log.log` |

@@ -20,23 +20,31 @@ header, from jinja_templates/run_log_header.log.jinja):
 
 For every (config number, job template) pair resolved from the yaml (same resolution as
 generate_jobs.py - pass the same --cfg/--cfg-range if you used an override there), runs
-jobs/<name>/submit_job.sh, which itself copies the input xml + slurm script into the shared
-scratch run directory and submits them from there. Run ./generate_jobs.py first to create
-these submit_job.sh files.
+jobs/<name>/submit_job.sh: a link to the job's submit script (at paths.submit_script_file), which
+makes the shared run directory on scratch, submits the job's SLURM job script and writes the header
+of the job's run log. Run ./generate_jobs.py first to create these submit scripts.
+
+Submit scripts generated before the run log was written at submission (they copied the job's files
+into the run directory, and print no RUN_LOG_STUB= line) still work: for those, this script writes
+the run-log header itself, into run_logs/, as it always did (scripts/run_log.py).
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import path_policy, run_log, schema
+from scripts import path_policy, repo_paths, run_log, schema
 
-# The two lines of submit_job.sh's output that this script reads: the SLURM job id, and the run directory the
-# job was submitted into. ^ and $ match at line starts/ends because of re.MULTILINE.
+# The lines of submit_job.sh's output that this script reads: the SLURM job id, the run directory the job was
+# submitted into, the run-log stub (printed only by submit scripts that write the run log themselves) and the run
+# log they wrote. ^ and $ match at line starts/ends because of re.MULTILINE.
 JOBID_RE = re.compile(r"^JOBID=(\d+)$", re.MULTILINE)
 RUN_DIR_RE = re.compile(r"^RUN_DIR=(.+)$", re.MULTILINE)
+RUN_LOG_STUB_RE = re.compile(r"^RUN_LOG_STUB=(.+)$", re.MULTILINE)
+RUN_LOG_RE = re.compile(r"^RUN_LOG=(.+)$", re.MULTILINE)
 
 HERE = Path(__file__).resolve().parent
 
@@ -96,14 +104,24 @@ def main():
             name = schema.resolve_job_dir_name(job, cfg)
             resolved.append((cfg, job, name, jobs_root / name / "submit_job.sh"))
 
-    missing = [name for _, _, name, submit_script in resolved if not submit_script.is_file()]
-    if missing:
+    # jobs/<name>/submit_job.sh is a link to the job's submit script. is_file() follows the link, so it is False
+    # both when nothing is there and when the link's target is gone (e.g. deleted from scratch, or purged there):
+    # is_symlink() tells the two apart.
+    missing = [(name, submit_script) for _, _, name, submit_script in resolved if not submit_script.is_file()]
+    dangling = [(name, submit_script) for name, submit_script in missing if submit_script.is_symlink()]
+    if dangling:
+        print("The submit scripts of the following jobs no longer exist (their links point nowhere):", file=sys.stderr)
+        for name, submit_script in dangling:
+            print(f"  - {name}: {submit_script} -> {os.readlink(submit_script)}", file=sys.stderr)
+    not_generated = [name for name, submit_script in missing if not submit_script.is_symlink()]
+    if not_generated:
         print(
             "The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):",
             file=sys.stderr,
         )
-        for name in missing:
+        for name in not_generated:
             print(f"  - {name}", file=sys.stderr)
+    if missing:
         print(
             "\nRun ./generate_jobs.py first (with the same --yaml/--cfg/--cfg-range), "
             "then re-run this script.",
@@ -117,11 +135,14 @@ def main():
             print(f"  {submit_script}")
         return
 
-    run_logs_dir = HERE / "run_logs"
+    # Only used for submit scripts of the old layout (see the end of the loop below).
+    run_logs_dir = repo_paths.local_run_logs_dir(HERE)
 
     for cfg, job, name, submit_script in resolved:
         print(f"--- Submitting {name} ---")
-        result = subprocess.run([str(submit_script)], capture_output=True, text=True)
+        # Run through bash rather than executing the file: this works whatever the file's permissions, and also
+        # on a file system mounted without the right to execute programs (noexec), as scratch may be.
+        result = subprocess.run(["bash", str(submit_script)], capture_output=True, text=True)
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
         if result.returncode != 0:
@@ -134,6 +155,22 @@ def main():
         if run_dir is not None:
             print(f"    Output going to: {run_dir.resolve()}/")
 
+        if RUN_LOG_STUB_RE.search(result.stdout):
+            # A submit script of the current layout: it wrote the run log itself, with every path of the job.
+            run_log_match = RUN_LOG_RE.search(result.stdout)
+            if run_log_match:
+                print(f"    Run log: {run_log_match.group(1)}")
+            else:
+                print(
+                    f"    Warning: the submit script of {name} could not write its run log (see above); the job "
+                    "itself was submitted, and scripts/run_log.sh writes a shorter header when it starts.",
+                    file=sys.stderr,
+                )
+            continue
+
+        # From here on: a submit script generated before the run log was written at submission. It printed no
+        # RUN_LOG_STUB= line, its job files are in the run directory, and the run-log header is written here, into
+        # run_logs/, exactly as before.
         match = JOBID_RE.search(result.stdout)
         if not match:
             print(

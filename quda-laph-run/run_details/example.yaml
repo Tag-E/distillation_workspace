@@ -1,3 +1,39 @@
+# ====================================================================================================
+# PRODUCTION LAYOUT - the only paths allowed with `paths.production: true`
+# ====================================================================================================
+# With production: true, each path below must be exactly the one shown: written with the placeholders
+# as here, or spelled out in full (the same file either way, e.g. /p/scratch/myproj/doe1/production/...
+# for {homefolder}). Only perams and gen_perams jobs are allowed, and testing_mode must be false.
+# The six job files (paths.input_xml_file ... paths.run_log_stub) also get these paths as their
+# DEFAULTS whenever their key is left out - in production or not. {job} is the job's `name`, or its
+# type when it has none; the other placeholders are explained in `paths` below.
+#
+# paths.homefolder:
+#     /p/scratch/{account}/{userid}/production
+# smeared_quark_file_stub of perams and gen_perams jobs (the LapH eigenvectors):
+#     {homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector
+# file_list.file_name_stub of perams tasks, perambulator_file_list.file_name_stub of gen_perams tasks
+# (the ordinary perambulators):
+#     {homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators
+# file_list.file_name_stub of gen_perams tasks (the generalized perambulators):
+#     {homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators
+# paths.input_xml_file (the quda_laph input XML):
+#     {homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml
+# paths.submit_script_file (the submit script, linked as jobs/<name>/submit_job.sh):
+#     {homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh
+# paths.slurm_job_file (the SLURM job script):
+#     {homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh
+# paths.slurm_out_file (SLURM's output of the job script, #SBATCH --output):
+#     {homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out
+# paths.quda_laph_log_file (quda_laph's own stdout and stderr):
+#     {homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log
+# paths.run_log_stub (each run log is <stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log):
+#     {homefolder}/run_logs/{ensemble_name}/cfg{cfg}
+#
+# Free in production too: paths.gauge_config_file, paths.output_dir (the run directories) and
+# smeared_gauge_file_name. See docs/The-run_details-yaml.md#production-mode.
+# ====================================================================================================
+
 # Example run_details file. Copy this to e.g. run_details/my_run.yaml, fill in the
 # CHANGE_ME values with your own account/paths, and run ./generate_jobs.py --yaml
 # run_details/my_run.yaml
@@ -56,6 +92,7 @@ cluster:
 #   {timestamp}      the moment generate_jobs.py ran, YYYYMMDD_HHMMSS (one value for the whole batch)
 #   {homefolder}     paths.homefolder below
 #   {account}, {userid}, {ensemble_name}   cluster.account, cluster.userid, ensemble.name
+#   {job}            the job's `name`, or its type (only in the six job files of `paths`)
 # Paths that jobs only read (gauge_config_file, the file lists a checks job reads, merge inputs) may
 # not use {date}/{timestamp}.
 #
@@ -64,13 +101,13 @@ cluster:
 # writes to, and submit_job.sh the folder of every relative one (e.g. eigvecs/{cfg}/eigenvector).
 # An absolute gauge_config_file must exist for every config number, or nothing is generated.
 paths:
-  # Required, absolute: a folder that other paths can build on with {homefolder}. Created only if
-  # a job writes below it.
+  # Required, absolute: a folder that other paths can build on with {homefolder}. Created as the
+  # parent of the folders below it that jobs write to (by default, those of the job files).
   homefolder: "/p/scratch/account/user/homefolder"
-  # Required, true or false. true enforces the production layout - homefolder must be
-  # /p/scratch/{account}/{userid}/production, and the eigenvectors and (generalized) perambulators
-  # must go to {homefolder}/binary_data/... (see docs/The-run_details-yaml.md#production-mode) -
-  # and refuses checks and merge jobs, so this example (which has both) needs false.
+  # Required, true or false. true enforces the PRODUCTION LAYOUT at the top of this file - homefolder
+  # must be /p/scratch/{account}/{userid}/production, the eigenvectors and (generalized) perambulators
+  # must go to {homefolder}/binary_data/..., the job files to their default places - and refuses
+  # checks and merge jobs, so this example (which has both) needs false.
   production: false
   gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
   output_dir: "{homefolder}/runs"
@@ -78,6 +115,24 @@ paths:
   # --cfg N or --cfg-range MIN MAX STEP (range() semantics: MAX is EXCLUSIVE).
   cfg: 2000
   # cfg_range: {min: 2000, max: 2104, step: 4}   # -> 2000, 2004, ..., 2100
+
+  # Optional: where the files of each job go. Each value shown is the key's default (the production
+  # layout at the top of this file), so these six lines could be left out. Each is filled in per config
+  # number and job: keep {cfg} and {job} in them, or the jobs would overwrite each other's files
+  # (generate_jobs.py checks this). They must be absolute: start with "/" or {homefolder}.
+  #   - generate_jobs.py writes the input XML, the submit script and the SLURM job script there (and
+  #     links them from jobs/<name>/); SLURM and quda_laph write the .out and the .log there when the
+  #     job runs. Nothing is copied: the job reads its input XML where it was written.
+  #   - The submit script writes the job's run log, <run_log_stub>_time_<ts>_jobid_<id>.log, with every
+  #     path of the job, and links to it from quda-laph-run/run_logs/ and from
+  #     quda-laph-run/most_recent_run_log.log (always the newest run log).
+  #   - slurm_out_file goes unquoted into "#SBATCH --output=", so it may not contain spaces, % or \.
+  input_xml_file: "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml"
+  submit_script_file: "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh"
+  slurm_job_file: "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh"
+  slurm_out_file: "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
+  quda_laph_log_file: "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log"
+  run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
 
 ensemble:
   name: ens-name

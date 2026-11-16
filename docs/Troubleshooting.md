@@ -44,7 +44,12 @@ with `2>&1 | tee full-output.log`.
 | `… may not use {date}: this path is only read, …` (or `{timestamp}`) | A path that a job only reads, such as `gauge_config_file`, contains the time of generation, which can never match the files of an earlier run. | Write the actual date or time into the path. |
 | `… may not use {cfg}: the home folder is the same for every config number` / `paths.homefolder must be an absolute path …` | `paths.homefolder` breaks one of its rules. | Make it an absolute path without `{cfg}`. |
 | `… ends in '/': it must name a file (or a file stub), not a folder` | A file name or stub ends in `/`. | Add the file name, e.g. `…/eigvecs/{cfg}/eigenvector`. |
-| `ensemble.name '…' is used in a path ({ensemble_name}), so it must be a plain folder name …` (or `cluster.account`) | The value would add a folder level, climb out of one, or put special characters into a path. | Use only letters, digits, `_`, `.` and `-`, or don't use the placeholder. |
+| `ensemble.name '…' is used in a path ({ensemble_name}, e.g. by …), so it must be a plain folder name …` (or `cluster.account`, `cluster.userid`, or `jobs[…]: the job's name '…' is used in a path ({job}, …`) | The value would add a folder level, climb out of one, or put special characters into a path. `… (its default)` means a [job file](The-run_details-yaml.md#job-files) left out of the yaml, whose default uses `{ensemble_name}` and `{job}`. | Use only letters, digits, `_`, `.` and `-`, or give all six job files without the placeholder. |
+| `… may not use {job}: only the paths of the job files may use it …` | `{job}` in a path other than the six [job files](The-run_details-yaml.md#job-files). | Remove it there. |
+| `paths.… must be an absolute path (starting with '/' or '{homefolder}') …` | A job file is relative. `generate_jobs.py` writes it before the run directory exists. | Start it with `/` or `{homefolder}`. |
+| `paths.slurm_out_file … contains ' ' …` (or `'%'`, `'\\'`) | SLURM's output file goes unquoted into `#SBATCH --output=`, where a space ends it and `%` starts a SLURM pattern. Also through a space in `{homefolder}`. | Choose a path without these characters (or set `slurm_out_file` outside the home folder). |
+| `… contains a control character (e.g. a newline or a tab)` | A path holds a newline or tab, e.g. from a multi-line yaml string. | Write it on one line. |
+| `… job file(s) would be shared by several jobs or files:` and a list | Two jobs (or two keys of one job) would write the same input XML, script, `.out` or `.log`, e.g. a job file without `{cfg}` or `{job}`. Nothing was written. | Put `{cfg}` and `{job}` into the job files, as their defaults do. |
 | `paths.production is true, so … must be '…' (here '…'), got '…'` | In production mode, this path is fixed. | Write the path shown, e.g. by copying it from [Production mode](The-run_details-yaml.md#production-mode), or set `production: false`. |
 | `paths.production is true, so jobs[…] (a checks job) is not allowed: …` (or `merge`) | Production runs only have `perams` and `gen_perams` jobs. | Run checks and merges from a yaml with `production: false`. |
 | `paths.gauge_config_file: … gauge configuration(s) do not exist:` and a list | An absolute gauge configuration is missing for these config numbers. Nothing was written. | Fix `gauge_config_file` or the config numbers. |
@@ -81,6 +86,9 @@ with `2>&1 | tee full-output.log`.
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `The following jobs have not been generated yet (missing jobs/<name>/submit_job.sh):` | `run_jobs.py` resolved jobs that `generate_jobs.py` did not write: another yaml, another `--cfg`/`--cfg-range`, or a job added since. | Run `generate_jobs.py` with the same options first. |
+| `The submit scripts of the following jobs no longer exist (their links point nowhere):` | `jobs/<name>/submit_job.sh` is a link to a submit script that was deleted, e.g. by the purge of old files on scratch. | Generate the jobs again. |
+| `Found … file(s) of jobs that were generated (or run) before:` and `Overwrite them and continue? [y/N]` | `generate_jobs.py` would overwrite the files of these jobs. | Answer `y` (or pass `--overwrite`) only if none of them still waits in the queue: it would start with the new input XML. |
+| `Warning: the run log of job … could not be written completely` / `Warning: the submit script of … could not write its run log` | The submit script could not write the run log or a link, e.g. for lack of permission. The job was submitted. | Fix the permissions; the job builds a shorter run log when it starts (see [Run logs](Run-logs.md#jobs-without-a-submission-header)). |
 | `submit_job.sh failed for … (exit …) - aborting batch.` | `sbatch` refused the job (its own message is printed just before), e.g. for an account, partition or time limit it does not accept. The jobs before it were submitted. | Fix the yaml, generate again, and submit the remaining jobs. |
 | `Warning: could not parse a job id from sbatch's output for …` | `sbatch` printed something unexpected. The job was submitted, but has no run-log header. | Check `squeue`; its run log is still written on the compute node. |
 | `Warning: cannot tell the run directory of …: its submit_job.sh predates the RUN_DIR line …` | The job was generated before `submit_job.sh` printed its run directory, and `paths.output_dir` uses `{date}`/`{timestamp}`. The job was submitted, but has no run-log header. | Generate the jobs again before submitting them. |
@@ -90,8 +98,9 @@ with `2>&1 | tee full-output.log`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `header ... does not match info in current Handler` in `<name>.log` | A file was written with different parameters than the current job's. The generated XML rounds floats to quda_laph's own precision, so with the same yaml this means a real difference (or a file written from a hand-made XML). | Compare the parameters; see [Generating jobs](Generating-jobs.md#floats-are-written-with-12-significant-digits). |
-| a job ran with the input of another job | Two jobs of the same type and config share the name of their input XML in the run directory. | See [the warning](Job-types.md#several-jobs-for-the-same-config). |
+| `header ... does not match info in current Handler` in the job's `.log` (`paths.quda_laph_log_file`) | A file was written with different parameters than the current job's. The generated XML rounds floats to quda_laph's own precision, so with the same yaml this means a real difference (or a file written from a hand-made XML). | Compare the parameters; see [Generating jobs](Generating-jobs.md#floats-are-written-with-12-significant-digits). |
+| a job ran with another input than expected | It reads its input XML when it starts: the jobs were generated again (with `--overwrite`) while it waited in the queue, or two yamls share job files (unnamed jobs of the same ensemble and config). The input it actually read is echoed at the top of its `.log` (`<EchoXML/>`). | Do not regenerate queued jobs; give the jobs of different yamls different `name`s (see [Submitting jobs](Submitting-jobs.md#dependent-jobs)). |
+| a link in `quda-laph-run/run_logs/` or `most_recent_run_log.log` shows nothing | Its run log was deleted, e.g. by the purge of old files on scratch. | Delete the link (see [Run logs](Run-logs.md#where-the-run-logs-are)). |
 | a `checks` or `merge` job found nothing, or not everything | It started before the jobs that write its inputs had finished. | Submit dependent jobs in stages (see [Submitting jobs](Submitting-jobs.md#dependent-jobs)). |
 | SLURM rejects the job or gives it a huge time limit | An unquoted `time: 4:00:00` is read as 14400 minutes. | Quote times (see [Pitfalls of yaml](The-run_details-yaml.md#pitfalls-of-yaml)). |
 | an optional setting has no effect | A misspelled key is ignored without a warning. | Check the spelling against [The run_details yaml](The-run_details-yaml.md). |
@@ -102,8 +111,9 @@ with `2>&1 | tee full-output.log`.
 
 These are properties of the current code, documented here until they change:
 
-- **The input XML is named after the job type**, so two jobs of the same type and config overwrite each other's
-  input in the run directory (see [Job types](Job-types.md#several-jobs-for-the-same-config)).
+- **A job reads its input XML when it starts**, where `generate_jobs.py` wrote it: generating it again while it
+  waits in the queue changes its input, and running it again overwrites its `.out` and `.log` (see
+  [Job files](The-run_details-yaml.md#job-files)).
 - **`run_jobs.py` submits all jobs at once, without dependencies**, in the order of the yaml (see
   [Submitting jobs](Submitting-jobs.md#dependent-jobs)).
 - **`generate_jobs.py` renders the files only after all checks**: a validation error leaves nothing behind, but a

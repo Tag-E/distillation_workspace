@@ -15,6 +15,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | write the yaml that describes your jobs | [The run_details yaml](The-run_details-yaml.md), then [Job types](Job-types.md) |
 | compute generalized perambulators | [Generalized perambulators](Generalized-perambulators.md) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](Job-types.md#several-jobs-for-the-same-config) and [Submitting jobs](Submitting-jobs.md#dependent-jobs) |
+| find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](The-run_details-yaml.md#job-files), [Production mode](The-run_details-yaml.md#production-mode) and [Run logs](Run-logs.md#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](Troubleshooting.md) |
 | change a generated file or the yaml validation | [Templates](Templates.md) and [Testing](Testing.md) |
 | support another cluster or GPU | [Configuring the build scripts](Configuring-the-build-scripts.md) |
@@ -41,12 +42,13 @@ These pages give the details: every option, every yaml key, what each script doe
 
 - [Running quda_laph jobs](Running-quda_laph-jobs.md): overview, and setting up fyn
 - [The run_details yaml](The-run_details-yaml.md): reference of the `cluster`, `paths`, `ensemble` and `jobs`
-  sections, the placeholders of paths, the folders that are created, production mode and testing mode
+  sections, the placeholders of paths, where the files of each job go, the folders that are created, production
+  mode and testing mode
 - [Job types](Job-types.md): `perams`, `checks` and `merge` jobs
 - [Generalized perambulators](Generalized-perambulators.md): `gen_perams` jobs
 - [Generating jobs](Generating-jobs.md): `generate_jobs.py`, the generated files, and the rounding of floats
-- [Submitting jobs](Submitting-jobs.md): `submit_job.sh`, `run_jobs.py`, run directories and job order
-- [Run logs](Run-logs.md): the log of every submitted job, and the GPU monitor
+- [Submitting jobs](Submitting-jobs.md): the submit script, `run_jobs.py`, run directories and job order
+- [Run logs](Run-logs.md): the log of every submitted job, where it is and its links, and the GPU monitor
 - [Build variant detection](Build-variant-detection.md): how the tools find out which quda_laph is installed
 - [Templates](Templates.md): the Jinja templates of every generated file
 - [Testing](Testing.md): the regression tests and the checks of these pages

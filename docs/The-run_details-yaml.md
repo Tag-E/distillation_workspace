@@ -31,12 +31,13 @@ cluster:                   # where and how the jobs run
   partition: dc-gpu
   # ...
 
-paths:                     # home folder, input gauge configurations, output directory, config numbers
-  homefolder: "/p/scratch/my_project/doe1/work"
+paths:                     # home folder, input gauge configurations, output directory, config numbers,
+  homefolder: "/p/scratch/my_project/doe1/work"   # and (optional) where the files of each job go
   production: false
   gauge_config_file: "/path/to/cfgs/cfg_{cfg}.lime"
   output_dir: "{homefolder}/runs"
   cfg: 2000
+  # input_xml_file, submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub
 
 ensemble:                  # the physics, shared by every job
   name: ens-name
@@ -70,10 +71,10 @@ The yaml is read with PyYAML, which follows yaml 1.1. A few values are not what 
 ## Placeholders in paths
 
 Every path of the yaml may contain placeholders in curly braces, which `generate_jobs.py` fills in. The paths are
-the keys `homefolder`, `gauge_config_file` and `output_dir` of `paths`, and the file names and stubs of the jobs:
-`smeared_gauge_file_name`, `smeared_quark_file_stub`, `file_list.file_name_stub`,
-`perambulator_file_list.file_name_stub`, `log_file_stub`, `output_file_list.file_name_stub` and
-`input_file_lists[].file_name_stub`.
+the keys `homefolder`, `gauge_config_file` and `output_dir` of `paths`, the six [job files](#job-files) of `paths`,
+and the file names and stubs of the jobs: `smeared_gauge_file_name`, `smeared_quark_file_stub`,
+`file_list.file_name_stub`, `perambulator_file_list.file_name_stub`, `log_file_stub`,
+`output_file_list.file_name_stub` and `input_file_lists[].file_name_stub`.
 
 | Placeholder | Replaced by |
 | --- | --- |
@@ -84,6 +85,7 @@ the keys `homefolder`, `gauge_config_file` and `output_dir` of `paths`, and the 
 | `{account}` | `cluster.account` |
 | `{userid}` | `cluster.userid` |
 | `{ensemble_name}` | `ensemble.name` |
+| `{job}` | the job's name: its `name`, or its `type` when it has none (e.g. `perams`). Only in the [job files](#job-files). |
 
 The job and directory names use the padded config number (`cfg0042`) instead, see
 [Generating jobs](Generating-jobs.md#names-of-the-generated-files).
@@ -101,15 +103,18 @@ Where they may be used:
 - The paths a job only **reads** may not use `{date}` or `{timestamp}`: their files were written by an earlier run,
   at another time. These are `paths.gauge_config_file`, the `file_list` of a `checks` task and the
   `input_file_lists` of a `merge` task.
-- `{account}`, `{userid}` and `{ensemble_name}` each stand for one folder name. When a path uses one of them, its
-  value may only contain letters, digits, `_`, `.` and `-`. An ensemble name that no path uses is not restricted.
+- `{job}` may only be used in the six [job files](#job-files) of `paths`, which are filled in once per job.
+- `{account}`, `{userid}`, `{ensemble_name}` and `{job}` each stand for one folder name. When a path uses one of
+  them, its value may only contain letters, digits, `_`, `.` and `-`. A value that no path uses is not restricted.
+  Note that the default job files use `{ensemble_name}` and `{job}`: the ensemble name and the job names are only
+  free if all six job files are given without them.
 - Everything else is accepted everywhere.
 
 The paths are checked with the rest of the yaml, before anything is written. Curly braces may only enclose one of
 the placeholders above, and `{cfg}` alone may carry a Python format spec, e.g. `{cfg:04d}` for a zero-padded
 4-digit number (but not in `gauge_config_file`, and not where [production mode](#production-mode) fixes the path).
 Anything else, such as an unknown name, `{}`, `{{` or a single brace, is refused with a message that names the key.
-A file name or stub may not end in `/`.
+A file name or stub may not end in `/`, and no path may contain a newline or another control character.
 
 ## Absolute and relative paths
 
@@ -118,19 +123,20 @@ tools therefore create the folders, and check the inputs, as follows:
 
 | Path | A relative path is relative to | Folder created by |
 | --- | --- | --- |
-| `paths.output_dir` | the folder you run `generate_jobs.py` from | `generate_jobs.py`. The run directories `cfg<NNNN>/` inside it are created by `submit_job.sh`. |
+| `paths.output_dir` | the folder you run `generate_jobs.py` from | `generate_jobs.py`. The run directories `cfg<NNNN>/` inside it are created by the submit script. |
+| the six [job files](#job-files) | (must be absolute) | `generate_jobs.py`, for every config number and job: e.g. `{homefolder}/input_xml/A653/` for the default input XML. The submit script creates those of the `.out`, the `.log` and the run logs again, in case they were removed since. |
 | an **absolute** path a job writes to | | `generate_jobs.py`, for every config number: the folder that holds the file or the stub's files, e.g. `/scratch/eigvecs/2000/` for `/scratch/eigvecs/{cfg}/eigenvector` |
-| a **relative** path a job writes to | the run directory, `<output_dir>/cfg<NNNN>/` | `submit_job.sh`, right after it creates the run directory, e.g. `eigvecs/2000/` for `eigvecs/{cfg}/eigenvector`. A bare file name such as `smeared_quark_field_{cfg}` needs no folder. |
+| a **relative** path a job writes to | the run directory, `<output_dir>/cfg<NNNN>/` | the submit script, right after it creates the run directory, e.g. `eigvecs/2000/` for `eigvecs/{cfg}/eigenvector`. A bare file name such as `smeared_quark_field_{cfg}` needs no folder. |
 | `paths.gauge_config_file` | the run directory | none: the file must exist. `generate_jobs.py` stops if an absolute one is missing for any config number (also with `--dry-run`). A relative one is not checked. |
 | the paths a `checks` or `merge` job reads | the run directory | none: `generate_jobs.py` warns if the folder of an absolute one does not exist, unless a job of the same yaml writes there |
-| `paths.homefolder` | (must be absolute) | none of its own: it is created only as the parent of a folder above |
+| `paths.homefolder` | (must be absolute) | none of its own: it is created as the parent of a folder above (with the default job files, it always is) |
 
 The paths jobs write to are `smeared_gauge_file_name`, `smeared_quark_file_stub`, the `file_list` and
 `perambulator_file_list` of `perams` and `gen_perams` tasks, the `log_file_stub` of `checks` tasks and the
 `output_file_list` of `merge` tasks.
 
 `generate_jobs.py` creates its folders after every check and after rendering every file, just before it writes
-`jobs/`, and prints `Created folder …` for each. With `--dry-run` it only lists them (see
+the job files, and prints `Created folder …` for each. With `--dry-run` it only lists them (see
 [Generating jobs](Generating-jobs.md#what-it-does-in-order)). Folders a job only reads are never created, since that
 would hide a typo.
 
@@ -169,12 +175,54 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created only as the parent of a folder a job writes to. |
+| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
 | `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). |
 | `gauge_config_file` | yes | Path of the gauge configuration, with the `{cfg}` placeholder, e.g. `"/data/ens/cfg_{cfg}.lime"`. Written as `<FileName>` of `<GaugeConfigurationInfo>`. If absolute, the file must exist for every config number. |
 | `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where quda_laph writes its output (and relative paths of the jobs point). Put it on scratch storage, e.g. `"{homefolder}/runs"`. A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](Submitting-jobs.md#the-run-directory). |
 | `cfg` | one of the two | A single config number (an integer). |
 | `cfg_range` | one of the two | A range of config numbers, `{min: …, max: …, step: …}` (integers, `step` not 0). |
+| `input_xml_file`, `submit_script_file`, `slurm_job_file`, `slurm_out_file`, `quda_laph_log_file`, `run_log_stub` | no | Where the files of each job go: see [Job files](#job-files). |
+
+### Job files
+
+Six optional keys of `paths` say where the files of each job go. Each is filled in once per config number and job,
+and the file is written **once**, at that place: nothing is copied. Left out, a key gets its default, which is
+also the only value allowed in [production mode](#production-mode):
+
+| Key | The file | Written by | Default |
+| --- | --- | --- | --- |
+| `input_xml_file` | quda_laph's input XML | `generate_jobs.py` | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
+| `submit_script_file` | the submit script (see [Submitting jobs](Submitting-jobs.md#what-the-submit-script-does)) | `generate_jobs.py` | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
+| `slurm_job_file` | the SLURM job script | `generate_jobs.py` | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
+| `slurm_out_file` | SLURM's output of the job script (`#SBATCH --output`) | SLURM, when the job runs | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
+| `quda_laph_log_file` | quda_laph's own stdout and stderr | `srun`, when the job runs | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
+| `run_log_stub` | the stub of the [run logs](Run-logs.md): each one is `<stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log` | the submit script | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
+
+For example, the default input XML of the `perams` job of config 2000 of ensemble `A653` is
+`{homefolder}/input_xml/A653/cfg2000_perams_input_xml.xml`, and its run log
+`{homefolder}/run_logs/A653/cfg2000_time_20261116_143005_jobid_1234567.log`. `{cfg}` is not padded here, as
+everywhere in the paths.
+
+`generate_jobs.py` also links the first three from `jobs/<name>/`, under the names they had there before:
+`in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` and `submit_job.sh` (see
+[Generating jobs](Generating-jobs.md#names-of-the-generated-files)). The run logs are linked from
+`quda-laph-run/run_logs/` and `quda-laph-run/most_recent_run_log.log` (see
+[Run logs](Run-logs.md#where-the-run-logs-are)).
+
+The rules:
+
+- **Absolute.** Each value must start with `/` or `{homefolder}`: `generate_jobs.py` writes the input XML and the
+  scripts before the run directory exists, so they cannot be relative to it, as the other relative paths are.
+- **One file per job.** Keep `{cfg}` and `{job}` in the five files (as the defaults do), or several jobs would
+  write the same file. `generate_jobs.py` stops, before writing anything, if two jobs (or two keys of one job)
+  give the same file. The jobs of a config may share `run_log_stub`, since the job id keeps their run logs apart.
+- **`slurm_out_file`** may not contain whitespace, `%` or `\`, also not through `{homefolder}`: it is written
+  unquoted into the `#SBATCH --output=` line, where `%` starts one of SLURM's file-name patterns (`%j`, …). The
+  other five may hold any character: the scripts quote them.
+- **Re-running a job overwrites its `.out` and `.log`**, since their names stay the same. Every run keeps its own
+  run log, though, named by its job id. And since the job reads its input XML where `generate_jobs.py` wrote it,
+  regenerating a job that is still waiting in the queue changes the input it will start with (`generate_jobs.py`
+  asks before it overwrites an existing file).
 
 ### Choosing the config numbers
 
@@ -203,6 +251,31 @@ every production run is organized the same way:
 | `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector` |
 | `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulators` |
 | `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulators` |
+| `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
+| `paths.submit_script_file` (the submit script) | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
+| `paths.slurm_job_file` (the SLURM job script) | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
+| `paths.slurm_out_file` (SLURM's output) | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
+| `paths.quda_laph_log_file` (quda_laph's output) | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
+| `paths.run_log_stub` (the run logs) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
+
+The last six are the [job files](#job-files), whose defaults are these same paths: leave them out of a production
+yaml, and they are right. The same table is the comment at the top of `run_details/example.yaml`. Together, a
+production home folder looks like this (for ensemble `A653`, the `perams` job of config 2000):
+
+```text
+/p/scratch/<account>/<userid>/production/
+├── binary_data/
+│   ├── eigenvectors/A653/2000/eigenvector…
+│   ├── perambulators/A653/2000/perambulators…
+│   └── gen_perambulators/A653/2000/gen_perambulators…
+├── input_xml/A653/cfg2000_perams_input_xml.xml
+├── submit_script/A653/cfg2000_perams_submit_script.sh
+├── slurm_job/A653/cfg2000_perams_slurm_job.sh
+├── slurm_out/A653/cfg2000_perams_slurm_out.out
+├── quda_laph_log/A653/cfg2000_perams_quda_laph_log.log
+├── run_logs/A653/cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
+└── <the run directories, wherever paths.output_dir puts them>
+```
 
 Only `perams` and `gen_perams` jobs are allowed: `checks` and `merge` jobs are refused. (All production
 perambulators of a config go to one file list, so there is nothing to merge.)
@@ -227,15 +300,18 @@ same name as the project folder on scratch, `/p/scratch/<project>`, as is usual 
 
 The layout is defined in one place: the table `PRODUCTION_LAYOUT` at the top of
 `quda-laph-run/scripts/path_policy.py`, with the allowed job types in `PRODUCTION_JOB_TYPES` next to it. The keys
-of the table name what the files hold (`homefolder`, `eigenvectors`, `perambulators`, `gen_perambulators`); which
-yaml key holds what is listed in `JOB_PATH_FIELDS`, in the same file.
+of the table name what the files hold (`homefolder`, `eigenvectors`, `perambulators`, `gen_perambulators`, and
+`input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`, `run_log` for the job files); which yaml
+key holds what is listed in `PATHS_FIELDS`, `JOB_FILE_FIELDS` and `JOB_PATH_FIELDS`, in the same file.
 
-- To move a kind of file, edit its string in `PRODUCTION_LAYOUT`.
+- To move a kind of file, edit its string in `PRODUCTION_LAYOUT`. For a job file, this also moves the files of
+  every yaml that leaves its key out, production or not, since the table is also their default.
 - To fix the place of one more kind of file, e.g. the smeared gauge field, add an entry for its content
   (`smeared_gauge`).
 
-Then update the table above and `quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
-[Testing](Testing.md#the-tests-of-quda-laph-run)).
+Then update the table above, the comment at the top of `quda-laph-run/run_details/example.yaml` and
+`quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
+[Testing](Testing.md#the-tests-of-quda-laph-run)): they check that the table and the comment list every entry.
 
 ## Testing mode
 
@@ -330,7 +406,7 @@ A non-empty list of job templates. Each is applied to every config number.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | `perams`, `checks`, `merge` or `gen_perams`: see [Job types](Job-types.md) and [Generalized perambulators](Generalized-perambulators.md). |
-| `name` | no | Name of the job template; the default is the `type`. The job's folder, script and output files are named `<name>_cfg<NNNN>`. Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
+| `name` | no | Name of the job template; the default is the `type`. The job's folder `jobs/<name>_cfg<NNNN>/` and its SLURM job name are named after it, and it is the `{job}` of the [job files](#job-files) (so it must be a plain folder name of letters, digits, `_`, `.` and `-` while a job file uses `{job}`, as the defaults do). Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
 | `slurm` | yes | The resources of the job (below). |
 | type-specific keys | | the task blocks of each job type |
 
@@ -364,8 +440,8 @@ The checks cover:
   `paths.gauge_config_file` (with `{cfg}`) and `paths.output_dir`;
 - `testing_mode`: a boolean, not `true` in production mode, and the only way for a `perams` or `gen_perams` job to
   select less than the full set (see [Testing mode](#testing-mode));
-- every path: its [placeholders](#placeholders-in-paths) and where they are used, and in
-  [production mode](#production-mode) the production layout and job types;
+- every path: its [placeholders](#placeholders-in-paths) and where they are used, the rules of the
+  [job files](#job-files), and in [production mode](#production-mode) the production layout and job types;
 - every required `ensemble` key, the lattice extents, the number of eigenvectors, `exponential_clover`, and the
   eigensolver block when a job needs it;
 - for every job: its type, its `slurm` block, and its task blocks (see [Job types](Job-types.md#perams-jobs));
@@ -378,5 +454,5 @@ They are designed so that a yaml which passes always renders: every key that a t
 is checked, and so is every placeholder. [Testing](Testing.md#test_schemapy) describes the test that enforces this.
 
 These checks only read the yaml. Looking at the disk is left to `generate_jobs.py`, after them: it checks that the
-gauge configurations exist and creates the folders the jobs write into (see
+gauge configurations exist and that no two jobs share a job file, and creates the folders the jobs write into (see
 [Absolute and relative paths](#absolute-and-relative-paths)).

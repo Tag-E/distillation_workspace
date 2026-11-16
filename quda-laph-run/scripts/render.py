@@ -3,13 +3,21 @@
 The shape of each generated file lives in a template; this module only prepares the values
 that need Python (absolute paths, file names) and hands them over:
 
-    generated file                               template (under jinja_templates/)
-    -------------------------------------------  ------------------------------------------
-    jobs/<name>/in_params_<type>_cfg<NNNN>.xml   input_file.xml.jinja, which imports the
-                                                 pieces in input_file_xml_imports/
-    jobs/<name>/in_job_<name>.sh                 slurm_job.sh.jinja
-    jobs/<name>/submit_job.sh                    submit_job.sh.jinja
-    run_logs/time_<ts>_jobid_<id>.log (header)   run_log_header.log.jinja
+    generated file (yaml key of its path)         template (under jinja_templates/)
+    --------------------------------------------  ------------------------------------------
+    the input XML (paths.input_xml_file)          input_file.xml.jinja, which imports the
+                                                  pieces in input_file_xml_imports/
+    the SLURM job script (paths.slurm_job_file)   slurm_job.sh.jinja
+    the submit script (paths.submit_script_file)  submit_job.sh.jinja, which embeds the part of
+                                                  the run-log header known at generation time,
+                                                  run_log_info.log.jinja
+    run_logs/time_<ts>_jobid_<id>.log (header,    run_log_header.log.jinja - only for jobs whose
+      written by run_jobs.py)                     submit script predates the run log written at
+                                                  submission (see scripts/run_log.py)
+
+generate_jobs.py writes the first three at their yaml paths (by default under paths.homefolder, see
+scripts/path_policy.py:PRODUCTION_LAYOUT) and links them from jobs/<name>/ under their old names
+(in_params_<type>_cfg<NNNN>.xml, in_job_<name>.sh, submit_job.sh).
 
 Jinja in two sentences: a template is the text of the output file with placeholders.
 `{{ expression }}` is replaced by the value of the expression, and `{% ... %}` tags hold
@@ -32,6 +40,8 @@ Both are strict about missing values (StrictUndefined): a template that reads a 
 that isn't there - e.g. because of a typo - stops with an error naming the key, instead of
 silently writing an empty value into a job that would only fail after waiting in the queue.
 """
+import os
+import re
 import shlex
 import sys
 import xml.etree.ElementTree as ET
@@ -41,7 +51,7 @@ from pathlib import Path
 import jinja2
 from markupsafe import Markup  # installed together with jinja2, which depends on it
 
-from . import schema
+from . import path_policy, repo_paths, schema
 
 # quda-laph-run/jinja_templates/ (this file is quda-laph-run/scripts/render.py).
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "jinja_templates"
@@ -255,6 +265,16 @@ def _normalize_xml(rendered: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _job_file_paths(job_files: dict) -> dict:
+    """Return the six job files of path_policy.ResolvedJob.job_files as Paths, normalized.
+
+    They are absolute already (path_policy.check_field() requires it). os.path.normpath() only removes doubled
+    or trailing "/" and "." parts; unlike Path.resolve() it does not follow symbolic links, so the paths keep the
+    spelling of the yaml (e.g. /p/scratch/..., not wherever that link of the file system points).
+    """
+    return {key: Path(os.path.normpath(path)) for key, path in job_files.items()}
+
+
 def render_slurm_script(
     job: dict,
     cluster: dict,
@@ -265,6 +285,9 @@ def render_slurm_script(
     quda_exec: Path,
     run_dir: Path,
     yaml_path: Path,
+    *,
+    job_files: dict,
+    run_package_dir: Path,
 ) -> str:
     """Return the SLURM batch script of `job` (jinja_templates/slurm_job.sh.jinja).
 
@@ -278,11 +301,17 @@ def render_slurm_script(
         quda_exec: the installed quda_laph executable.
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
         yaml_path: the run_details yaml the job was generated from (recorded in the run log).
+        job_files: the job's six files, path_policy.ResolvedJob.job_files: where the script reads
+            its input XML, where SLURM and quda_laph write their output, and the run-log stub.
+        run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs
+            (see repo_paths.local_run_logs_dir()).
 
+    The arguments after the `*` are keyword-only: they are paths that would be easy to swap.
     The script runs from the run directory, so every path in it is absolute: the paths are
     resolved here (Path.resolve() also cleans up any "..") and the template only places them.
     """
     run_dir = run_dir.resolve()
+    files = _job_file_paths(job_files)
     template = _TEXT_ENV.get_template("slurm_job.sh.jinja")
     return template.render(
         job=job,
@@ -294,50 +323,167 @@ def render_slurm_script(
         quda_exec=quda_exec,
         yaml_path=yaml_path.resolve(),
         run_dir=run_dir,
-        xml_path=run_dir / schema.xml_filename(job, cfg),
-        sh_path=run_dir / schema.sh_filename(name),
-        out_path=run_dir / schema.out_filename(name),
-        log_path=run_dir / schema.log_filename(name),
-        run_logs_dir=repo_root / "quda-laph-run" / "run_logs",
+        xml_path=files["input_xml_file"],
+        sh_path=files["slurm_job_file"],
+        submit_path=files["submit_script_file"],
+        out_path=files["slurm_out_file"],
+        log_path=files["quda_laph_log_file"],
+        run_log_stub=files["run_log_stub"],
+        run_logs_dir=repo_paths.local_run_logs_dir(run_package_dir),
+        most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
         run_log_sh=repo_root / "quda-laph-run" / "scripts" / "run_log.sh",
     )
 
 
 def render_submit_script(
-    job_dir: Path, run_dir: Path, xml_filename: str, name: str, relative_dirs=()
+    *,
+    resolved,
+    name: str,
+    cluster: dict,
+    yaml_path: Path,
+    generated_at: datetime,
+    run_dir: Path,
+    run_package_dir: Path,
 ) -> str:
-    """Return the job's submit_job.sh (jinja_templates/submit_job.sh.jinja).
+    """Return the job's submit script (jinja_templates/submit_job.sh.jinja).
 
-    Args:
-        job_dir: the job's folder jobs/<name>/, which holds the freshly generated files.
-        run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
-        xml_filename: file name of the job's input XML, schema.xml_filename(job, cfg).
+    Args (keyword-only, as there are many and most are paths):
+        resolved: path_policy.resolve_job()'s result for this job and config number: its job
+            files, its relative folders (written_relative_dirs, e.g. ["eigvecs/2000"], created
+            inside run_dir) and the filled-in yaml paths listed in the run log.
         name: the job's resolved name, schema.resolve_job_dir_name(job, cfg).
-        relative_dirs: folders, relative to run_dir, that the job writes into
-            (path_policy.ResolvedJob.written_relative_dirs, e.g. ["eigvecs/2000"]); the script
-            creates them inside run_dir. Empty when every relative path is a bare file name.
+        cluster: the yaml's `cluster` block (account and partition, for the run log).
+        yaml_path: the run_details yaml the job was generated from (for the run log).
+        generated_at: the moment generate_jobs.py started, which filled in {date}/{timestamp}.
+        run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
+        run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs.
 
-    The script creates run_dir (and the relative_dirs inside it), copies the input XML and the
-    SLURM script from job_dir to run_dir and submits the copy, so the source (src) and
-    destination (dst) paths of both files are passed in. It ends by printing RUN_DIR=<run_dir>,
-    which run_jobs.py reads.
+    The script creates run_dir (with the relative folders inside it) and the folders of the
+    files the job writes when it runs, submits the SLURM job script with sbatch, prints
+    JOBID=, RUN_DIR= and RUN_LOG_STUB= (read by run_jobs.py), and then writes the header of
+    the job's run log at <run_log_stub>_time_<ts>_jobid_<id>.log, with links to it in
+    run_package_dir. Everything known now is rendered here, once, by render_run_log_info();
+    the script only adds what is known at submission (job id, time, host, user).
     """
-    job_dir = job_dir.resolve()
     run_dir = run_dir.resolve()
-    sh_filename = schema.sh_filename(name)
+    files = _job_file_paths(resolved.job_files)
+    # The folders of the files written while the job runs. generate_jobs.py created them already; the script
+    # makes them again (mkdir -p does nothing for an existing folder), since SLURM cannot start a job whose
+    # --output folder has been removed in between.
+    extra_dirs = [run_dir / directory for directory in resolved.written_relative_dirs]
+    runtime_dirs = sorted(
+        {files[key].parent for key in ("slurm_out_file", "quda_laph_log_file", "run_log_stub")}
+        - {run_dir, *extra_dirs}  # those are made by the lines before already
+    )
     template = _TEXT_ENV.get_template("submit_job.sh.jinja")
     return template.render(
+        name=name,
         run_dir=run_dir,
-        extra_dirs=[run_dir / directory for directory in relative_dirs],
-        xml_src=job_dir / xml_filename,
-        xml_dst=run_dir / xml_filename,
-        sh_src=job_dir / sh_filename,
-        sh_dst=run_dir / sh_filename,
+        extra_dirs=extra_dirs,
+        runtime_dirs=runtime_dirs,
+        slurm_job_file=files["slurm_job_file"],
+        run_log_stub=files["run_log_stub"],
+        run_logs_dir=repo_paths.local_run_logs_dir(run_package_dir),
+        most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
+        run_log_info=render_run_log_info(
+            resolved=resolved,
+            cluster=cluster,
+            yaml_path=yaml_path,
+            generated_at=generated_at,
+            run_dir=run_dir,
+            run_package_dir=run_package_dir,
+        ),
     )
 
 
 # ---------------------------------------------------------------------------
-# Run-log header
+# Run log: the part of the header known at generation time
+# ---------------------------------------------------------------------------
+
+
+def _absolute(path: str, base: Path) -> str:
+    """Return `path` as an absolute, normalized path: unchanged if absolute, else taken relative to `base`."""
+    return os.path.normpath(path if os.path.isabs(path) else os.path.join(str(base), path))
+
+
+def render_run_log_info(
+    *,
+    resolved,
+    cluster: dict,
+    yaml_path: Path,
+    generated_at: datetime,
+    run_dir: Path,
+    run_package_dir: Path,
+) -> str:
+    """Return the part of a job's run-log header that is known at generation time (run_log_info.log.jinja).
+
+    It lists the job (yaml, generation time, config number, type, cluster), all of its files, and
+    every path of the yaml filled in for it, so that a run log tells where everything of its job is.
+    The submit script writes it into the run log right after the lines only it knows (job id,
+    submission time, host, user) - see submit_job.sh.jinja.
+
+    Args (keyword-only): as for render_submit_script(), whose `run_dir` is already resolved.
+
+    Every path is shown absolute: a relative path of a job is relative to the run directory (where
+    the job runs), and a relative paths.output_dir to the folder generate_jobs.py was run from.
+    """
+    files = _job_file_paths(resolved.job_files)
+    job, paths = resolved.job, resolved.config["paths"]
+
+    # The files of the job, each with the yaml key that sets its path (shown as "label : path").
+    job_rows = [
+        ("Run dir (#SBATCH --chdir)", str(run_dir)),
+        ("Input XML (input_xml_file)", str(files["input_xml_file"])),
+        ("Submit script (submit_script_file)", str(files["submit_script_file"])),
+        ("SLURM job script (slurm_job_file)", str(files["slurm_job_file"])),
+        ("SLURM output (slurm_out_file)", str(files["slurm_out_file"])),
+        ("quda_laph log (quda_laph_log_file)", str(files["quda_laph_log_file"])),
+        ("Run logs (run_log_stub)", f"{files['run_log_stub']}_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log"),
+    ]
+    if job["slurm"].get("gpu_monitor", False):
+        job_rows.append(("GPU usage (gpu_monitor)", f"{run_dir}/gpu_usage_<jobid>.csv"))
+
+    # Every other path of the yaml, filled in for this job: the shared ones of `paths`, then the job's own (its
+    # data: gauge configuration, smeared fields, eigenvectors, perambulators, ...), labelled with their yaml keys.
+    yaml_rows = []
+    for spec in path_policy.PATHS_FIELDS:
+        if spec.job_file:  # listed above
+            continue
+        base = Path.cwd() if spec.key == "output_dir" else run_dir
+        yaml_rows.append((f"paths.{spec.key}", _absolute(paths[spec.key], base)))
+    job_rows_of_yaml = [
+        (path_field.label, _absolute(path_field.value, run_dir))
+        for path_field in path_policy.iter_job_path_fields(job, resolved.where)
+    ]
+    # iter_job_path_fields() walks one key after the other (e.g. the file_list of every task, then the
+    # perambulator_file_list of every task). Sorted by the list indices in the label after the job's own
+    # ("perambulator_tasks[1]" -> [1]), the paths of one task come together; sorted() is stable, so the keys of one
+    # task keep their order, and the keys outside the tasks (no index: []) come first.
+    yaml_rows += sorted(job_rows_of_yaml, key=lambda row: [int(n) for n in re.findall(r"\[(\d+)\]", row[0])[1:]])
+
+    template = _TEXT_ENV.get_template("run_log_info.log.jinja")
+    return template.render(
+        job=job,
+        cfg=resolved.cfg,
+        cluster=cluster,
+        yaml_path=yaml_path.resolve(),
+        generated_at=generated_at,
+        clock=path_policy.clock_values(generated_at),
+        most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
+        # Each list is padded to its longest label, so that the paths line up.
+        job_rows=[(label.ljust(max(len(lab) for lab, _ in job_rows)), value) for label, value in job_rows],
+        yaml_rows=[(label.ljust(max(len(lab) for lab, _ in yaml_rows)), value) for label, value in yaml_rows],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Run-log header written by run_jobs.py - only for submit scripts of the old layout
+#
+# A submit script generated by the current code writes the whole header itself (see
+# render_submit_script()). One generated before that, which copied its files into the run
+# directory and printed no RUN_LOG_STUB= line, still gets its header from run_jobs.py through
+# this function, with the paths of that old layout - so that jobs generated before an update
+# can still be submitted with a complete run log.
 # ---------------------------------------------------------------------------
 
 

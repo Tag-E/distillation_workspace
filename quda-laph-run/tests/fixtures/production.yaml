@@ -8,7 +8,9 @@
 #     generation time of the tests;
 #   - a relative stub with a folder part and a space in it, which submit_job.sh must create (shell-quoted)
 #     inside the run directory;
-#   - {ensemble_name} in the (unconstrained) gauge configuration path.
+#   - {ensemble_name} in the (unconstrained) gauge configuration path;
+#   - the job files of the production layout: three left out (their defaults are used), one spelled out
+#     in full, one with a doubled "/", one written exactly as the layout (all must be accepted).
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # No testing_mode key, so it is false (and true would be refused in production): every perambulator computation
@@ -31,6 +33,10 @@ paths:
   gauge_config_file: "/fake/cfgs/{ensemble_name}/{ensemble_name}_n{cfg}.lime"
   output_dir: "{homefolder}/runs/{date}"
   cfg_range: {min: 100, max: 108, step: 4}   # -> 100, 104
+  # submit_script_file, slurm_job_file and quda_laph_log_file are left out: their defaults are used.
+  input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_input_xml.xml"
+  slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
+  run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
 
 ensemble:
   name: A653

@@ -103,7 +103,7 @@ PATH_BASES = {
 # through them are not checked.
 GENERATED_PARTS = {
     "source", "build", "install", "quda_resources", "compile.log", "compile_logs", "jobs", "run_logs",
-    "__pycache__",
+    "most_recent_run_log.log", "__pycache__",
 }  # fmt: skip
 
 # Characters that mark a placeholder rather than a real path: <name>, {cfg}, *.yaml, …, $VAR.

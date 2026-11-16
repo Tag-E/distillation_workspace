@@ -1,46 +1,54 @@
 # Submitting jobs
 
-Generated jobs are submitted one by one with their `submit_job.sh`, or all at once with `run_jobs.py`. Either way,
-the job runs in the run directory of its config, on scratch storage.
+Generated jobs are submitted one by one with their submit script, or all at once with `run_jobs.py`. Either way,
+the job runs in the run directory of its config, on scratch storage, and gets a [run log](Run-logs.md) with every
+path of the job.
 
 ## The run directory
 
-Real quda_laph output (smeared fields, perambulator files, logs) does not belong in `jobs/`: it belongs on
+Real quda_laph output (smeared fields, perambulator files, logs) does not belong in `quda-laph-run/`: it belongs on
 scratch storage, sized for physics data. Each job therefore runs in `<paths.output_dir>/cfg<NNNN>/`, the run
-directory of its config, with the placeholders of `output_dir` filled in when the job was generated. It is
-**shared** by all job types of that config, since e.g. a `checks` job reads the perambulator files that a `perams`
-job wrote there. After a job, the run directory holds:
+directory of its config (its working directory, `#SBATCH --chdir`), with the placeholders of `output_dir` filled in
+when the job was generated. It is **shared** by all job types of that config, since e.g. a `checks` job reads the
+perambulator files that a `perams` job wrote there. After a job, the run directory holds:
 
 | File | Content |
 | --- | --- |
-| `in_params_<type>_cfg<NNNN>.xml` | the input XML, copied from `jobs/<name>/` |
-| `in_job_<name>.sh` | the SLURM script, copied from `jobs/<name>/` |
-| `<name>.out` | SLURM's output of the job script (start and end times, module list, …) |
-| `<name>.log` | quda_laph's own stdout and stderr |
-| `gpu_usage_<jobid>.csv` | the GPU monitor's samples, if `gpu_monitor: true` |
 | quda_laph's output files | named by the relative stubs of the yaml, e.g. `quark_perambs_2000.0`, … |
+| `gpu_usage_<jobid>.csv` | the GPU monitor's samples, if `gpu_monitor: true` |
 
 The files of absolute stubs go where those point instead (see
-[Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)).
+[Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). The files of the job itself -
+its input XML, its scripts, SLURM's `.out`, quda_laph's `.log` and the run log - are not in the run directory but
+where the yaml's [job files](The-run_details-yaml.md#job-files) say, by default under the home folder:
+`{homefolder}/input_xml/…`, `{homefolder}/slurm_out/…`, and so on. Nothing is copied: each of these files exists
+once.
 
-Since the inputs are copied, the run directory stays self-contained even if `jobs/` is regenerated or deleted
-later, and `jobs/<name>/` stays down to three small files.
-
-## What `submit_job.sh` does
+## What the submit script does
 
 ```bash
 bash jobs/<name>/submit_job.sh
 ```
 
+`jobs/<name>/submit_job.sh` is a link to the job's submit script, at `paths.submit_script_file`. The script:
+
 1. creates the run directory, if it does not exist yet, and inside it the folders of the job's relative paths
    that have one, e.g. `eigvecs/2000/` for the stub `eigvecs/{cfg}/eigenvector` (quda_laph does not create
-   folders);
-2. copies `in_params_<type>_cfg<NNNN>.xml` and `in_job_<name>.sh` from `jobs/<name>/` into it;
-3. submits **that copy** with `sbatch --parsable`, and prints `Submitted batch job <id>`, `JOBID=<id>` and
-   `RUN_DIR=<run directory>`.
+   folders); and the folders of SLURM's `.out`, quda_laph's `.log` and the run logs, in case they were removed
+   since `generate_jobs.py` made them (SLURM cannot start a job whose output folder is missing);
+2. submits the SLURM job script, at `paths.slurm_job_file`, with `sbatch --parsable`, and prints
+   `Submitted batch job <id>`, `JOBID=<id>`, `RUN_DIR=<run directory>` and `RUN_LOG_STUB=<stub>`;
+3. writes the header of the job's [run log](Run-logs.md#stage-1-submission-login-node), points
+   `quda-laph-run/run_logs/time_…_jobid_<id>.log` and `quda-laph-run/most_recent_run_log.log` at it, and prints
+   `RUN_LOG=<run log>`. This step is best effort: if it fails, the script warns, and still succeeds, since the job
+   is submitted.
 
-It runs under `set -euo pipefail` and uses absolute paths, so it works from any directory. The folders it creates
-come from the yaml's stubs, so they are quoted for the shell: spaces or `&` in a stub do no harm.
+It runs under `set -euo pipefail` up to the submission, and uses absolute paths, so it works from any directory.
+Every path in it is quoted for the shell: spaces, `&`, quotes or `$` in a path of the yaml do no harm.
+
+The job reads its input XML where `generate_jobs.py` wrote it, when it **starts**. So do not regenerate a job (with
+`--overwrite`) while it still waits in the queue, unless it should start with the new input. And a job that is run
+again overwrites its `.out` and `.log`; its earlier run logs stay.
 
 ## Submitting everything with `run_jobs.py`
 
@@ -58,18 +66,24 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml --dry-run    # list the submi
 `run_jobs.py`:
 
 1. loads and checks the yaml, and resolves the config numbers, exactly as `generate_jobs.py` does;
-2. checks that **every** job has its `jobs/<name>/submit_job.sh`. If some are missing, it lists all of them and
-   stops before submitting anything, rather than submitting a partial batch;
-3. runs the `submit_job.sh` of every job, config by config, and within a config in the order of the yaml's
-   `jobs`. It stops at the first one that fails; the jobs submitted before stay submitted;
-4. writes the first part of the [run log](Run-logs.md) of each job, from the job id and the run directory that
-   `submit_job.sh` printed (`JOBID=…`, `RUN_DIR=…`).
+2. checks that **every** job has its `jobs/<name>/submit_job.sh`, and that it still leads to a file. If some are
+   missing, it lists all of them and stops before submitting anything, rather than submitting a partial batch; a
+   link whose target is gone (deleted, or purged from scratch) is listed with that target;
+3. runs the submit script of every job with `bash`, config by config, and within a config in the order of the
+   yaml's `jobs`. It stops at the first one that fails; the jobs submitted before stay submitted;
+4. prints the run directory and the run log of each job, from the lines the submit script printed (`RUN_DIR=…`,
+   `RUN_LOG=…`).
 
-The run directory is read from `submit_job.sh` rather than worked out from the yaml again, because a `{date}` or
+The run directory is read from the submit script rather than worked out from the yaml again, because a `{date}` or
 `{timestamp}` in `paths.output_dir` was filled in with the time of generation, which only the generated script
-still knows. A `submit_job.sh` generated before it printed `RUN_DIR=` gets its run directory rebuilt from the
-yaml instead; if `output_dir` uses `{date}` or `{timestamp}`, that is impossible, and `run_jobs.py` submits the
-job but skips its run-log header, with a warning. Generate the jobs again to avoid this.
+still knows.
+
+Jobs generated before the submit script wrote the run log (their `submit_job.sh` copied the input XML and the SLURM
+script into the run directory, and prints no `RUN_LOG_STUB=` line) can still be submitted: for them, `run_jobs.py`
+writes the run-log header itself, into `quda-laph-run/run_logs/`, as it used to. A `submit_job.sh` older still,
+which does not print `RUN_DIR=` either, gets its run directory rebuilt from the yaml instead; if `output_dir` uses
+`{date}` or `{timestamp}`, that is impossible, and `run_jobs.py` submits the job but skips its run-log header, with
+a warning. Generate the jobs again to avoid all this.
 
 It does not look at the quda_laph build again, and it does not check whether the generated files are up to date:
 after changing the yaml, run `generate_jobs.py` again first. Running `run_jobs.py` twice submits every job twice.
@@ -93,14 +107,16 @@ Jobs that read what other jobs write must therefore be submitted in stages:
 - **Or split the stages into separate yaml files** and run `run_jobs.py` once per stage. If `paths.output_dir`
   uses `{date}` or `{timestamp}`, mind that each run of `generate_jobs.py` fills them in anew: stages generated at
   different times get different run directories (see
-  [Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)).
+  [Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)). And give the jobs of the different
+  yamls different `name`s: the default [job files](The-run_details-yaml.md#job-files) are told apart by ensemble,
+  config number and job name only, so two yamls with an unnamed `perams` job of the same ensemble write the same
+  input XML, scripts, `.out` and `.log` (`generate_jobs.py` asks before it overwrites them).
 
-The rules for each job type are on [Job types](Job-types.md#several-jobs-for-the-same-config). In particular,
-two jobs of the same type and config must not wait in the queue at the same time, because they share the name of
-their input XML in the run directory.
+The rules for each job type are on [Job types](Job-types.md#several-jobs-for-the-same-config).
 
 ## Submitting a single job by hand
 
-`bash jobs/<name>/submit_job.sh` gives the same job as `run_jobs.py`. Its [run log](Run-logs.md) is then started
-on the compute node instead, with slightly less information (see
-[Run logs](Run-logs.md#jobs-submitted-without-run_jobspy)).
+`bash jobs/<name>/submit_job.sh` gives the same job, and the same [run log](Run-logs.md), as `run_jobs.py`: the
+submit script writes the header either way. Only a job submitted with `sbatch` directly, bypassing its submit
+script, gets a shorter header, written on the compute node when it starts (see
+[Run logs](Run-logs.md#jobs-without-a-submission-header)); it also needs its run directory to exist already.

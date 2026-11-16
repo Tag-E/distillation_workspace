@@ -14,8 +14,10 @@ For each fixture yaml in tests/fixtures/ and each quda_laph schema variant (deve
 ccmake_compat), the test renders, for every (config number, job) pair:
   - the quda_laph input XML           (jinja_templates/input_file.xml.jinja),
   - the SLURM batch script            (jinja_templates/slurm_job.sh.jinja),
-  - the submit_job.sh helper          (jinja_templates/submit_job.sh.jinja),
-  - the submission-time run-log header (jinja_templates/run_log_header.log.jinja),
+  - the submit script                 (jinja_templates/submit_job.sh.jinja, with the
+                                       run-log header part of run_log_info.log.jinja in it),
+  - the run-log header that run_jobs.py writes for submit scripts of the old layout
+                                      (jinja_templates/run_log_header.log.jinja),
   - and any warnings printed to stderr while rendering the XML.
 All of it is concatenated into one text, under "===== <what> =====" separator lines, and
 compared byte for byte with tests/golden/<fixture>.<variant>.txt.
@@ -111,19 +113,20 @@ def render_case(fixture: str, variant: str, backend) -> str:
         cfg_list = schema.resolve_cfg_list(config, fixture_path, None, None)
 
     # Where the yaml, the binary and jobs/ would live in a checkout at FAKE_REPO_ROOT.
-    yaml_path = FAKE_REPO_ROOT / "quda-laph-run" / "run_details" / f"{fixture}.yaml"
+    run_package_dir = FAKE_REPO_ROOT / "quda-laph-run"
+    yaml_path = run_package_dir / "run_details" / f"{fixture}.yaml"
     quda_exec = repo_paths.quda_laph_exec_path(FAKE_REPO_ROOT)
-    jobs_root = FAKE_REPO_ROOT / "quda-laph-run" / "jobs"
+    jobs_root = run_package_dir / "jobs"
 
     sections = []  # (title, file content) pairs, in generation order
     jobid = FIRST_JOBID
     for cfg in cfg_list:
-        for job in config["jobs"]:
+        for index, job in enumerate(config["jobs"]):
             if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
                 continue
             # Every path of the job filled in for this config, as generate_jobs.py does; the files are
             # rendered from the filled-in copies.
-            resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT)
+            resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
             # Shared by all jobs of this config, exactly as in generate_jobs.py.
             run_dir = resolved.output_dir / schema.run_dir_name(cfg)
             run_dir_abs = run_dir.resolve()
@@ -139,11 +142,29 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg, variant)
 
             slurm_text = backend.render_slurm_script(
-                resolved.job, config["cluster"], name, cfg, variant, FAKE_REPO_ROOT, quda_exec, run_dir, yaml_path
+                resolved.job,
+                config["cluster"],
+                name,
+                cfg,
+                variant,
+                FAKE_REPO_ROOT,
+                quda_exec,
+                run_dir,
+                yaml_path,
+                job_files=resolved.job_files,
+                run_package_dir=run_package_dir,
             )
             submit_text = backend.render_submit_script(
-                job_dir, run_dir, xml_filename, name, resolved.written_relative_dirs
+                resolved=resolved,
+                name=name,
+                cluster=config["cluster"],
+                yaml_path=yaml_path,
+                generated_at=GENERATED_AT,
+                run_dir=run_dir,
+                run_package_dir=run_package_dir,
             )
+            # The header run_jobs.py writes for a submit script of the old layout (see scripts/run_log.py),
+            # with the paths of that layout, in the run directory.
             header_text = backend.render_run_log_header(
                 jobid=str(jobid),
                 name=name,
@@ -162,11 +183,13 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 user=SUBMIT_USER,
             )
 
+            # Each file is titled with the path it is written to, and the name of its link in jobs/<name>/.
+            files = resolved.job_files
             sections += [
-                (f"jobs/{name}/{xml_filename}", xml_text),
-                (f"jobs/{name}/{sh_filename}", slurm_text),
-                (f"jobs/{name}/submit_job.sh", submit_text),
-                (f"run_logs/ header of {name} (job id {jobid})", header_text),
+                (f"{files['input_xml_file']} (jobs/{name}/{xml_filename})", xml_text),
+                (f"{files['slurm_job_file']} (jobs/{name}/{sh_filename})", slurm_text),
+                (f"{files['submit_script_file']} (jobs/{name}/submit_job.sh)", submit_text),
+                (f"run_logs/ header of {name} (job id {jobid}), old layout only", header_text),
             ]
             if warnings.getvalue():
                 sections.append((f"stderr while rendering jobs/{name}/{xml_filename}", warnings.getvalue()))

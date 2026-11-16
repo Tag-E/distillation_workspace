@@ -32,12 +32,22 @@ cluster:
   mail_user: someone@example.org
 
 paths:
-  # The home folder is set (it is required) but used by no path, and production is off: the output
-  # must stay exactly what it was before these keys existed.
+  # The home folder is set (it is required) but used by no path, and production is off.
   homefolder: "/fake/scratch/home"
   production: false
   gauge_config_file: "/fake/cfgs/cfg_{cfg}.lime"
   output_dir: "/fake/scratch/full"
+  # The six job files given explicitly, reproducing the layout from before they had their own paths:
+  # the input XML, the SLURM job script and its outputs in the run directory /fake/scratch/full/cfg<NNNN>
+  # (with the zero-padded {cfg:04d}; the jobs have no `name`, so {job} is the type), the submit script
+  # in jobs/<name>/ itself. So the rendered files differ from those of that time only where the way of
+  # submitting changed (no copies, the run log written by the submit script).
+  input_xml_file: "/fake/scratch/full/cfg{cfg:04d}/in_params_{job}_cfg{cfg:04d}.xml"
+  submit_script_file: "/fake/repo/quda-laph-run/jobs/{job}_cfg{cfg:04d}/submit_job.sh"
+  slurm_job_file: "/fake/scratch/full/cfg{cfg:04d}/in_job_{job}_cfg{cfg:04d}.sh"
+  slurm_out_file: "/fake/scratch/full/cfg{cfg:04d}/{job}_cfg{cfg:04d}.out"
+  quda_laph_log_file: "/fake/scratch/full/cfg{cfg:04d}/{job}_cfg{cfg:04d}.log"
+  run_log_stub: "/fake/scratch/full/run_logs/{job}_cfg{cfg:04d}"
   cfg_range: {min: 2000, max: 2008, step: 4}   # -> 2000, 2004
 
 ensemble:

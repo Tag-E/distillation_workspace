@@ -1,7 +1,9 @@
 # Generating jobs
 
 `quda-laph-run/generate_jobs.py` reads a [run_details yaml](The-run_details-yaml.md) and writes, for every
-(config number × job template) pair, a folder `jobs/<name>/` with the three files needed to run that job.
+(config number × job template) pair, the three files needed to run that job: the input XML, the SLURM job script
+and the submit script. Each is written once, where the yaml's [job files](The-run_details-yaml.md#job-files) say
+(by default under the home folder), and linked from a folder `jobs/<name>/`.
 
 ```bash
 cd quda-laph-run
@@ -14,8 +16,8 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 | Option | Effect |
 | --- | --- |
 | `--yaml FILE` | The yaml to use. Without it, the only `*.yaml` in `run_details/` other than `example.yaml` is used. |
-| `--overwrite` | Do not ask before overwriting an existing `jobs/<name>/` folder. |
-| `--dry-run` | Do every check and render every file, list the jobs that would be generated, the folders that would be created and the existing job folders that would need `--overwrite`, and write or create nothing. |
+| `--overwrite` | Do not ask before overwriting the files of jobs generated (or run) before. |
+| `--dry-run` | Do every check and render every file, list the jobs that would be generated, the folders that would be created, the files that would be written and the existing files that would need `--overwrite`, and write or create nothing. |
 | `--cfg N` | Use only config number `N`, instead of the yaml's `paths.cfg`/`paths.cfg_range`. |
 | `--cfg-range MIN MAX STEP` | Use `range(MIN, MAX, STEP)` instead (`MAX` exclusive). Not together with `--cfg`. |
 | `--variant develop` or `--variant ccmake_compat` | Assert which quda_laph build layout is installed, instead of detecting it from the binary: see [Build variant detection](Build-variant-detection.md#overriding-the-detection). |
@@ -37,25 +39,28 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 5. **Checks that the build can run every job type** in the yaml: `checks` and `merge` need `develop`,
    `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task, in its version from quda_laph commit `5a27c74` on (see
    [Build variant detection](Build-variant-detection.md#the-gen_perams-probes)). Each type is checked once.
-6. **Fills in the placeholders** of every path, for every (config number, job), and **checks that every absolute
-   gauge configuration exists**. A missing one stops it, with the list of the missing files.
-7. **Looks for existing job folders.** For each `jobs/<name>/` that exists, it asks
-   `Overwrite it and continue? [y/N]`; any answer but `y` stops it, before anything is written. With
+6. **Fills in the placeholders** of every path, for every (config number, job), checks that **no two jobs share a
+   job file** (e.g. an input XML path without `{job}`: it lists the shared files and stops) and **that every
+   absolute gauge configuration exists**. A missing one stops it, with the list of the missing files.
+7. **Looks for files of jobs generated (or run) before**: existing `jobs/<name>/` folders, and existing input XMLs,
+   scripts, `.out` and `.log` files at the paths of the jobs. If there are any, it lists them all and asks once,
+   `Overwrite them and continue? [y/N]`; any answer but `y` stops it, before anything is written. With
    `--overwrite`, it does not ask; with `--dry-run`, it lists them.
 8. **Renders every file** of every job (below), in memory.
-9. **Creates the folders** the jobs write into: `paths.output_dir`, and the folder of every absolute path a job
-   writes to, printing `Created folder …` for each (see
+9. **Creates the folders** the jobs write into: `paths.output_dir`, the folders of the job files, and the folder of
+   every absolute path a job writes to, printing `Created folder …` for each (see
    [Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). It warns about missing
-   folders that a job only reads from. With `--dry-run`, it prints `Dry run: would create folder …` instead, and
-   stops here.
-10. **Writes the files** of every job, and prints the command to submit each job and the `run_jobs.py` command to
-    submit them all.
+   folders that a job only reads from. With `--dry-run`, it prints `Dry run: would create folder …` and
+   `Dry run: would write …` instead, and stops here.
+10. **Writes the files** of every job at their paths, links them from `jobs/<name>/`, and prints the paths, the
+    command to submit each job and the `run_jobs.py` command to submit them all.
 
 Steps 1 to 8 write nothing: a mistake anywhere in the yaml, a missing gauge configuration, a job type the build
 cannot run or a value the XML cannot hold never leaves a half-generated batch or stray folders behind.
 
 The script reads from the terminal at step 7. Without a terminal (e.g. in a batch script), pass `--overwrite`.
-`--overwrite` replaces the three files in the folder but does not delete the folder first.
+Mind what overwriting means: a job reads its input XML when it **starts**, so a job of these that still waits in
+the queue would start with the new one; and running a job again overwrites its `.out` and `.log`.
 
 ## Names of the generated files
 
@@ -65,15 +70,16 @@ The config number is zero-padded to at least 4 digits, so that `1`, `10`, `100` 
 stay unpadded, like the names of the real `.lime` files (see
 [Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)).
 
-| File | Content | Template |
-| --- | --- | --- |
-| `jobs/<name>/in_params_<type>_cfg<NNNN>.xml` | the quda_laph input | `input_file.xml.jinja` |
-| `jobs/<name>/in_job_<name>.sh` | the SLURM batch script | `slurm_job.sh.jinja` |
-| `jobs/<name>/submit_job.sh` | copies both into the run directory and submits them | `submit_job.sh.jinja` |
+| File | Written to (default) | Link in `jobs/<name>/` | Template |
+| --- | --- | --- | --- |
+| the quda_laph input | `paths.input_xml_file` (`{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml`) | `in_params_<type>_cfg<NNNN>.xml` | `input_file.xml.jinja` |
+| the SLURM job script | `paths.slurm_job_file` (`{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh`) | `in_job_<name>.sh` | `slurm_job.sh.jinja` |
+| the submit script: makes the run directory, submits the job script, writes the run log | `paths.submit_script_file` (`{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh`) | `submit_job.sh` | `submit_job.sh.jinja` (with `run_log_info.log.jinja`) |
 
-The `in_` prefix keeps the two generated inputs together and easy to spot next to the physics output in the
-run directory. Note that the XML is named after the job's **type**, not its name, which matters when a config has
-two jobs of the same type (see [Job types](Job-types.md#several-jobs-for-the-same-config)).
+`{job}` is the job's name (its `name`, or its type). The files are written once, at their paths; `jobs/<name>/` only
+holds symbolic links to them, under the names the files had there before, so that `bash jobs/<name>/submit_job.sh`
+works as always. `--overwrite` replaces old links, and the real files that `jobs/<name>/` held before the job files
+had their own paths, by new links; it never writes through a link.
 
 [Templates](Templates.md) explains how each file is built from its template.
 
@@ -87,20 +93,21 @@ well-formed XML. Every path in it has its placeholders filled in.
 **The SLURM script** has:
 
 - `#SBATCH` lines for the job name, time limit, partition, account, nodes, GPUs per node, the run directory as
-  working directory (`--chdir`) and SLURM's output file `<run dir>/<name>.out`, plus the mail lines if
-  `cluster.mail_user` is set;
+  working directory (`--chdir`) and SLURM's output file (`--output`, `paths.slurm_out_file`), plus the mail lines
+  if `cluster.mail_user` is set;
 - `source quda-laph-build/aux_scripts/config.sh` (the modules and environment of the build);
 - the set-up of the [run log](Run-logs.md);
 - the exported `QUDA_ENABLE_*`, `CUDA_VISIBLE_DEVICES` and thread-count variables;
 - optionally, the [GPU monitor](Run-logs.md#gpu-monitor);
 - `srun -n <nodes × gpus_per_node> quda_laph -i <input XML> -npartitions X Y Z T`, with quda_laph's output in
-  `<run dir>/<name>.log`.
+  `paths.quda_laph_log_file`.
 
-It runs this repository's own `quda-laph-build/install/quda_laph/bin/quda_laph`, with absolute paths throughout.
-Do not `sbatch` it from `jobs/`: it expects its input XML next to it in the run directory, where `submit_job.sh`
-puts it.
+It runs this repository's own `quda-laph-build/install/quda_laph/bin/quda_laph`, with absolute paths throughout,
+quoted for the shell. It reads its input XML at `paths.input_xml_file`, and SLURM and quda_laph write their output
+to `paths.slurm_out_file` and `paths.quda_laph_log_file`. Do not `sbatch` it directly: its submit script first
+makes the run directory, which SLURM needs as working directory, and writes the run log.
 
-**`submit_job.sh`** is described on [Submitting jobs](Submitting-jobs.md#what-submit_jobsh-does).
+**The submit script** is described on [Submitting jobs](Submitting-jobs.md#what-the-submit-script-does).
 
 ## Floats are written with 12 significant digits
 

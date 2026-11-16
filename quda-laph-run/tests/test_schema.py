@@ -87,10 +87,15 @@ def render_every_file(config: dict) -> None:
             # The XML renderer may print ccmake_compat warnings; they don't matter here.
             with contextlib.redirect_stderr(io.StringIO()):
                 render.render_input_xml(resolved.config, resolved.job, cfg, variant)
-            render.render_slurm_script(resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake)
+            render.render_slurm_script(
+                resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake,
+                job_files=resolved.job_files, run_package_dir=fake,
+            )  # fmt: skip
+            # The submit script also renders the run-log header part of run_log_info.log.jinja.
             render.render_submit_script(
-                fake, fake, schema.xml_filename(job, cfg), name, resolved.written_relative_dirs
-            )
+                resolved=resolved, name=name, cluster=config["cluster"], yaml_path=fake,
+                generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake,
+            )  # fmt: skip
             render.render_run_log_header(
                 jobid="1", name=name, job=job, cluster=config["cluster"], cfg=cfg,
                 yaml_path=fake, run_dir=fake, xml_path=fake, sh_path=fake, out_path=fake,
