@@ -42,8 +42,8 @@
 # ====================================================================================================
 
 # Example run_details file. Copy this to e.g. run_details/my_run.yaml, fill in the
-# CHANGE_ME values with your own account/paths, and run ./generate_jobs.py --yaml
-# run_details/my_run.yaml
+# CHANGE_ME values with your own account/paths, and run (from quda-laph-run/)
+#   fyn run generate_jobs.py --yaml run_details/my_run.yaml
 #
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.

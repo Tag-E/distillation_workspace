@@ -616,14 +616,57 @@ def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
 def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:
     """Validate a task's optional `inverter.mg_preconditioner` block (QUDA multigrid settings).
 
-    It needs `num_levels` and `levels`, with no more `levels` entries than num_levels.
+    The block must be a mapping with
+      - `num_levels`: a positive integer (the number of multigrid levels, <NumLevels>);
+      - `levels`: a list with one mapping of settings per level (<Level0>, <Level1>, ...), with
+        no more entries than num_levels.
+    The types are checked because these values are used in Python operations, here and in the
+    template (jinja_templates/input_file_xml_imports/inverter_info.xml.jinja): len(levels) is
+    compared with num_levels, the template loops over `levels`, and it looks up keys in each
+    entry with `in`. A value of the wrong type, such as `num_levels: "2"` (a quoted string),
+    `levels: 5` or a level that is a plain number, used to stop generation with a Python
+    TypeError instead of a one-line message. The optional keys of the block and of its levels
+    are written to the XML as given and are not checked here.
+
+    Exits via _fail() (message + sys.exit(1)) on the first problem found.
     """
+    # The caller only passes a non-empty value (it tests `inverter.get("mg_preconditioner")`
+    # first), but yaml may still have made it a string, a number or a list. Only a mapping (a
+    # Python dict) has the keys looked up below.
+    if not isinstance(mg, dict):
+        _fail(yaml_path, f"{where} must be a mapping with the keys 'num_levels' and 'levels', got {mg!r}")
     if "num_levels" not in mg or "levels" not in mg:
         _fail(yaml_path, f"{where}: mg_preconditioner needs 'num_levels' and 'levels'")
+
+    # A count of levels: 0, a negative number, a float, a quoted string or a yaml bool
+    # (unquoted yes/no/true/false) is refused, as for every other count in this module.
+    num_levels = mg["num_levels"]
+    _require_positive_int(num_levels, f"{where}.num_levels", yaml_path)
+
+    # `levels` must be a yaml list. `levels:` with nothing after it is loaded as None, and a
+    # single mapping written without the leading "-" as a dict: neither is a list of levels.
+    levels = mg["levels"]
+    if not isinstance(levels, list):
+        _fail(
+            yaml_path,
+            f"{where}.levels must be a list with one entry per multigrid level, e.g. "
+            f"[{{xyzt_block_extents: [4, 4, 4, 4]}}], got {levels!r}",
+        )
+    # Each entry holds the settings of one level, read by key in the template. A number or an
+    # empty "- " entry (None) would make the template's `in` lookup raise a TypeError, and a
+    # string would silently give an empty <LevelN> block, so only mappings are accepted.
+    for k, level in enumerate(levels):
+        if not isinstance(level, dict):
+            _fail(
+                yaml_path,
+                f"{where}.levels[{k}] must be a mapping of that level's settings, e.g. "
+                f"{{xyzt_block_extents: [4, 4, 4, 4]}}, got {level!r}",
+            )
+
     # Levels not given explicitly fall back to quda_laph's own built-in defaults (all
     # MGPreconditioner tags except <NumLevels> are optional), so fewer "levels" entries
     # than num_levels is normal - only reject more entries than levels that could exist.
-    if len(mg["levels"]) > mg["num_levels"]:
+    if len(levels) > num_levels:
         _fail(
             yaml_path,
             f"{where}: mg_preconditioner.levels has {len(mg['levels'])} entries "
@@ -655,11 +698,26 @@ def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time:
     comp_set = task.get("computation_set")
     if not comp_set:
         _fail(yaml_path, f"{where}: missing required key 'computation_set'")
+    # The keys of computation_set are looked up below (`key not in comp_set`, comp_set.get()),
+    # which only works as intended on a mapping. A number such as `computation_set: 4` used to
+    # raise a TypeError there, and a string or a list gave a misleading "missing required key"
+    # message; both now get this message instead. (gen_perams tasks check the same in
+    # _validate_gen_perambulator_task().)
+    if not isinstance(comp_set, dict):
+        _fail(
+            yaml_path,
+            f"{where}.computation_set must be a mapping (num_sinks_before_project, num_sinks_in_project_batch, "
+            f"num_eigs_in_project_batch and computations), got {comp_set!r}",
+        )
     for key in ("num_sinks_before_project", "num_sinks_in_project_batch", "num_eigs_in_project_batch"):
         if key not in comp_set:
             _fail(yaml_path, f"{where}.computation_set: missing required key '{key}'")
+    # Each entry of `computations` becomes one <Computation> in the XML. The value must be a yaml
+    # list: a number would make enumerate() below raise a TypeError, and a mapping or a string
+    # would be walked key by key or character by character, giving a confusing message about
+    # computations[0]. Same check and message as for gen_perams tasks.
     computations = comp_set.get("computations")
-    if not computations:
+    if not isinstance(computations, list) or not computations:
         _fail(yaml_path, f"{where}.computation_set: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
         entry_where = f"{where}.computation_set.computations[{k}]"
@@ -1191,12 +1249,25 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             f"ensemble.action.exponential_clover must be a boolean (true/false), got {exp_clover!r}",
         )
 
+    # `jobs` must be a yaml list, one "- type: ..." entry per job. It is checked to be a list (not
+    # only non-empty) before the loop below: a mapping such as `jobs: {perams: ...}` would be
+    # walked over its keys, which are strings, and a string over its characters, and both used
+    # to stop with a Python AttributeError (a string has no .get()) instead of a message.
     jobs = config.get("jobs")
-    if not jobs:
+    if not isinstance(jobs, list) or not jobs:
         _fail(yaml_path, "'jobs' must be a non-empty list")
 
     for i, job in enumerate(jobs):
         where = f"jobs[{i}]"
+        # Each entry must be a mapping of the job's keys. A bare "- perams" entry is a string, an
+        # empty "- " entry is None, and "- - ..." is a nested list. None of them has .get(),
+        # used just below and by every check after it.
+        if not isinstance(job, dict):
+            _fail(
+                yaml_path,
+                f"{where} must be a mapping of the job's keys, starting with its type "
+                f"(e.g. '- type: perams'), got {job!r}",
+            )
         job_type = job.get("type")
         if job_type not in ("perams", "checks", "merge", "gen_perams"):
             _fail(yaml_path, f"{where}: 'type' must be 'perams', 'checks', 'merge', or 'gen_perams'")

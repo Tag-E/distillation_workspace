@@ -46,6 +46,20 @@ SchemaVariant = str  # "develop" | "ccmake_compat" | "unknown"
 
 
 def find_repo_root() -> Path:
+    """Return the root folder of the repository checkout this file belongs to.
+
+    git is asked first: `git -C <folder> rev-parse --show-toplevel` prints the top folder of the
+    working tree that <folder> is in, whatever the current folder is. If git is not installed
+    (FileNotFoundError) or this copy is not a git working tree (git exits with an error, which
+    subprocess.run(check=True) turns into CalledProcessError), the folder two levels above this
+    file is used instead, which is the same folder in a normal checkout. Never exits or warns.
+
+    generate_jobs.py builds two kinds of paths from the result: the installed quda_laph
+    (quda_laph_exec_path()), and the files every generated SLURM script sources
+    (quda-laph-build/aux_scripts/config.sh and quda-laph-run/scripts/run_log.sh).
+    """
+    # The folder of this file, with any symbolic link on the way resolved (Path.resolve()), so
+    # the answer does not depend on how the scripts were reached.
     script_dir = Path(__file__).resolve().parent
     try:
         out = subprocess.run(
@@ -61,6 +75,13 @@ def find_repo_root() -> Path:
 
 
 def quda_laph_exec_path(repo_root: Path) -> Path:
+    """Return the path at which quda-laph-build/build-quda-laph.sh installs the quda_laph executable.
+
+    That is <repo_root>/quda-laph-build/install/quda_laph/bin/quda_laph (the build script installs
+    into $INSTALL_DIR/quda_laph, with INSTALL_DIR set in quda-laph-build/aux_scripts/config.sh).
+    Only the path is built here: nothing is looked up on disk, so the file may not exist yet.
+    require_quda_laph_built() is the check that it does.
+    """
     return repo_root / "quda-laph-build" / "install" / "quda_laph" / "bin" / "quda_laph"
 
 
@@ -87,6 +108,17 @@ def most_recent_run_log_path(run_package_dir: Path) -> Path:
 
 
 def require_quda_laph_built(repo_root: Path) -> Path:
+    """Return the path of the installed quda_laph executable, or exit if quda_laph is not built yet.
+
+    The executable is expected at quda_laph_exec_path(repo_root). If no file is there, or the
+    current user may not execute it (os.access(..., os.X_OK) checks the permission bits the way
+    the system does when the program is started), a message naming the expected path and the
+    build script is printed to stderr and the program exits with status 1.
+
+    generate_jobs.py calls this before it reads the yaml, because everything after needs the
+    binary: its schema variant and its tasks are probed from the file (detect_schema_variant(),
+    require_task_supported()), and every generated job script runs it.
+    """
     exec_path = quda_laph_exec_path(repo_root)
     if not exec_path.is_file() or not os.access(exec_path, os.X_OK):
         print(
@@ -136,6 +168,18 @@ def binary_contains(exec_path: Path, needle: str) -> bool:
 
 
 def detect_schema_variant(exec_path: Path) -> SchemaVariant:
+    """Return the XML schema variant of the quda_laph binary at `exec_path`.
+
+    The binary is probed for two names that only the develop branch has: the task
+    LAPH_CHECK_PERAMBULATORS and the tag PrintCoefficients (the module docstring describes how
+    the two branches differ). The result is
+      - "develop" if both are found;
+      - "ccmake_compat" if neither is found;
+      - "unknown" if only one of them is found. A warning is printed to stderr in this case
+        only. The templates then write the more conservative ccmake_compat layout, and
+        require_task_supported() still refuses checks and merge jobs, which need "develop".
+    Never exits. generate_jobs.py skips this probe when its --variant option is given.
+    """
     # Read the binary once and probe it for both develop-only names (see _literal_probe() for
     # why only their first 16 bytes are searched for).
     data = exec_path.read_bytes()

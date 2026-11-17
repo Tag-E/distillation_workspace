@@ -70,7 +70,10 @@ variants. If a template starts reading a new key, this test fails until the key 
 It also pins down the messages for the ensemble keys and the rules of `ensemble.eigensolver`, and the rules of
 [testing mode](The-run_details-yaml.md#testing-mode): the key itself (a boolean, default `false`, refused in
 production mode), and, without it, which selections of source eigenvectors, insertion times and Dirac matrices are
-refused as subsets and which are accepted as the full set, as quda_laph decides it.
+refused as subsets and which are accepted as the full set, as quda_laph decides it. Finally, it checks that values
+of the wrong yaml type (a number, string or list where a mapping or list belongs: `jobs` and its entries, a perams
+task's `computation_set` and `computations`, and `inverter.mg_preconditioner`) get a one-line message, not a Python
+traceback.
 
 ### `test_repo_paths.py`
 

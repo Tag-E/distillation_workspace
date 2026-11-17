@@ -459,5 +459,153 @@ class TestingModeTest(unittest.TestCase):
         self.assert_valid(with_gen_computation(False, index_min=0, index_max=15))
 
 
+# ---------------------------------------------------------------------------
+# Values of the wrong yaml type (a number, string or list where a mapping or list belongs)
+# ---------------------------------------------------------------------------
+
+# yaml locations in tests/fixtures/full.yaml, whose jobs are [0] checks, [1] perams, [2] merge, [3] gen_perams. The
+# second task of the perams job is the one with an inverter.mg_preconditioner block (2 levels, 1 entry in `levels`).
+FULL_PERAMS_TASK = ("jobs", 1, "perambulator_tasks", 1)
+FULL_PERAMS_CS = FULL_PERAMS_TASK + ("computation_set",)
+FULL_MG = FULL_PERAMS_TASK + ("inverter", "mg_preconditioner")
+FULL_GEN_INVERTER = ("jobs", 3, "gen_perambulator_tasks", 0, "inverter")
+
+# The yaml labels of those locations, as the messages print them.
+PERAMS_TASK_LABEL = "jobs[1].perambulator_tasks[1]"
+MG_LABEL = PERAMS_TASK_LABEL + ".inverter.mg_preconditioner"
+
+
+class WrongTypesTest(unittest.TestCase):
+    """A value of the wrong yaml type gets a one-line message, never a Python traceback.
+
+    validation_error() only catches the SystemExit raised by schema._fail(). Any other exception
+    (the TypeError or AttributeError these values used to cause) therefore makes the test error
+    out, so each assert_refused() below also checks that no such exception is raised.
+    """
+
+    def assert_refused(self, config: dict, *fragments: str) -> None:
+        """Fail unless validation refuses `config` with a message containing every one of `fragments`."""
+        message = validation_error(config)
+        self.assertIsNotNone(message, "the yaml was accepted")
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+
+    # --- jobs (DIS-Q23) ---------------------------------------------------------------------------------------
+
+    def test_jobs_must_be_a_list(self):
+        # A mapping of jobs (keyed by name, without the "-" of a list), a single job type written as a string,
+        # and a number. The first two used to raise AttributeError ("'str' object has no attribute 'get'").
+        for value in ({"perams": {"type": "perams"}}, "perams", 3):
+            with self.subTest(jobs=value):
+                config = load_fixture("full")
+                config["jobs"] = value
+                self.assertEqual(validation_error(config), f"{YAML_PATH}: 'jobs' must be a non-empty list")
+
+    def test_each_job_must_be_a_mapping(self):
+        # A bare "- perams" entry (a string), an empty "- " entry (None) and a nested list "- - type: perams".
+        for value in ("perams", None, [{"type": "perams"}]):
+            with self.subTest(job=value):
+                config = load_fixture("full")
+                config["jobs"][1] = value
+                self.assert_refused(
+                    config, "jobs[1] must be a mapping of the job's keys", "(e.g. '- type: perams')", f"got {value!r}"
+                )
+
+    # --- the computation_set of a perams task (DIS-Q24) -------------------------------------------------------
+
+    def test_perams_computation_set_must_be_a_mapping(self):
+        # A number used to raise TypeError ("argument of type 'int' is not iterable"); a string or a list gave a
+        # misleading "missing required key 'num_sinks_before_project'".
+        for value in (4, "four", [4, 4, 4]):
+            with self.subTest(computation_set=value):
+                config = load_fixture("full")
+                node_at(config, FULL_PERAMS_TASK)["computation_set"] = value
+                self.assert_refused(config, f"{PERAMS_TASK_LABEL}.computation_set must be a mapping", f"got {value!r}")
+
+    def test_perams_computations_must_be_a_list(self):
+        # A number used to raise TypeError in enumerate(); a single computation written without the "-" (a mapping)
+        # or a string was walked key by key or character by character.
+        for value in (4, {"source_time": 8}, "source_time: 8"):
+            with self.subTest(computations=value):
+                config = load_fixture("full")
+                node_at(config, FULL_PERAMS_CS)["computations"] = value
+                self.assertEqual(
+                    validation_error(config),
+                    f"{YAML_PATH}: {PERAMS_TASK_LABEL}.computation_set: 'computations' must be a non-empty list",
+                )
+
+    # --- inverter.mg_preconditioner (DIS-Q22) -----------------------------------------------------------------
+
+    def test_mg_preconditioner_must_be_a_mapping(self):
+        # A number used to raise TypeError at `"num_levels" not in mg`.
+        for value in (2, "two levels", [2, [{"xyzt_block_extents": [4, 4, 4, 4]}]]):
+            with self.subTest(mg_preconditioner=value):
+                config = load_fixture("full")
+                node_at(config, FULL_MG[:-1])["mg_preconditioner"] = value
+                self.assert_refused(
+                    config, f"{MG_LABEL} must be a mapping with the keys 'num_levels' and 'levels'", f"got {value!r}"
+                )
+
+    def test_num_levels_must_be_a_positive_integer(self):
+        # "2" (quoted) used to raise TypeError at `len(levels) > num_levels`. A float, 0, a negative number and a yaml
+        # bool (unquoted yes/true) are not a number of levels either.
+        for value in ("2", 2.0, 0, -1, True):
+            with self.subTest(num_levels=value):
+                config = load_fixture("full")
+                node_at(config, FULL_MG)["num_levels"] = value
+                self.assertEqual(
+                    validation_error(config),
+                    f"{YAML_PATH}: {MG_LABEL}.num_levels must be a positive integer, got {value!r}",
+                )
+
+    def test_levels_must_be_a_list(self):
+        # A number used to raise TypeError in len(); `levels:` with no value is None; a single level written without
+        # the "-" is a mapping.
+        for value in (5, None, {"xyzt_block_extents": [4, 4, 4, 4]}):
+            with self.subTest(levels=value):
+                config = load_fixture("full")
+                node_at(config, FULL_MG)["levels"] = value
+                self.assert_refused(
+                    config, f"{MG_LABEL}.levels must be a list with one entry per multigrid level", f"got {value!r}"
+                )
+
+    def test_each_level_must_be_a_mapping(self):
+        # A number or None made the template's `"xyzt_block_extents" in level` raise TypeError; a string silently
+        # gave an empty <Level1> block.
+        for value in (4, None, "xyzt_block_extents: [4, 4, 4, 4]"):
+            with self.subTest(level=value):
+                config = load_fixture("full")
+                node_at(config, FULL_MG)["levels"].append(value)  # levels[1], after the fixture's valid levels[0]
+                self.assert_refused(
+                    config, f"{MG_LABEL}.levels[1] must be a mapping of that level's settings", f"got {value!r}"
+                )
+
+    def test_valid_mg_preconditioners_still_pass(self):
+        # Fewer entries than num_levels (here none, or one empty level) is allowed: the other levels use quda_laph's
+        # defaults. Both are rendered too, as generate_jobs.py would.
+        for levels in ([], [{}], [{"xyzt_block_extents": [4, 4, 4, 4]}, {"null_space_dim": 24}]):
+            with self.subTest(levels=levels):
+                config = load_fixture("full")
+                node_at(config, FULL_MG)["levels"] = levels
+                self.assertIsNone(validation_error(config))
+                render_every_file(config)
+
+    def test_too_many_levels_still_refused(self):
+        # The count check that existed before the type checks: 2 entries, but num_levels 1.
+        config = load_fixture("full")
+        node_at(config, FULL_MG)["num_levels"] = 1
+        node_at(config, FULL_MG)["levels"].append({})
+        self.assert_refused(config, f"{MG_LABEL}: mg_preconditioner.levels has 2 entries but num_levels=1")
+
+    def test_gen_perams_mg_preconditioner_is_checked_too(self):
+        # gen_perams tasks share _validate_mg_preconditioner() with perams tasks.
+        config = load_fixture("full")
+        node_at(config, FULL_GEN_INVERTER)["mg_preconditioner"] = {"num_levels": "2", "levels": []}
+        self.assert_refused(
+            config,
+            "jobs[3].gen_perambulator_tasks[0].inverter.mg_preconditioner.num_levels must be a positive integer",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

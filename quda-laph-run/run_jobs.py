@@ -22,7 +22,8 @@ For every (config number, job template) pair resolved from the yaml (same resolu
 generate_jobs.py - pass the same --cfg/--cfg-range if you used an override there), runs
 jobs/<name>/submit_job.sh: a link to the job's submit script (at paths.submit_script_file), which
 makes the shared run directory on scratch, submits the job's SLURM job script and writes the header
-of the job's run log. Run ./generate_jobs.py first to create these submit scripts.
+of the job's run log. Run `fyn run generate_jobs.py` first (same options) to create these submit
+scripts.
 
 Submit scripts generated before the run log was written at submission (they copied the job's files
 into the run directory, and print no RUN_LOG_STUB= line) still work: for those, this script writes
@@ -122,8 +123,10 @@ def main():
         for name in not_generated:
             print(f"  - {name}", file=sys.stderr)
     if missing:
+        # Point to the documented runner (fyn, see the module docstring) rather than
+        # ./generate_jobs.py, which only works where pyyaml and jinja2 are already installed.
         print(
-            "\nRun ./generate_jobs.py first (with the same --yaml/--cfg/--cfg-range), "
+            "\nRun `fyn run generate_jobs.py` first (with the same --yaml/--cfg/--cfg-range), "
             "then re-run this script.",
             file=sys.stderr,
         )

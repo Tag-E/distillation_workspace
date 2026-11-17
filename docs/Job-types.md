@@ -137,9 +137,9 @@ records already on file.
 
 A key left out leaves its tag out, and quda_laph uses its own default.
 
-`mg_preconditioner` needs `num_levels` (`<NumLevels>`) and a `levels` list, with at most `num_levels` entries:
-levels without an entry use quda_laph's defaults. Each entry of `levels` (`<Level0>`, `<Level1>`, …) and the block
-itself take optional keys:
+`mg_preconditioner` is a mapping that needs `num_levels` (`<NumLevels>`, a positive integer) and a `levels` list,
+with at most `num_levels` entries, each a mapping: levels without an entry use quda_laph's defaults. Each entry of
+`levels` (`<Level0>`, `<Level1>`, …) and the block itself take optional keys:
 
 | Where | Keys (XML tag in CamelCase, e.g. `null_space_dim` → `<NullSpaceDim>`) |
 | --- | --- |
