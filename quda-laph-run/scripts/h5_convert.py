@@ -1,0 +1,1298 @@
+"""Convert quda_laph's binary output (eigenvectors, perambulators, generalized perambulators) to HDF5, in parallel.
+
+This is the code behind quda-laph-run/convert_to_h5.py, which every perams and gen_perams job runs right after
+quda_laph (jinja_templates/slurm_job.sh.jinja, scripts/h5_conversion.sh). What to convert comes from the job's
+manifest (scripts/h5_manifest.py): one "unit" per HDF5 file to write. The layout of the HDF5 files is described in
+docs/H5-conversion.md#the-hdf5-files.
+
+How it works: three phases, run by the orchestrator orchestrate() ("convert_to_h5.py run")
+---------------------------------------------------------------------------------------------
+ 1. plan (one process): find the binary files of every unit (by the <FileKey> of their headers), read their record
+    maps, count missing records, and skip the units whose HDF5 file is already up to date (same inputs, same
+    converter version: see unit_signature()). For every other unit, create the HDF5 file - under a temporary name
+    next to its final place - with h5py: all metadata, and the big data set allocated at its full size but not yet
+    written. The data set is CONTIGUOUS (stored as one block of bytes, in C order) and uncompressed, so its
+    position in the file (its "offset") is known right away. Then cut the work into tasks: each task fills one
+    contiguous slice of one data set (a range of its first index). Everything goes to <work dir>/tasks.json.
+ 2. fill (many processes, possibly on many nodes): each worker takes its share of the tasks (a deterministic
+    schedule, schedule(), computed by every worker from the same tasks.json - no MPI, no communication), reads the
+    records it needs from the binary files with large positioned reads (os.pread), reorders them in memory with
+    numpy and writes the slice into the HDF5 file with ONE positioned write (os.pwrite) at its offset. Bypassing h5py
+    for the bulk data is what lets many processes write one HDF5 file at the same time (h5py alone allows one writer
+    per file). The workers never import h5py. Each worker appends one JSON line per task to its report file.
+    Tasks that failed (or never ran) are retried once, in a single process.
+ 3. finalize (one process): for every unit whose tasks all succeeded, compare a few random records of the HDF5
+    file with the binary files (through h5py, an end-to-end check of the offsets and the byte layout), add the
+    eigenvalues to the eigenvector file, flush it to disk and rename it to its final name - atomically, so that
+    the final name never shows a half-written file. Print a summary with the timings, and append it to the job's
+    run log. Units whose tasks failed are reported, and their temporary file is deleted.
+
+Inside a SLURM job, plan and finalize run as one-task srun steps and fill as an srun step over all nodes of the
+allocation (a module-provided h5py may be built with MPI, which must start inside an srun step). Outside SLURM
+(e.g. converting again by hand), all three run as local processes.
+
+The work directory (by default the folder of the manifest, <run dir>/h5_conversion/<job name>/) holds
+manifest.json, tasks.json, phases.json (timings), reports/*.jsonl (one per worker) and summary.txt.
+
+Exit codes of every phase and of orchestrate(): 0 = every unit converted, up to date, or optional and absent;
+1 = at least one unit failed (the others are fine); 2 = the conversion itself could not run.
+"""
+import hashlib
+import heapq
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import traceback
+from datetime import datetime
+
+import numpy as np
+
+from . import h5_manifest, iomap
+from .h5_manifest import KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBULATORS, NSPIN
+
+# The version of the HDF5 files this module writes (their layout and conventions). It is stored in every file and
+# is part of unit_signature(): raising it makes every existing file count as out of date, so the next job converts
+# again with the new conventions.
+CONVERTER_VERSION = 1
+
+# The name of the main data set of each kind, and its axes (written as the attribute "axes"). The names are those of
+# the earlier stand-alone converters of quda_laph_conversion (peramb_reader, genperamb_reader, eigvec_reader), so
+# that analysis code written for their files keeps working.
+DATASET_NAME = {KIND_EIGENVECTORS: "eigvecs", KIND_PERAMBULATORS: "peram", KIND_GEN_PERAMBULATORS: "genperamb"}
+AXES = {
+    KIND_EIGENVECTORS: "t, n, z, y, x, color",
+    KIND_PERAMBULATORS: "t_snk, n_snk, k_src, s_snk, s_src",
+    KIND_GEN_PERAMBULATORS: "i_t, g, n_snk, k_src, s_snk, s_src",
+}
+# The quda_laph file ID of each kind's binary files.
+FILE_ID = {
+    KIND_EIGENVECTORS: iomap.EIGVEC_FILE_ID,
+    KIND_PERAMBULATORS: iomap.PERAMB_FILE_ID,
+    KIND_GEN_PERAMBULATORS: iomap.GEN_PERAMB_FILE_ID,
+}
+
+# Files of the work directory.
+TASKS_FILE = "tasks.json"
+PHASES_FILE = "phases.json"
+REPORTS_DIR = "reports"
+SUMMARY_FILE = "summary.txt"
+RETRY_REPORT = "retry.jsonl"
+
+# Task sizes: each task holds its slice of the output in memory (plus about the same again while reading), so
+# max_task_bytes bounds the memory of each worker. Tasks are cut so that each worker gets about TASKS_PER_WORKER of
+# them (for a good balance), but never smaller than MIN_TASK_BYTES: a smaller slice of a perambulator means shorter
+# pieces to read from its files (see iomap.read_vector_records()), and per-task overhead.
+DEFAULT_MAX_TASK_BYTES = 1 << 30
+MIN_TASK_BYTES = 64 << 20
+TASKS_PER_WORKER = 4
+
+# How many records of each unit finalize compares with the binary files.
+SPOT_CHECKS = 6
+
+EXIT_OK, EXIT_UNITS_FAILED, EXIT_ERROR = 0, 1, 2
+
+# Test hook (tests/test_h5_convert.py only): a comma-separated list of task ids that the fill phase makes fail, to
+# test the retry and the handling of failed units. With FAIL_TASKS_ONCE set too, they fail only in the first try.
+FAIL_TASKS_ENV = "H5_CONVERT_TEST_FAIL_TASKS"
+FAIL_TASKS_ONCE_ENV = "H5_CONVERT_TEST_FAIL_ONCE"
+
+
+class ConversionError(Exception):
+    """One unit cannot be converted (missing or inconsistent input files, ...). The message is for the user."""
+
+
+# =================================================================================================================
+# Small helpers
+# =================================================================================================================
+
+
+def _import_h5py():
+    """Import h5py, only where it is needed (plan and finalize): the fill workers must never import it."""
+    import h5py  # noqa: PLC0415 - deliberately deferred, see the module docstring
+
+    return h5py
+
+
+def _write_json(path: str, data) -> None:
+    """Write `data` as JSON to `path` atomically: into a temporary file first, then renamed over `path`."""
+    temporary = f"{path}.tmp-{os.getpid()}"
+    with open(temporary, "w") as handle:
+        json.dump(data, handle, indent=1, sort_keys=True)
+    os.replace(temporary, path)
+
+
+def _fsync_path(path: str, directory: bool = False) -> None:
+    """Flush a file (or, with directory=True, a folder's list of names) to disk: os.fsync on a fresh descriptor."""
+    fd = os.open(path, os.O_RDONLY | (os.O_DIRECTORY if directory else 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _size(nbytes: float) -> str:
+    """Format a number of bytes for people: gigabytes (10^9 bytes) from 1 GB on, e.g. "1.27 GB", else megabytes
+    (10^6 bytes), e.g. "10.9 MB"."""
+    if nbytes >= 1e9:
+        return f"{nbytes / 1e9:.2f} GB"
+    return f"{nbytes / 1e6:.1f} MB"
+
+
+def default_gamma_names() -> list:
+    """The 16 Dirac matrices quda_laph inserts by default, in gamma-index order: Gamma_g = gamma1^i gamma2^j gamma3^k
+    gamma4^l with g = i + 2j + 4k + 8l ("1", "gamma1", "gamma2", "gamma1 gamma2", ...). The same list as
+    scripts/schema.py:DEFAULT_INSERTION_GAMMAS, rebuilt here because schema.py needs pyyaml."""
+    return [" ".join(f"gamma{mu}" for mu in range(1, 5) if (g >> (mu - 1)) & 1) or "1" for g in range(16)]
+
+
+def load_manifest(path: str) -> dict:
+    """Load a manifest (scripts/h5_manifest.py) and check its version; raises ConversionError otherwise."""
+    with open(path) as handle:
+        manifest = json.load(handle)
+    version = manifest.get("manifest_version")
+    if version != h5_manifest.MANIFEST_VERSION:
+        raise ConversionError(
+            f"{path}: manifest version {version!r}, but this converter reads version {h5_manifest.MANIFEST_VERSION} "
+            "- generate the job again with the current generate_jobs.py"
+        )
+    return manifest
+
+
+def load_plan(work_dir: str) -> dict:
+    """Load <work_dir>/tasks.json, written by the plan phase."""
+    with open(os.path.join(work_dir, TASKS_FILE)) as handle:
+        return json.load(handle)
+
+
+# =================================================================================================================
+# Finding the binary files of a unit
+# =================================================================================================================
+
+
+def stub_files(stub: str, levels: bool = False) -> list:
+    """Return the files of a stub as a sorted list of (number, path).
+
+    Perambulators: <stub>.<n> (quda_laph's FileListInfo, numbered from min_file_number). Eigenvectors
+    (levels=True): <stub>_level.<k>, one file per eigenvector level k. Only names of exactly this form count, so
+    e.g. <stub>_part1.3 or <stub>.3.bak are not taken for files of <stub>. A missing folder gives [].
+    """
+    directory, base = os.path.split(stub)
+    pattern = re.compile(re.escape(base) + (r"_level" if levels else "") + r"\.(\d+)")
+    found = []
+    try:
+        # os.scandir lists a folder's entries with their type, cheaper than glob + stat on a parallel file system.
+        with os.scandir(directory or ".") as entries:
+            for entry in entries:
+                match = pattern.fullmatch(entry.name)
+                if match and entry.is_file():
+                    found.append((int(match.group(1)), entry.path))
+    except FileNotFoundError:
+        return []
+    return sorted(found)
+
+
+class HeaderScan:
+    """The headers of the files of one stub, read once and shared by every unit that uses the stub.
+
+    For each file of the stub with the expected file ID: its path and its parsed XML header. Files of another kind
+    (another file ID) are skipped; a file whose prefix cannot be read at all is remembered as `unreadable`.
+    """
+
+    def __init__(self, stub: str, file_id: str):
+        self.stub = stub
+        self.files = []  # (path, header root element, IOMapHeader)
+        self.unreadable = []  # (path, message)
+        for _, path in stub_files(stub):
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                header = iomap.read_header(fd, path)
+            except iomap.IOMapError as err:
+                self.unreadable.append((path, str(err)))
+                continue
+            finally:
+                os.close(fd)
+            if header.file_id != file_id:
+                continue
+            try:
+                root = iomap.parse_header_xml(header.header_xml, path)
+            except iomap.IOMapError as err:
+                self.unreadable.append((path, str(err)))
+                continue
+            self.files.append((path, root, header))
+
+
+class Scanner:
+    """Cache of HeaderScan objects: each stub's folder is listed and its headers read only once per plan."""
+
+    def __init__(self):
+        self._scans = {}
+
+    def scan(self, stub: str, file_id: str) -> HeaderScan:
+        key = (stub, file_id)
+        if key not in self._scans:
+            self._scans[key] = HeaderScan(stub, file_id)
+        return self._scans[key]
+
+
+def record_coordinates(unit: dict, keys: np.ndarray):
+    """Map the record keys of one (generalized) perambulator file of `unit` to their place in the output.
+
+    Returns three int64 arrays, one entry per record: `lead`, the index along the output's first axis (the sink time
+    t for perambulators; i_t * n_gamma + g for generalized perambulators, with i_t the position of the insertion
+    time in unit["ins_times"]), and the source eigenvector k and sink spin a. `lead` is -1 for records outside the
+    output: an insertion time or a Dirac matrix the job did not ask for (e.g. written by another job), or an index
+    out of range. The output's place of a record is then [lead, :, k, a, b] (b = the file's source spin), with the
+    record's vector over the sink eigenvector n on the ':' axis.
+    """
+    a, t, k = iomap.decode_spin_time_ev(keys[:, 0])
+    valid = (a < NSPIN) & (k < unit["nev"])
+    if unit["kind"] == KIND_PERAMBULATORS:
+        valid &= t < unit["nt"]
+        lead = t
+    else:
+        gamma = keys[:, 1].astype(np.int64)
+        # lookup[t] = position of insertion time t in ins_times, or -1 (the time is 15 bits, so < 2**15).
+        lookup = np.full(1 << 15, -1, dtype=np.int64)
+        lookup[np.asarray(unit["ins_times"], dtype=np.int64)] = np.arange(len(unit["ins_times"]))
+        position = lookup[t]
+        valid &= (position >= 0) & (gamma < unit["n_gamma"])
+        lead = position * unit["n_gamma"] + gamma
+    return np.where(valid, lead, -1), k, a
+
+
+# =================================================================================================================
+# Phase 1: plan
+# =================================================================================================================
+
+
+def unit_signature(unit: dict, manifest: dict, inputs: list) -> str:
+    """Return the "source signature" of a unit: a SHA-256 hash of everything its HDF5 file is made from.
+
+    That is the converter version, the unit (kind, stub, times, insertion times and Dirac matrices), the lattice, the
+    number of eigenvectors, the gamma_4 convention and, for each input file, its path, size and modification time
+    (which change whenever quda_laph adds records to it). It is stored in the HDF5 file; a later plan that computes
+    the same signature knows the file is up to date and skips the unit - e.g. the eigenvectors that the perams and
+    the gen_perams job of a config share are converted only by the first of the two.
+    """
+    payload = {
+        "converter_version": CONVERTER_VERSION,
+        "kind": unit["kind"],
+        "stub": unit["stub"],
+        "tsrc": unit.get("tsrc"),
+        "tsnk": unit.get("tsnk"),
+        "ins_times": unit.get("ins_times"),
+        "gammas": unit.get("gammas"),
+        "lattice_extents": manifest["lattice_extents"],
+        "nev": manifest["nev"],
+        "remove_gamma4": manifest.get("remove_gamma4", True),
+        "inputs": sorted([item["path"], item["size"], item["mtime_ns"]] for item in inputs),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _attr_text(value):
+    """Return an HDF5 string attribute as str (h5py may return bytes for fixed-length strings), None as None."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return None if value is None else str(value)
+
+
+def existing_output_state(path: str, signature: str, stub: str, h5py) -> str:
+    """Say what is at a unit's final HDF5 path: "missing", "up_to_date" (same source_signature), "other_stub" (made
+    from another binary file set: never overwritten without --force) or "outdated" (anything else, also an
+    unreadable file or one written by another tool, which is converted again)."""
+    if not os.path.exists(path):
+        return "missing"
+    try:
+        with h5py.File(path, "r") as handle:
+            old_signature = _attr_text(handle.attrs.get("source_signature"))
+            old_stub = _attr_text(handle.attrs.get("source_stub"))
+    except Exception:  # noqa: BLE001 - an unreadable file is simply replaced
+        return "outdated"
+    if old_stub is not None and old_stub != stub:
+        return "other_stub"
+    return "up_to_date" if old_signature == signature else "outdated"
+
+
+def scan_vector_inputs(unit: dict, manifest: dict, scanner: Scanner) -> dict:
+    """Find and check the binary files of a perambulator or generalized-perambulator unit (its plan, see
+    plan_unit(): the manifest's unit plus nev, nt and, for generalized perambulators, n_gamma).
+
+    The files of the unit's stub are matched by their header's <FileKey>: SourceTime == tsrc (and SinkTime == tsnk),
+    one file per SourceSpin 1..4. Each file's header must agree with the manifest (4 spin components, nev; the
+    Dirac matrices of a generalized perambulator), and its map must be complete. Returns a dict with the inputs
+    (path, 0-based source spin b, size, mtime) and the record counts; raises ConversionError (or IOMapError) for
+    anything inconsistent.
+    """
+    kind = unit["kind"]
+    scan = scanner.scan(unit["stub"], FILE_ID[kind])
+    where = f"{h5_manifest.unit_label(unit)} of {unit['stub']}"
+    by_spin = {}
+    for path, root, header in scan.files:
+        key = root.find("FileKey")
+        if key is None:
+            continue
+        if iomap.xml_int(root, "FileKey/SourceTime", path) != unit["tsrc"]:
+            continue
+        if kind == KIND_GEN_PERAMBULATORS and iomap.xml_int(root, "FileKey/SinkTime", path) != unit["tsnk"]:
+            continue
+        spin = iomap.xml_int(root, "FileKey/SourceSpin", path)
+        if not 1 <= spin <= NSPIN:
+            raise ConversionError(f"{path}: SourceSpin {spin} is not one of 1..{NSPIN}")
+        if spin - 1 in by_spin:
+            raise ConversionError(f"{where}: two files hold source spin {spin}: {by_spin[spin - 1][0]} and {path}")
+        by_spin[spin - 1] = (path, root, header)
+    if not by_spin and scan.unreadable and unit["required"]:
+        # The files we could not even read might be the ones we are looking for: say so.
+        path, message = scan.unreadable[0]
+        raise ConversionError(f"{where}: no readable input file; {len(scan.unreadable)} unreadable, e.g. {message}")
+    inputs, n_present, n_ignored = [], 0, 0
+    gamma_matrices = None
+    first_header = ""
+    for spin in sorted(by_spin):
+        path, root, header = by_spin[spin]
+        if iomap.xml_int(root, "NumSpinComponents", path) != NSPIN:
+            raise ConversionError(f"{path}: NumSpinComponents is not {NSPIN}")
+        nev = iomap.xml_int(root, "QuarkLaphSmearingInfo/NumberLaphEigvecs", path)
+        if nev != manifest["nev"]:
+            raise ConversionError(f"{path}: NumberLaphEigvecs is {nev}, but the job has {manifest['nev']}")
+        if kind == KIND_GEN_PERAMBULATORS:
+            names, matrices = iomap.insertion_gammas(root, path)
+            if names != unit["gammas"]:
+                raise ConversionError(
+                    f"{path}: the file's Dirac matrices {names} differ from the job's {unit['gammas']}"
+                )
+            gamma_matrices = matrices
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, path, FILE_ID[kind])  # also refuses an unfinished file (map start 0)
+            keys, _ = iomap.read_map(fd, info)
+        finally:
+            os.close(fd)
+        if kind == KIND_GEN_PERAMBULATORS and info.keysize != 8:
+            raise ConversionError(f"{path}: key size {info.keysize}, expected 8 for generalized perambulators")
+        if kind == KIND_PERAMBULATORS and info.keysize != 4:
+            raise ConversionError(f"{path}: key size {info.keysize}, expected 4 for perambulators")
+        lead, k, a = record_coordinates(unit, keys)
+        valid = lead >= 0
+        # The place of each record in the output, as one number; two equal numbers would be a damaged map.
+        place = (lead[valid] * manifest["nev"] + k[valid]) * NSPIN + a[valid]
+        if np.unique(place).size != place.size:
+            raise ConversionError(f"{path}: the record map lists the same record twice - the file is damaged")
+        n_present += int(valid.sum())
+        n_ignored += int((~valid).sum())
+        stat = os.stat(path)
+        inputs.append({"path": path, "spin": spin, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns})
+        first_header = first_header or header.header_xml
+    return {
+        "inputs": inputs,
+        "n_present": n_present,
+        "n_ignored": n_ignored,
+        "gamma_matrices": gamma_matrices,
+        "header_xml": first_header,
+    }
+
+
+def scan_eigvec_inputs(unit: dict, manifest: dict) -> dict:
+    """Find and check the eigenvector files <stub>_level.<k> of an eigenvector unit, k = 0 .. nev-1.
+
+    Each must be a complete IOMap file of one record whose key is its level, holding a field of the job's lattice
+    extents; all must have the same precision. Returns the inputs (path, level, position of the field, size, mtime),
+    the field layout and the header of level 0; returns {"inputs": []} if there is no level file at all, and raises
+    ConversionError if only some are missing.
+    """
+    nx, ny, nz, nt = manifest["lattice_extents"]
+    nev = manifest["nev"]
+    files = dict(stub_files(unit["stub"], levels=True))  # level -> path
+    if not files:
+        return {"inputs": []}
+    missing = [level for level in range(nev) if level not in files]
+    if missing:
+        raise ConversionError(
+            f"eigenvectors of {unit['stub']}: {len(missing)} of the {nev} level files are missing (e.g. "
+            f"{unit['stub']}_level.{missing[0]})"
+        )
+    inputs, layout, first_header = [], None, ""
+    for level in range(nev):
+        path = files[level]
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, path, iomap.EIGVEC_FILE_ID)
+            if iomap.xml_int(info.header_root(), "Level", path) != level:
+                raise ConversionError(f"{path}: the header's <Level> is not {level}")
+            keys, positions = iomap.read_map(fd, info)
+            if info.nrec != 1 or int(keys[0, 0]) != level:
+                raise ConversionError(f"{path}: expected one record with key {level}, found {info.nrec} records")
+            this = iomap.eigvec_field_layout(fd, info, int(positions[0]))
+        finally:
+            os.close(fd)
+        if this.extents != (nx, ny, nz, nt):
+            raise ConversionError(f"{path}: a {this.extents} field, but the job's lattice is {(nx, ny, nz, nt)}")
+        if layout is not None and this.bytes_per_site != layout.bytes_per_site:
+            raise ConversionError(f"{path}: another precision than level 0 ({this.dtype} vs {layout.dtype})")
+        layout = layout or this
+        first_header = first_header or info.header_xml
+        stat = os.stat(path)
+        inputs.append({"path": path, "level": level, "data_offset": this.data_offset, "size": stat.st_size,
+                       "mtime_ns": stat.st_mtime_ns})  # fmt: skip
+    return {"inputs": inputs, "layout": layout, "header_xml": first_header}
+
+
+def _complex_type(itemsize: int, h5py):
+    """Return the HDF5 type of a complex number of `itemsize` bytes: a compound {r, i} of two little-endian floats.
+
+    That is the type h5py itself uses for numpy complex numbers (h5py reads it back as complex128/complex64), with
+    exactly the bytes of numpy's "<c16"/"<c8" and of quda_laph's std::complex: real part, then imaginary part. It is
+    built explicitly rather than with h5py.h5t.py_create(), so that the file looks the same with every h5py/HDF5
+    version (HDF5 2.0 has a native complex type, which older readers cannot open).
+    """
+    base = h5py.h5t.IEEE_F64LE if itemsize == 16 else h5py.h5t.IEEE_F32LE
+    complex_type = h5py.h5t.create(h5py.h5t.COMPOUND, itemsize)
+    complex_type.insert(b"r", 0, base)
+    complex_type.insert(b"i", itemsize // 2, base)
+    return complex_type
+
+
+def create_contiguous_dataset(group, name: str, shape: tuple, dtype: str, h5py):
+    """Create a data set whose storage is ONE contiguous block of the file, allocated now and not filled.
+
+    h5py's low-level API is used, because the high-level create_dataset() cannot set these properties:
+      - layout CONTIGUOUS: the elements are stored in C order in one block (no chunks, no compression), so element
+        [i, j, ...] is at a fixed byte offset from the start of the block;
+      - allocation time EARLY: the block is reserved in the file immediately, so its offset (get_offset()) is known
+        before anything is written;
+      - fill time NEVER: HDF5 does not write fill values into the block (which would mean writing the whole data set
+        once more); the fill phase writes every byte of it.
+    Returns the h5py Dataset. Raises ConversionError unless HDF5 reports the expected offset and size.
+    """
+    nbytes = int(np.prod(shape)) * np.dtype(dtype).itemsize
+    if np.dtype(dtype).kind == "c":
+        type_id = _complex_type(np.dtype(dtype).itemsize, h5py)
+    else:
+        type_id = h5py.h5t.py_create(np.dtype(dtype))
+    space = h5py.h5s.create_simple(tuple(shape))
+    properties = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    properties.set_layout(h5py.h5d.CONTIGUOUS)
+    properties.set_alloc_time(h5py.h5d.ALLOC_TIME_EARLY)
+    properties.set_fill_time(h5py.h5d.FILL_TIME_NEVER)
+    dataset_id = h5py.h5d.create(group.id, name.encode(), type_id, space, dcpl=properties)
+    dataset = h5py.Dataset(dataset_id)
+    if dataset_id.get_offset() is None or dataset_id.get_storage_size() != nbytes:
+        raise ConversionError(
+            f"HDF5 did not allocate the data set {name!r} as one block of {nbytes} bytes (offset "
+            f"{dataset_id.get_offset()}, size {dataset_id.get_storage_size()})"
+        )
+    return dataset
+
+
+def _open_h5_for_writing(path: str, h5py):
+    """Create (truncate) an HDF5 file for writing, aligning big objects to 1 MiB if this h5py can.
+
+    The alignment puts the big data set on a 1 MiB boundary of the file, which parallel file systems handle better.
+    alignment_threshold/alignment_interval exist since h5py 3.5; older versions simply do without.
+    """
+    try:
+        return h5py.File(path, "w", libver="earliest", alignment_threshold=1 << 20, alignment_interval=1 << 20)
+    except TypeError:
+        return h5py.File(path, "w", libver="earliest")
+
+
+def _common_attributes(planned: dict, manifest: dict, header_xml: str) -> dict:
+    """The attributes every converted HDF5 file gets (see docs/H5-conversion.md#attributes)."""
+    return {
+        "format": "quda_laph output converted to HDF5 by quda-laph-run (docs/H5-conversion.md)",
+        "converter_version": CONVERTER_VERSION,
+        "ensemble": manifest["ensemble"],
+        "cfg": manifest["cfg"],
+        "lattice_extents": np.asarray(manifest["lattice_extents"], dtype=np.int64),
+        "nt": manifest["lattice_extents"][3],
+        "nev": manifest["nev"],
+        "axes": AXES[planned["kind"]],
+        "source_stub": planned["stub"],
+        "source_files": [item["path"] for item in planned["inputs"]],
+        "source_signature": planned["signature"],
+        "header_xml": header_xml,
+        "job_name": manifest["job_name"],
+        "slurm_job_id": os.environ.get("SLURM_JOB_ID", ""),
+        "n_expected_records": planned["n_expected"],
+        "n_missing_records": planned["n_missing"],
+        "complete": planned["n_missing"] == 0,
+    }
+
+
+def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: str) -> None:
+    """Create the unit's HDF5 file under its temporary name, with its metadata and its allocated data set.
+
+    The temporary file is ".<final name>.tmp-<job tag>" in the final file's folder (created if needed): the final
+    rename then stays within one file system, which makes it atomic. Temporary files of earlier, interrupted runs
+    of the same output are removed first. Records `temp` and `dataset_offset` in `planned`.
+    """
+    output = planned["output"]
+    directory, base = os.path.split(output)
+    os.makedirs(directory, exist_ok=True)
+    for name in os.listdir(directory):
+        if name.startswith(f".{base}.tmp-"):
+            os.remove(os.path.join(directory, name))
+    temp = os.path.join(directory, f".{base}.tmp-{job_tag}")
+    kind = planned["kind"]
+    attributes = _common_attributes(planned, manifest, scanned.get("header_xml", ""))
+    with _open_h5_for_writing(temp, h5py) as handle:
+        dataset = create_contiguous_dataset(handle, planned["dataset"], planned["shape"], planned["dtype"], h5py)
+        offset = dataset.id.get_offset()
+        if kind == KIND_EIGENVECTORS:
+            attributes.update({
+                "precision": "double" if planned["dtype"] == "<c16" else "single",
+                "extents_xyzt": np.asarray(manifest["lattice_extents"], dtype=np.int64),
+                "phase_convention": "colour 0 of site (0, 0, 0) is real and positive on every time slice (quda_laph)",
+                "eigenvalues_available": False,  # set by finalize if the quda_laph log has them
+            })  # fmt: skip
+        else:
+            attributes.update({
+                "src_time": planned["tsrc"],
+                "nspin": NSPIN,
+                "gamma4_removed": True,
+                "gamma_basis": "Dirac-Pauli",
+                "spin_indexing": "0-based: s = 0, 1, 2, 3",
+                "missing_value": "NaN + NaN j for every record that is not on file (see n_missing_records)",
+            })  # fmt: skip
+            if kind == KIND_PERAMBULATORS:
+                attributes["stored_quantity"] = (
+                    "tau(t_snk, t_src) = V^dag(t_snk) M^-1(t_snk, t_src) V(t_src), without quda_laph's trailing gamma_4"
+                )
+            else:
+                ins_times = planned["ins_times"]
+                low, high = min(planned["tsrc"], planned["tsnk"]), max(planned["tsrc"], planned["tsnk"])
+                attributes.update({
+                    "snk_time": planned["tsnk"],
+                    "n_gamma": planned["n_gamma"],
+                    "stored_quantity": (
+                        "J_G(t_snk, t, t_src) = V^dag(t_snk) M^-1(t_snk, t) G M^-1(t, t_src) V(t_src), summed over "
+                        "the time slice t = ins_times[i_t], without quda_laph's trailing gamma_4"
+                    ),
+                    "default_ins_times": list(ins_times) == list(range(low, high + 1)),
+                    "default_gammas": list(planned["gammas"]) == default_gamma_names(),
+                })  # fmt: skip
+                handle.create_dataset("ins_times", data=np.asarray(ins_times, dtype=np.int64))
+                handle.create_dataset("gamma_names", data=np.array(planned["gammas"], dtype=h5py.string_dtype()))
+                handle.create_dataset("gamma_matrices", data=scanned["gamma_matrices"])
+        for key, value in attributes.items():
+            if isinstance(value, list):  # a list of strings: an array of variable-length UTF-8 strings
+                value = np.array(value, dtype=h5py.string_dtype())
+            handle.attrs[key] = value
+    # Read back: the data set must still be where the fill phase will write it.
+    with h5py.File(temp, "r") as handle:
+        dataset_id = handle[planned["dataset"]].id
+        if dataset_id.get_offset() != offset or handle[planned["dataset"]].compression is not None:
+            raise ConversionError(f"{temp}: the data set moved or is compressed after closing the file")
+    planned["temp"] = temp
+    planned["dataset_offset"] = int(offset)
+
+
+def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, force: bool, job_tag: str) -> dict:
+    """Plan one unit: find its inputs, decide whether to convert it, and if so create its HDF5 file.
+
+    Returns the unit's plan (a dict, stored in tasks.json) with status "convert", "up_to_date", "absent" (an
+    optional unit without input files) or "failed" (with a message). Never raises for a problem of the unit itself:
+    other units are planned and converted regardless.
+    """
+    kind = unit["kind"]
+    nx, ny, nz, nt = manifest["lattice_extents"]
+    planned = {
+        "id": index,
+        "kind": kind,
+        "label": h5_manifest.unit_label(unit),
+        "output": unit["output"],
+        "stub": unit["stub"],
+        "required": unit["required"],
+        "tsrc": unit.get("tsrc"),
+        "tsnk": unit.get("tsnk"),
+        "nev": manifest["nev"],
+        "nt": nt,
+        "dataset": DATASET_NAME[kind],
+        "remove_gamma4": bool(manifest.get("remove_gamma4", True)),
+        "status": "failed",
+        "message": "",
+        "inputs": [],
+        "n_expected": 0,
+        "n_missing": 0,
+        "n_ignored": 0,
+        "bytes_out": 0,
+    }
+    if kind == KIND_GEN_PERAMBULATORS:
+        planned.update(ins_times=list(unit["ins_times"]), gammas=list(unit["gammas"]), n_gamma=len(unit["gammas"]))
+    try:
+        # The scans get `planned`, which has everything of the unit plus the derived sizes (nev, nt, n_gamma).
+        if kind == KIND_EIGENVECTORS:
+            scanned = scan_eigvec_inputs(planned, manifest)
+        else:
+            scanned = scan_vector_inputs(planned, manifest, scanner)
+        planned["inputs"] = scanned["inputs"]
+        if not scanned["inputs"]:
+            if not unit["required"]:
+                planned.update(
+                    status="absent",
+                    message="no input files (the sink leg is written only when quda_laph inverts it)",
+                )
+                return planned
+            raise ConversionError(f"no binary files of the {planned['label']} found for the stub {unit['stub']}")
+        shape = h5_manifest.output_shape(unit, manifest)
+        if kind == KIND_EIGENVECTORS:
+            layout = scanned["layout"]
+            planned.update(dtype=layout.dtype, slice_bytes=layout.slice_bytes, n_expected=manifest["nev"])
+            planned["lead_count"] = nt * manifest["nev"]  # one lead per (t, n): one time slice of one eigenvector
+            planned["lead_bytes"] = layout.slice_bytes
+        else:
+            planned["dtype"] = "<c16"
+            planned["lead_count"] = shape[0] if kind == KIND_PERAMBULATORS else shape[0] * shape[1]
+            planned["lead_bytes"] = manifest["nev"] * manifest["nev"] * NSPIN * NSPIN * 16
+            planned["n_expected"] = planned["lead_count"] * manifest["nev"] * NSPIN * NSPIN
+            planned["n_missing"] = planned["n_expected"] - scanned["n_present"]
+            planned["n_ignored"] = scanned["n_ignored"]
+        planned["shape"] = list(shape)
+        planned["bytes_out"] = planned["lead_count"] * planned["lead_bytes"]
+        planned["signature"] = unit_signature(unit, manifest, scanned["inputs"])
+        state = existing_output_state(unit["output"], planned["signature"], unit["stub"], h5py)
+        if state == "up_to_date" and not force:
+            planned.update(status="up_to_date", message="same inputs as when it was converted")
+            return planned
+        if state == "other_stub" and not force:
+            raise ConversionError(
+                f"{unit['output']} exists and was converted from another stub than {unit['stub']}; it is not "
+                "overwritten - move it away, or convert again by hand with --force"
+            )
+        create_output(planned, manifest, scanned, h5py, job_tag)
+        planned["status"] = "convert"
+    except (ConversionError, iomap.IOMapError, OSError) as err:
+        planned.update(status="failed", message=str(err))
+    except Exception as err:  # noqa: BLE001 - an unexpected error (a bug): this unit fails, the others go on
+        traceback.print_exc(file=sys.stderr)
+        planned.update(status="failed", message=f"internal error {type(err).__name__}: {err}")
+    if planned["status"] == "failed" and planned.get("temp") and os.path.exists(planned["temp"]):
+        os.remove(planned["temp"])  # created before the failure: of no use
+    return planned
+
+
+def split_tasks(units: list, nworkers: int, max_task_bytes: int) -> list:
+    """Cut the units to convert into tasks; return them as dicts {id, unit, lead_start, lead_stop, bytes}.
+
+    A task fills the leads [lead_start, lead_stop) of its unit's data set: the slice data[lead_start:lead_stop] of
+    the flattened leading axes, one contiguous block of the file. The task size aims at TASKS_PER_WORKER tasks per
+    worker, but at least MIN_TASK_BYTES, and never more than max_task_bytes (the memory bound, which wins) - except
+    that a task holds at least one lead (one time slice of one eigenvector, or all Nev x Nev x 4 x 4 numbers of one
+    sink time or one (insertion time, gamma) pair).
+    """
+    to_convert = [unit for unit in units if unit["status"] == "convert"]
+    total = sum(unit["bytes_out"] for unit in to_convert)
+    target = min(max_task_bytes, max(MIN_TASK_BYTES, total // max(1, nworkers * TASKS_PER_WORKER)))
+    tasks = []
+    for unit in to_convert:
+        per_task = max(1, min(unit["lead_count"], target // unit["lead_bytes"]))
+        for start in range(0, unit["lead_count"], per_task):
+            stop = min(unit["lead_count"], start + per_task)
+            tasks.append({"id": len(tasks), "unit": unit["id"], "lead_start": start, "lead_stop": stop,
+                          "bytes": (stop - start) * unit["lead_bytes"]})  # fmt: skip
+        covered = sum(task["lead_stop"] - task["lead_start"] for task in tasks if task["unit"] == unit["id"])
+        assert covered == unit["lead_count"], "the tasks must tile the data set exactly"
+    return tasks
+
+
+def schedule(tasks: list, nworkers: int) -> list:
+    """Assign the tasks to `nworkers` workers; return one list of tasks per worker.
+
+    Longest processing time first (LPT): the tasks, largest first, each go to the worker with the least work so far.
+    The result depends only on the task list and nworkers (ties are broken by task id and worker number), so every
+    worker computes the same schedule on its own and takes its share - no communication is needed.
+    """
+    heap = [(0, worker) for worker in range(nworkers)]  # (bytes assigned so far, worker); heapq pops the smallest
+    assignment = [[] for _ in range(nworkers)]
+    for task in sorted(tasks, key=lambda task: (-task["bytes"], task["id"])):
+        load, worker = heapq.heappop(heap)
+        assignment[worker].append(task)
+        heapq.heappush(heap, (load + task["bytes"], worker))
+    return assignment
+
+
+def plan(manifest_path: str, work_dir: str, nworkers: int, force: bool = False,
+         max_task_bytes: int = DEFAULT_MAX_TASK_BYTES) -> int:
+    """Phase 1: plan every unit of the manifest and write <work_dir>/tasks.json. Returns an exit code (0 or 2).
+
+    Clears the files of an earlier attempt from the work directory first (tasks, reports, timings, summary); the
+    manifest stays. `nworkers` is the number of fill workers that will run, for the task sizes.
+    """
+    started = time.monotonic()
+    manifest = load_manifest(manifest_path)
+    h5py = _import_h5py()
+    os.makedirs(os.path.join(work_dir, REPORTS_DIR), exist_ok=True)
+    for name in os.listdir(os.path.join(work_dir, REPORTS_DIR)):
+        os.remove(os.path.join(work_dir, REPORTS_DIR, name))
+    for name in (TASKS_FILE, PHASES_FILE, SUMMARY_FILE):
+        if os.path.exists(os.path.join(work_dir, name)):
+            os.remove(os.path.join(work_dir, name))
+    # Tells the temporary HDF5 files of this conversion apart from those of another job (SLURM job id) or run.
+    job_tag = os.environ.get("SLURM_JOB_ID") or f"pid{os.getpid()}"
+    scanner = Scanner()
+    units = [plan_unit(index, unit, manifest, scanner, h5py, force, job_tag)
+             for index, unit in enumerate(manifest["units"])]  # fmt: skip
+    tasks = split_tasks(units, nworkers, max_task_bytes)
+    _write_json(os.path.join(work_dir, TASKS_FILE), {
+        "converter_version": CONVERTER_VERSION,
+        "manifest": os.path.abspath(manifest_path),
+        "manifest_data": manifest,
+        "nworkers": nworkers,
+        "units": units,
+        "tasks": tasks,
+        "plan_seconds": time.monotonic() - started,
+    })  # fmt: skip
+    counts = {status: sum(unit["status"] == status for unit in units)
+              for status in ("convert", "up_to_date", "absent", "failed")}  # fmt: skip
+    print(
+        f"h5 plan: {len(units)} HDF5 file(s): {counts['convert']} to convert, {counts['up_to_date']} up to date, "
+        f"{counts['absent']} absent, {counts['failed']} failed; {len(tasks)} task(s) for {nworkers} worker(s), "
+        f"{_size(sum(task['bytes'] for task in tasks))} to write",
+        flush=True,
+    )
+    for unit in units:
+        if unit["status"] == "failed":
+            print(f"h5 plan: {unit['label']} FAILED: {unit['message']}", file=sys.stderr, flush=True)
+    return EXIT_OK
+
+
+# =================================================================================================================
+# Phase 2: fill
+# =================================================================================================================
+
+
+class FillWorker:
+    """Executes fill tasks, keeping the input files open and their decoded maps cached between tasks.
+
+    Everything here is numpy and positioned I/O: no h5py.
+    """
+
+    def __init__(self, plan_data: dict):
+        self.units = {unit["id"]: unit for unit in plan_data["units"]}
+        self._inputs = {}  # path -> (fd, IOMapFile)
+        self._coordinates = {}  # (unit id, path) -> (lead, k, a, positions)
+        self._outputs = {}  # temp path -> fd
+
+    def close(self) -> None:
+        """Close every file this worker opened."""
+        for fd, _ in self._inputs.values():
+            os.close(fd)
+        for fd in self._outputs.values():
+            os.close(fd)
+        self._inputs.clear()
+        self._outputs.clear()
+
+    def _input(self, path: str, file_id: str):
+        """Return (fd, IOMapFile) of an input file, opening and checking it on first use."""
+        if path not in self._inputs:
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                self._inputs[path] = (fd, iomap.open_iomap(fd, path, file_id))
+            except Exception:
+                os.close(fd)
+                raise
+        return self._inputs[path]
+
+    def _output(self, path: str) -> int:
+        """Return a write descriptor of a unit's temporary HDF5 file (opened without truncating it)."""
+        if path not in self._outputs:
+            self._outputs[path] = os.open(path, os.O_WRONLY)
+        return self._outputs[path]
+
+    def _record_places(self, unit: dict, path: str):
+        """Return (lead, k, a, positions) for the records of one input file of a unit (cached)."""
+        key = (unit["id"], path)
+        if key not in self._coordinates:
+            fd, info = self._input(path, FILE_ID[unit["kind"]])
+            keys, positions = iomap.read_map(fd, info)
+            lead, k, a = record_coordinates(unit, keys)
+            self._coordinates[key] = (lead, k, a, positions)
+        return self._coordinates[key]
+
+    def run(self, task: dict) -> dict:
+        """Execute one task; return {"bytes_read": ..., "bytes_written": ...}."""
+        unit = self.units[task["unit"]]
+        if unit["kind"] == KIND_EIGENVECTORS:
+            return self._run_eigenvectors(unit, task["lead_start"], task["lead_stop"])
+        return self._run_vectors(unit, task["lead_start"], task["lead_stop"])
+
+    def _write(self, unit: dict, start: int, block: np.ndarray) -> int:
+        """Write the filled block of leads [start, ...) at its place in the data set, then flush it to disk."""
+        fd = self._output(unit["temp"])
+        written = iomap.pwrite_all(fd, block, unit["dataset_offset"] + start * unit["lead_bytes"], unit["temp"])
+        os.fsync(fd)  # on disk before the task is reported "ok"
+        return written
+
+    def _run_vectors(self, unit: dict, start: int, stop: int) -> dict:
+        """Fill leads [start, stop) of a perambulator or generalized-perambulator data set.
+
+        block[lead - start, n, k, a, b] = record (a, t, k[, g]) of the file of source spin b, element n - minus
+        that for b = 2, 3 when gamma_4 is removed (quda_laph stores [tau gamma_4], and gamma_4 = diag(1, 1, -1, -1)
+        in the Dirac-Pauli basis, so tau = [tau gamma_4] on source spins 0, 1 and -[tau gamma_4] on 2, 3). Records
+        that are not on file stay NaN.
+        """
+        nev = unit["nev"]
+        block = np.empty((stop - start, nev, nev, NSPIN, NSPIN), dtype=np.complex128)
+        block.fill(complex(np.nan, np.nan))
+        bytes_read = 0
+        for item in unit["inputs"]:
+            lead, k, a, positions = self._record_places(unit, item["path"])
+            # np.flatnonzero gives the indices of the records whose lead lies in this task's range.
+            chosen = np.flatnonzero((lead >= start) & (lead < stop))
+            if chosen.size == 0:
+                continue
+            fd, info = self._input(item["path"], FILE_ID[unit["kind"]])
+            values, nread = iomap.read_vector_records(fd, info, positions[chosen], nev)
+            bytes_read += nread
+            spin = item["spin"]
+            if unit["remove_gamma4"] and spin >= 2:
+                np.negative(values, out=values)  # exact: only the sign bits change
+            # Advanced indexing: the index arrays (lead, k, a) and the integer spin select one entry per record, and
+            # the ':' takes the whole sink-eigenvector axis, so the target has the shape of `values`, (records, nev).
+            block[lead[chosen] - start, :, k[chosen], a[chosen], spin] = values
+        return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
+
+    def _run_eigenvectors(self, unit: dict, start: int, stop: int) -> dict:
+        """Fill leads [start, stop) of an eigenvector data set: lead j is time slice t = j // nev of eigenvector
+        n = j % nev, i.e. data[t, n] - a pure copy of bytes, since the binary field is stored time slice by time
+        slice in the same (z, y, x, colour) order as the HDF5 data set.
+
+        For each eigenvector n, the time slices of this range are consecutive in its level file, so they are read
+        with one vectored read (os.preadv) straight into their rows of the block (rows n, n + nev, n + 2 nev, ...
+        of the block: no intermediate copy); then the block is written with one os.pwrite.
+        """
+        nev, slice_bytes = unit["nev"], unit["slice_bytes"]
+        block = np.empty((stop - start, slice_bytes), dtype=np.uint8)
+        bytes_read = 0
+        for item in unit["inputs"]:
+            level = item["level"]
+            # The time slices t with start <= t * nev + level < stop.
+            t_first = max(0, -(-(start - level) // nev))  # ceil((start - level) / nev), at least 0
+            t_last = (stop - 1 - level) // nev
+            if t_first > t_last:
+                continue
+            fd, _ = self._input(item["path"], iomap.EIGVEC_FILE_ID)
+            rows = [block[t * nev + level - start] for t in range(t_first, t_last + 1)]
+            iomap.preadv_exact(fd, rows, item["data_offset"] + t_first * slice_bytes, item["path"])
+            bytes_read += len(rows) * slice_bytes
+        return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
+
+
+def ok_task_ids(work_dir: str) -> set:
+    """Return the ids of the tasks that some report of the work directory marks "ok"."""
+    ok = set()
+    for record in read_reports(work_dir):
+        if record.get("status") == "ok":
+            ok.add(record["task"])
+    return ok
+
+
+def read_reports(work_dir: str) -> list:
+    """Return every task report of the work directory (one dict per JSON line of reports/*.jsonl)."""
+    records = []
+    directory = os.path.join(work_dir, REPORTS_DIR)
+    if not os.path.isdir(directory):
+        return records
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".jsonl"):
+            continue
+        with open(os.path.join(directory, name)) as handle:
+            for line in handle:
+                line = line.strip()
+                if line:
+                    try:
+                        records.append(json.loads(line))
+                    except ValueError:  # a line cut short by a killed worker
+                        continue
+    return records
+
+
+def fill(work_dir: str, rank: int = None, nworkers: int = None, retry: bool = False) -> int:
+    """Phase 2: execute this worker's share of the tasks (or, with retry, every task not yet reported "ok").
+
+    `rank` and `nworkers` default to SLURM_PROCID and SLURM_NTASKS, which srun sets for each process it starts. A
+    failing task is reported and the worker goes on with its next task; the exit code is 0 unless the work
+    directory cannot be read, so that srun never stops the other workers because of one bad task.
+    """
+    plan_data = load_plan(work_dir)
+    if rank is None:
+        rank = int(os.environ.get("SLURM_PROCID", "0"))
+    if nworkers is None:
+        nworkers = int(os.environ.get("SLURM_NTASKS", "1"))
+    if retry:
+        done = ok_task_ids(work_dir)
+        tasks = [task for task in plan_data["tasks"] if task["id"] not in done]
+        report_path = os.path.join(work_dir, REPORTS_DIR, RETRY_REPORT)
+    else:
+        tasks = schedule(plan_data["tasks"], nworkers)[rank] if rank < nworkers else []
+        report_path = os.path.join(work_dir, REPORTS_DIR, f"worker-{rank:05d}.jsonl")
+    failing = {int(text) for text in os.environ.get(FAIL_TASKS_ENV, "").split(",") if text.strip()}
+    if retry and os.environ.get(FAIL_TASKS_ONCE_ENV):
+        failing = set()
+    host = socket.gethostname()
+    worker = FillWorker(plan_data)
+    try:
+        for task in tasks:
+            started = time.monotonic()
+            record = {"task": task["id"], "unit": task["unit"], "worker": "retry" if retry else rank, "host": host}
+            try:
+                if task["id"] in failing:
+                    raise RuntimeError(f"test failure injected by {FAIL_TASKS_ENV}")
+                record.update(worker.run(task), status="ok")
+            except Exception as err:  # noqa: BLE001 - reported, and the worker goes on
+                record.update(status="failed", error=f"{type(err).__name__}: {err}")
+                label = worker.units[task["unit"]]["label"]
+                print(f"h5 fill: task {task['id']} ({label}) FAILED: {record['error']}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
+            record["seconds"] = round(time.monotonic() - started, 6)
+            with open(report_path, "a") as handle:
+                handle.write(json.dumps(record) + "\n")
+    finally:
+        worker.close()
+    return EXIT_OK
+
+
+# =================================================================================================================
+# Phase 3: finalize
+# =================================================================================================================
+
+# One line of the eigenvalue table that quda_laph's SMEAR_QUARK_FIELD prints with <PrintEigenvalues/>, under
+# "Eigenvalues of -Laplacian:", e.g. " eigenvalue[  3](t= 12) =    0.082498210655191".
+_EIGENVALUE_RE = re.compile(r"eigenvalue\[\s*(\d+)\]\(t=\s*(\d+)\)\s*=\s*([-+0-9.eE]+)")
+
+
+def parse_eigenvalues(log_path: str, nt: int, nev: int):
+    """Return (eigenvalues, None) with a (nt, nev) array from the quda_laph log, or (None, reason) if it has none.
+
+    The eigenvalues of the Laplacian are not stored in the eigenvector files: quda_laph only prints them, when the
+    yaml's smear_quark_field.print_eigenvalues is true (and only in the job that computed the eigenvectors). A
+    value printed twice counts with its last occurrence; all nt * nev must be there.
+    """
+    if not log_path or not os.path.exists(log_path):
+        return None, f"no quda_laph log at {log_path}"
+    values = np.full((nt, nev), np.nan)
+    with open(log_path, errors="replace") as handle:
+        for line in handle:
+            if "eigenvalue[" not in line:  # cheap test first: the log can be large
+                continue
+            match = _EIGENVALUE_RE.search(line)
+            if match:
+                n, t = int(match.group(1)), int(match.group(2))
+                if n < nev and t < nt:
+                    values[t, n] = float(match.group(3))
+    found = int(np.count_nonzero(~np.isnan(values)))
+    if found == 0:
+        return None, (
+            "the quda_laph log prints no eigenvalues (smear_quark_field.print_eigenvalues off, or the eigenvectors "
+            "were computed by an earlier job)"
+        )
+    if found < nt * nev:
+        return None, f"the quda_laph log prints only {found} of the {nt * nev} eigenvalues"
+    return values, None
+
+
+def spot_check(unit: dict, dataset, rng) -> int:
+    """Compare a few randomly chosen records of the HDF5 data set (read through h5py) with the binary files.
+
+    This checks the whole chain end to end - offsets, byte order, axis order, the gamma_4 signs - on the real
+    output. Returns the number of records compared; raises ConversionError at the first difference.
+    """
+    checked = 0
+    if unit["kind"] == KIND_EIGENVECTORS:
+        nt, nev, slice_bytes = unit["nt"], unit["nev"], unit["slice_bytes"]
+        for _ in range(min(SPOT_CHECKS, nt * nev)):
+            t, n = int(rng.integers(nt)), int(rng.integers(nev))
+            item = unit["inputs"][n]
+            fd = os.open(item["path"], os.O_RDONLY)
+            try:
+                raw = iomap.pread_exact(fd, slice_bytes, item["data_offset"] + t * slice_bytes, item["path"])
+            finally:
+                os.close(fd)
+            expected = np.frombuffer(raw, dtype=unit["dtype"])
+            if not np.array_equal(dataset[t, n].reshape(-1), expected, equal_nan=True):
+                raise ConversionError(f"spot check: eigenvector {n}, time slice {t} differs from {item['path']}")
+            checked += 1
+        return checked
+    for _ in range(SPOT_CHECKS):
+        item = unit["inputs"][int(rng.integers(len(unit["inputs"])))]
+        fd = os.open(item["path"], os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, item["path"], FILE_ID[unit["kind"]])
+            keys, positions = iomap.read_map(fd, info)
+            lead, k, a = record_coordinates(unit, keys)
+            inside = np.flatnonzero(lead >= 0)
+            if inside.size == 0:
+                continue
+            pick = int(inside[rng.integers(inside.size)])
+            values, _ = iomap.read_vector_records(fd, info, positions[pick : pick + 1], unit["nev"])
+        finally:
+            os.close(fd)
+        expected = values[0] * (-1 if unit["remove_gamma4"] and item["spin"] >= 2 else 1)
+        spin, sink_spin, source_ev = item["spin"], int(a[pick]), int(k[pick])
+        if unit["kind"] == KIND_PERAMBULATORS:
+            stored = dataset[int(lead[pick]), :, source_ev, sink_spin, spin]
+        else:
+            position, gamma = divmod(int(lead[pick]), unit["n_gamma"])
+            stored = dataset[position, gamma, :, source_ev, sink_spin, spin]
+        if not np.array_equal(stored, expected, equal_nan=True):
+            raise ConversionError(f"spot check: a record of {item['path']} differs in the HDF5 file")
+        checked += 1
+    return checked
+
+
+def finalize_unit(unit: dict, manifest: dict, h5py) -> str:
+    """Finish one unit whose tasks all succeeded: check it, complete its metadata, move it to its final name.
+
+    Returns a note for the summary (e.g. about the eigenvalues). Raises ConversionError (or OSError) on failure;
+    the caller then removes the temporary file.
+    """
+    temp, note = unit["temp"], ""
+    rng = np.random.default_rng(1000 + unit["id"])  # seeded: the same records are checked every time
+    with h5py.File(temp, "r+") as handle:
+        dataset = handle[unit["dataset"]]
+        if dataset.id.get_offset() != unit["dataset_offset"]:
+            raise ConversionError(f"{temp}: the data set is no longer where it was written")
+        handle.attrs["spot_checked_records"] = spot_check(unit, dataset, rng)
+        if unit["kind"] == KIND_EIGENVECTORS:
+            values, reason = parse_eigenvalues(manifest.get("quda_laph_log"), unit["nt"], unit["nev"])
+            if values is not None:
+                handle.create_dataset("eigenvalues", data=values)
+                handle["eigenvalues"].attrs["axes"] = "t, n"
+                handle["eigenvalues"].attrs["source"] = (
+                    f"printed by quda_laph under 'Eigenvalues of -Laplacian:' in {manifest['quda_laph_log']}"
+                )
+                handle.attrs["eigenvalues_available"] = True
+                note = "with eigenvalues"
+            else:
+                handle.attrs["eigenvalues_available"] = False
+                handle.attrs["eigenvalues_note"] = reason
+                note = f"no eigenvalues: {reason}"
+        handle.attrs["converted_at"] = datetime.now().isoformat(timespec="seconds")
+    _fsync_path(temp)
+    # os.replace renames atomically: readers see either the old file (if any) or the complete new one.
+    os.replace(temp, unit["output"])
+    _fsync_path(os.path.dirname(unit["output"]), directory=True)
+    return note
+
+
+def _status_text(unit: dict) -> str:
+    """The summary line's description of a unit's result."""
+    if unit["status"] == "converted":
+        missing = unit["n_missing"]
+        details = "complete" if missing == 0 else f"{missing} of {unit['n_expected']} records missing -> NaN"
+        if unit["kind"] == KIND_EIGENVECTORS:
+            details = f"{unit['nev']} eigenvectors" + (f", {unit['note']}" if unit.get("note") else "")
+        return f"{_size(unit['bytes_out'])}, {details}"
+    return unit["message"]
+
+
+def summarize(plan_data: dict, units: list, reports: list, phases: dict) -> tuple:
+    """Return (text, failed units) of the summary that finalize prints and appends to the run log."""
+    labels = {"converted": "converted", "up_to_date": "up to date", "absent": "absent", "failed": "FAILED"}
+    ok_reports = [record for record in reports if record.get("status") == "ok"]
+    bytes_read = sum(record.get("bytes_read", 0) for record in ok_reports)
+    bytes_written = sum(record.get("bytes_written", 0) for record in ok_reports)
+    fill_seconds = phases.get("fill", 0.0) + phases.get("retry", 0.0)
+    lines = ["", "--- H5 conversion (docs/H5-conversion.md) ---"]
+    if phases.get("started"):
+        lines.append(f"Started    : {phases['started']}")
+    lines.append(f"Manifest   : {plan_data['manifest']}")
+    if phases.get("launcher"):
+        lines.append(f"Launcher   : {phases['launcher']}")
+    timing = ", ".join(f"{name} {phases[name]:.1f}s" for name in ("plan", "fill", "retry", "finalize")
+                       if name in phases)  # fmt: skip
+    total = sum(phases.get(name, 0.0) for name in ("plan", "fill", "retry", "finalize"))
+    lines.append(f"Timings    : {timing}, total {total:.1f}s")
+    rate = f", {bytes_written / fill_seconds / 1e9:.2f} GB/s" if fill_seconds > 0 and bytes_written else ""
+    lines.append(f"Data       : {_size(bytes_read)} read, {_size(bytes_written)} written{rate}")
+    # Per kind: how many files had which outcome, how much was written, and the time the workers spent on it.
+    worker_seconds = {}
+    for record in ok_reports:
+        kind = plan_data["units"][record["unit"]]["kind"]
+        worker_seconds[kind] = worker_seconds.get(kind, 0.0) + record.get("seconds", 0.0)
+    lines.append(f"  {'kind':<18} {'converted':>9} {'up to date':>10} {'absent':>6} {'failed':>6} {'written':>10} "
+                 f"{'worker time':>11}")  # fmt: skip
+    for kind in h5_manifest.KINDS:
+        of_kind = [unit for unit in units if unit["kind"] == kind]
+        if not of_kind:
+            continue
+        count = {status: sum(unit["status"] == status for unit in of_kind) for status in labels}
+        written = sum(unit["bytes_out"] for unit in of_kind if unit["status"] == "converted")
+        lines.append(
+            f"  {kind:<18} {count['converted']:>9} {count['up_to_date']:>10} {count['absent']:>6} "
+            f"{count['failed']:>6} {_size(written):>10} {worker_seconds.get(kind, 0.0):>10.1f}s"
+        )
+    lines.append("Files      :")
+    for unit in units:
+        target = unit["output"] if unit["status"] != "absent" else f"{unit['label']} (optional)"
+        lines.append(f"  {labels[unit['status']]:<10} {target}  ({_status_text(unit)})")
+    failed = [unit for unit in units if unit["status"] == "failed"]
+    if failed:
+        lines.append(f"Status     : FAILED - {len(failed)} of {len(units)} HDF5 file(s) could not be written; the "
+                     "binary files are untouched")  # fmt: skip
+        if phases.get("rerun"):
+            lines.append(f"Rerun      : {phases['rerun']}")
+    else:
+        lines.append("Status     : ok")
+    return "\n".join(lines) + "\n", failed
+
+
+def append_to_run_log(run_log: str, text: str) -> None:
+    """Append `text` to the job's run log, if there is one (best effort: a failure here is only printed)."""
+    if not run_log:
+        return
+    try:
+        with open(run_log, "a") as handle:
+            handle.write(text)
+    except OSError as err:
+        print(f"h5: could not append to the run log {run_log}: {err}", file=sys.stderr)
+
+
+def finalize(work_dir: str, run_log: str = None) -> int:
+    """Phase 3: finish every unit whose tasks all succeeded, then print and log the summary.
+
+    Returns EXIT_OK if every unit is converted, up to date or optional-and-absent, else EXIT_UNITS_FAILED.
+    """
+    started = time.monotonic()
+    plan_data = load_plan(work_dir)
+    manifest = plan_data["manifest_data"]
+    reports = read_reports(work_dir)
+    ok = {record["task"] for record in reports if record.get("status") == "ok"}
+    errors = {}
+    for record in reports:
+        if record.get("status") == "failed":
+            errors.setdefault(record["unit"], record.get("error", "failed"))
+    h5py = _import_h5py()
+    units = []
+    for unit in plan_data["units"]:
+        unit = dict(unit)
+        if unit["status"] == "convert":
+            unit_tasks = [task for task in plan_data["tasks"] if task["unit"] == unit["id"]]
+            try:
+                if any(task["id"] not in ok for task in unit_tasks):
+                    raise ConversionError(f"a fill task failed: {errors.get(unit['id'], 'it never reported back')}")
+                unit["note"] = finalize_unit(unit, manifest, h5py)
+                unit["status"] = "converted"
+            except Exception as err:  # noqa: BLE001 - this unit failed; the others are finished regardless
+                unit.update(status="failed", message=f"{err}")
+                if os.path.exists(unit.get("temp", "")):
+                    os.remove(unit["temp"])  # a partial file is of no use, and can be large
+        units.append(unit)
+    phases = {}
+    if os.path.exists(os.path.join(work_dir, PHASES_FILE)):
+        with open(os.path.join(work_dir, PHASES_FILE)) as handle:
+            phases = json.load(handle)
+    phases.setdefault("plan", plan_data.get("plan_seconds", 0.0))
+    phases["finalize"] = time.monotonic() - started
+    text, failed = summarize(plan_data, units, reports, phases)
+    print(text, end="", flush=True)
+    with open(os.path.join(work_dir, SUMMARY_FILE), "w") as handle:
+        handle.write(text)
+    append_to_run_log(run_log, text)
+    return EXIT_UNITS_FAILED if failed else EXIT_OK
+
+
+# =================================================================================================================
+# The orchestrator: all three phases, with srun or local processes
+# =================================================================================================================
+
+
+def _in_slurm_allocation() -> bool:
+    """True inside a SLURM job (or allocation) with srun available: the phases then run as srun steps.
+
+    shutil.which() looks the program up on PATH, like the shell does.
+    """
+    return bool(os.environ.get("SLURM_JOB_ID")) and shutil.which("srun") is not None
+
+
+def orchestrate(manifest_path: str, script: str, work_dir: str = None, launcher: str = "auto",
+                tasks_per_node: int = 16, workers: int = None, force: bool = False,
+                max_task_bytes: int = DEFAULT_MAX_TASK_BYTES, run_log: str = None) -> int:
+    """Run the whole conversion of one manifest: plan, fill (with one retry of failed tasks), finalize.
+
+    Args:
+        manifest_path: the job's manifest (written by the job script from scripts/h5_manifest.py's JSON).
+        script: quda-laph-run/convert_to_h5.py, which every phase is started with (as a new process).
+        work_dir: the work directory; by default the manifest's folder.
+        launcher: "srun" (phases as srun job steps: fill over every node of the allocation), "local" (processes
+            on this machine) or "auto" (srun inside a SLURM job, else local).
+        tasks_per_node: fill workers per node with srun.
+        workers: fill workers with the local launcher (default: the number of CPUs, at most 8).
+        force: convert even the units whose HDF5 file is up to date (or comes from another stub).
+        max_task_bytes: the memory bound of one task.
+        run_log: the job's run log, which finalize appends its summary to.
+
+    This function itself imports neither h5py nor anything that starts MPI: inside a SLURM job, only the srun steps
+    do. It returns the exit code of the conversion (see the module docstring).
+    """
+    started_wall = datetime.now()
+    work_dir = os.path.abspath(work_dir or os.path.dirname(os.path.abspath(manifest_path)))
+    os.makedirs(work_dir, exist_ok=True)
+    if launcher == "auto":
+        launcher = "srun" if _in_slurm_allocation() else "local"
+    python = [sys.executable, "-B", script]  # -B: no __pycache__ folders written into the repository by the jobs
+    if launcher == "srun":
+        nodes = int(os.environ.get("SLURM_JOB_NUM_NODES", "1"))
+        cpus = int(os.environ.get("SLURM_CPUS_ON_NODE", str(tasks_per_node)))
+        per_node = max(1, min(tasks_per_node, cpus))
+        nworkers = nodes * per_node
+        # One srun step per phase. --wait=0: no time limit for the other tasks once one has ended (a worker with
+        # no tasks ends at once). --kill-on-bad-exit=0: a failing worker does not stop the others.
+        single = ["srun", "--nodes=1", "--ntasks=1", "--wait=0", "--kill-on-bad-exit=0"]
+        fill_step = ["srun", f"--nodes={nodes}", f"--ntasks={nworkers}", f"--ntasks-per-node={per_node}",
+                     f"--cpus-per-task={max(1, cpus // per_node)}", "--wait=0", "--kill-on-bad-exit=0"]  # fmt: skip
+        description = f"srun - {nodes} node(s) x {per_node} worker(s) = {nworkers} fill worker(s)"
+    else:
+        nworkers = workers or min(8, os.cpu_count() or 1)
+        single, fill_step = [], None
+        description = f"local - {nworkers} fill worker process(es)"
+    print(f"h5 conversion: {description}; work directory {work_dir}", flush=True)
+    rerun = f"{sys.executable} {script} run --manifest {manifest_path}"
+    phases = {"started": started_wall.strftime("%Y-%m-%d %H:%M:%S"), "launcher": description, "rerun": rerun}
+
+    def timed(name: str, command: list) -> int:
+        begin = time.monotonic()
+        code = subprocess.run(command).returncode
+        phases[name] = phases.get(name, 0.0) + time.monotonic() - begin
+        return code
+
+    def give_up(message: str) -> int:
+        text = (f"\n--- H5 conversion (docs/H5-conversion.md) ---\nStatus     : FAILED - {message}; the binary files "
+                f"are untouched\nRerun      : {rerun}\n")  # fmt: skip
+        print(text, end="", file=sys.stderr, flush=True)
+        append_to_run_log(run_log, text)
+        return EXIT_ERROR
+
+    plan_command = ["plan", "--manifest", os.path.abspath(manifest_path), "--work-dir", work_dir,
+                    "--workers", str(nworkers), "--max-task-bytes", str(max_task_bytes)]  # fmt: skip
+    if force:
+        plan_command.append("--force")
+    if timed("plan", single + python + plan_command) != EXIT_OK:
+        return give_up("the plan phase failed (see the messages above)")
+    tasks = load_plan(work_dir)["tasks"]
+    if tasks:
+        fill_command = python + ["fill", "--work-dir", work_dir]
+        if fill_step is not None:
+            timed("fill", fill_step + fill_command)
+        else:
+            begin = time.monotonic()
+            processes = [subprocess.Popen(fill_command + ["--rank", str(rank), "--workers", str(nworkers)])
+                         for rank in range(nworkers)]  # fmt: skip
+            for process in processes:
+                process.wait()
+            phases["fill"] = time.monotonic() - begin
+        # Tasks without an "ok" report (failed, or their worker died): one more try, in a single process.
+        if len(ok_task_ids(work_dir)) < len(tasks):
+            timed("retry", single + python + ["fill", "--work-dir", work_dir, "--retry"])
+    _write_json(os.path.join(work_dir, PHASES_FILE), phases)
+    finalize_command = ["finalize", "--work-dir", work_dir] + (["--run-log", run_log] if run_log else [])
+    code = subprocess.run(single + python + finalize_command).returncode
+    if code not in (EXIT_OK, EXIT_UNITS_FAILED):
+        return give_up(f"the finalize phase failed (exit code {code})")
+    return code

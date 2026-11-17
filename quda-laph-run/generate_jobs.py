@@ -48,6 +48,13 @@ scripts/path_policy.py and docs/The-run_details-yaml.md.
 The perambulator tasks compute the full set unless the yaml's top-level testing_mode is true, which allows subsets
 (and is refused in production mode); the script prints the mode and warns when it is on - see
 docs/The-run_details-yaml.md#testing-mode.
+
+With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
+perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
+perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the job's nodes.
+What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
+script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
+batch will write - see docs/H5-conversion.md.
 """
 import argparse
 import getpass
@@ -58,7 +65,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import path_policy, render, repo_paths, schema
+from scripts import h5_manifest, path_policy, render, repo_paths, schema
 
 HERE = Path(__file__).resolve().parent
 
@@ -205,13 +212,15 @@ class GeneratedFile:
     link_name: str
 
 
-def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at) -> list:
+def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
+                     manifest) -> list:  # fmt: skip
     """Render the 3 files of one job and return them as GeneratedFile objects, without writing anything.
 
     `resolved` is path_policy.resolve_job()'s result for this job: every file is rendered from its filled-in config
     and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. The submit
     script creates the relative folders inside the run directory `run_dir`. `generated_at` is recorded in the run
-    log.
+    log. `manifest` is the job's HDF5 conversion manifest (h5_manifest.build_manifest()), or None: with one, the
+    SLURM script converts the job's output to HDF5 after quda_laph.
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
     job_files = resolved.job_files
@@ -241,6 +250,7 @@ def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yam
                 yaml_path,
                 job_files=job_files,
                 run_package_dir=HERE,
+                h5_manifest=manifest,
             ),
             executable=True,
             link_name=schema.sh_filename(name),
@@ -327,6 +337,10 @@ def main():
     print(f"Testing mode: {'on' if testing else 'off'}")
     if testing:
         warn_testing_mode()
+    # The top-level h5_conversion (default on, always on in production: validate_config() makes sure of that).
+    converting = schema.h5_conversion(config) and any(
+        job["type"] in path_policy.H5_CONVERTED_JOB_TYPES for job in config["jobs"]
+    )
     warn_if_other_user(config)
 
     job_templates = config["jobs"]
@@ -341,6 +355,22 @@ def main():
             resolved_job = path_policy.resolve_job(config, job, cfg, generated_at, where=f"jobs[{index}]")
             resolved.append((cfg, job, name, resolved_job))
     resolved_jobs = [resolved_job for _, _, _, resolved_job in resolved]
+
+    # What each job converts to HDF5 at its end (None for jobs that convert nothing). The run directory, shared by
+    # all job types of a config, is built from the filled-in output_dir, so it holds this run's {date}/{timestamp};
+    # relative stubs are relative to it.
+    manifests = {}
+    for cfg, _, name, resolved_job in resolved:
+        run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
+        try:
+            manifests[name] = h5_manifest.build_manifest(resolved_job, name, run_dir.resolve())
+        except h5_manifest.H5ManifestError as err:
+            fail(yaml_path, f"{err} - see docs/H5-conversion.md")
+    if converting:
+        count, total = h5_manifest.total_output_bytes(list(manifests.values()))
+        print(f"H5 conversion: on - {count} HDF5 file(s) of about {total / 1e9:.2f} GB in total for this batch")
+    else:
+        print("H5 conversion: off")
 
     # Pre-flight: capability checks, inputs, overwrite confirmations - before writing anything.
     # Whether the build supports a job depends only on the job's type, not on the config
@@ -362,6 +392,19 @@ def main():
             yaml_path,
             f"{len(collisions)} job file(s) would be shared by several jobs or files:{listing}\n"
             "Put {cfg} and {job} into the job files' paths of `paths` (as their defaults do).",
+        )
+
+    # Two jobs (of any configs) whose conversions would write the same HDF5 file from different binary files: one
+    # would overwrite the other's. The same file from the same binary files is fine (e.g. the eigenvectors of the
+    # perams and the gen_perams job of a config: the second job finds the file up to date).
+    h5_collisions = h5_manifest.colliding_outputs(list(manifests.values()))
+    if h5_collisions:
+        listing = "".join(f"\n  - {path}, from: {'; '.join(users)}" for path, users in h5_collisions)
+        fail(
+            yaml_path,
+            f"{len(h5_collisions)} HDF5 file(s) would be written from different binary files:{listing}\n"
+            "Put {cfg}, {tsrc}, {tsnk} (or {job}) into the HDF5 paths of `paths`, or use the same file list for "
+            "these jobs - see docs/H5-conversion.md.",
         )
 
     # Every job reads its gauge configuration: a missing one would only fail after the queue wait. (A relative
@@ -394,7 +437,8 @@ def main():
         # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
-        files = render_job_files(resolved_job, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at)
+        files = render_job_files(resolved_job, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
+                                 manifests[name])  # fmt: skip
         rendered.append((name, jobs_root / name, files))
 
     # The folders the jobs write into: paths.output_dir, the folders of the job files, and those of the absolute

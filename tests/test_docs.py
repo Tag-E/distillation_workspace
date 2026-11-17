@@ -60,6 +60,7 @@ SCRIPTS = {
     "clean-quda-laph.sh": ROOT / "quda-laph-build" / "clean-quda-laph.sh",
     "generate_jobs.py": ROOT / "quda-laph-run" / "generate_jobs.py",
     "run_jobs.py": ROOT / "quda-laph-run" / "run_jobs.py",
+    "convert_to_h5.py": ROOT / "quda-laph-run" / "convert_to_h5.py",
     "test_render.py": ROOT / "quda-laph-run" / "tests" / "test_render.py",
 }
 
@@ -72,12 +73,12 @@ SCRIPT_RE = re.compile(r"(?<![\w-])(" + "|".join(re.escape(name) for name in SCR
 # "-" inside words and paths, e.g. the "-checkout" of "quda_laph-checkout".
 OPTION_RE = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
 
-# Long options of other programs that the documentation names on their own (sbatch, srun, pip, git, cmake,
-# nvidia-smi, sacct, ...). An option written alone in inline code, e.g. `--overwrite`, must be either an option of
+# Long options of other programs that the documentation names on their own (sbatch, srun, pip, git, cmake, the
+# reference converters of quda_laph_conversion, nvidia-smi, sacct, ...). An option written alone in inline code, e.g. `--overwrite`, must be either an option of
 # one of SCRIPTS or one of these.
 EXTERNAL_LONG_OPTIONS = {
-    "--account", "--build", "--chdir", "--dependency", "--depth", "--force", "--format", "--gres", "--install",
-    "--mail-type", "--mail-user", "--output", "--parallel", "--parsable", "--partition", "--query-gpu",
+    "--account", "--build", "--chdir", "--dependency", "--depth", "--force", "--format", "--gres", "--h5-dir",
+    "--install", "--mail-type", "--mail-user", "--output", "--parallel", "--parsable", "--partition", "--query-gpu",
     "--signal", "--target", "--upgrade", "--user",
 }  # fmt: skip
 

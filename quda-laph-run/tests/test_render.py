@@ -57,7 +57,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 RUN_PACKAGE_DIR = TESTS_DIR.parent
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
-from scripts import path_policy, repo_paths, schema  # noqa: E402  (import after the sys.path change above)
+from scripts import h5_manifest, path_policy, repo_paths, schema  # noqa: E402  (import after the sys.path change)
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GOLDEN_DIR = TESTS_DIR / "golden"
@@ -141,6 +141,9 @@ def render_case(fixture: str, variant: str, backend) -> str:
             with contextlib.redirect_stderr(warnings):
                 xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg, variant)
 
+            # The job's HDF5 conversion manifest (None for checks/merge jobs), built as generate_jobs.py does; it
+            # ends up in the SLURM script, so the golden files pin it too.
+            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs)
             slurm_text = backend.render_slurm_script(
                 resolved.job,
                 config["cluster"],
@@ -153,6 +156,7 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 yaml_path,
                 job_files=resolved.job_files,
                 run_package_dir=run_package_dir,
+                h5_manifest=manifest,
             )
             submit_text = backend.render_submit_script(
                 resolved=resolved,

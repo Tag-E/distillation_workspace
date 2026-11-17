@@ -18,9 +18,43 @@ REQUIRED_CLUSTER_KEYS = ["account", "partition", "userid"]
 # The keys of `paths` every yaml must have. homefolder is the folder {homefolder} stands for; production (true or
 # false) switches the production layout of scripts/path_policy.py on or off. The config numbers (cfg or
 # cfg_range) are checked separately, by resolve_cfg_list(). The six job-file keys (input_xml_file,
-# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) are optional: their
-# defaults are in path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them.
+# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) and the three HDF5 output
+# keys (h5_eigenvectors_file, h5_perambulators_file, h5_gen_perambulators_file) are optional: their defaults are in
+# path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them.
 REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "production"]
+
+# The optional cluster keys of the HDF5 conversion (see docs/H5-conversion.md):
+#   h5_modules          the environment modules the conversion step loads after quda_laph has finished, to get a
+#                       Python with numpy and h5py on the compute nodes (the job script starts from `module --force
+#                       purge`, see quda-laph-build/aux_scripts/setup_env.sh). The JSC module names by default.
+#   h5_tasks_per_node   how many converter processes run on each node of the job's allocation.
+DEFAULT_H5_MODULES = ("Python", "SciPy-bundle", "h5py")
+DEFAULT_H5_TASKS_PER_NODE = 16
+# A module name such as "h5py", "SciPy-bundle/2025.06" or "Python/3.13.5": letters, digits and . _ + - /. They go
+# into a line of the generated job script, so nothing the shell would interpret is allowed.
+_MODULE_NAME_RE = re.compile(r"[A-Za-z0-9_.+/-]+")
+
+
+def h5_conversion(config: dict) -> bool:
+    """Return the yaml's top-level `h5_conversion` switch: optional, default TRUE.
+
+    With it on, every perams and gen_perams job converts the binary files it wrote (eigenvectors, perambulators,
+    generalized perambulators) to HDF5 as soon as quda_laph is done, in the same SLURM job (scripts/h5_convert.py,
+    docs/H5-conversion.md). It may only be switched off outside production. The default itself lives in
+    scripts/path_policy.py:h5_conversion_on(), which the path rules need too; this is its name for the other
+    modules. Only call it on a yaml that passed validate_config(), which makes sure the value is a real boolean.
+    """
+    return path_policy.h5_conversion_on(config)
+
+
+def h5_modules(cluster: dict) -> list:
+    """Return the modules the conversion step loads: cluster.h5_modules, or DEFAULT_H5_MODULES."""
+    return list(cluster.get("h5_modules", DEFAULT_H5_MODULES))
+
+
+def h5_tasks_per_node(cluster: dict) -> int:
+    """Return the number of converter processes per node: cluster.h5_tasks_per_node, or DEFAULT_H5_TASKS_PER_NODE."""
+    return cluster.get("h5_tasks_per_node", DEFAULT_H5_TASKS_PER_NODE)
 
 # The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
 # yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
@@ -393,6 +427,29 @@ def _validate_cluster_userid(config: dict, yaml_path: Path) -> None:
         )
 
 
+def _validate_h5_cluster_keys(config: dict, yaml_path: Path) -> None:
+    """Fail unless the optional cluster keys of the HDF5 conversion, when given, are usable.
+
+    cluster.h5_modules must be a non-empty list of module names (_MODULE_NAME_RE: they are written into a line of
+    the job script), cluster.h5_tasks_per_node a positive integer. Both are checked whether or not a job converts,
+    so that a wrong value never waits for the day it is used.
+    """
+    cluster = config["cluster"]
+    if "h5_modules" in cluster:
+        modules = cluster["h5_modules"]
+        if not isinstance(modules, list) or not modules:
+            _fail(yaml_path, f"cluster.h5_modules must be a non-empty list of module names, got {modules!r}")
+        for k, module in enumerate(modules):
+            if not isinstance(module, str) or not _MODULE_NAME_RE.fullmatch(module):
+                _fail(
+                    yaml_path,
+                    f"cluster.h5_modules[{k}] must be a module name such as \"h5py\" or \"Python/3.13.5\" (letters, "
+                    f"digits, '.', '_', '+', '-' and '/'), got {module!r}",
+                )
+    if "h5_tasks_per_node" in cluster:
+        _require_positive_int(cluster["h5_tasks_per_node"], "cluster.h5_tasks_per_node", yaml_path)
+
+
 def _validate_paths(config: dict, yaml_path: Path) -> None:
     """Check every path of the yaml against the rules of scripts/path_policy.py.
 
@@ -406,7 +463,8 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
       - paths.slurm_out_file (or its default) can be written into #SBATCH --output (path_policy.check_job_files());
       - with paths.production true, the production layout and job types (path_policy.check_production()).
     The first problem is reported through _fail(), like every other check of this module. The six job-file keys
-    of `paths` are optional: a key that is left out is checked with its default value.
+    of `paths` are optional: a key that is left out is checked with its default value. So are the three HDF5 output
+    keys, which are only checked (and used) while some job converts to HDF5 (path_policy.h5_paths_active()).
     """
     try:
         for path_field in path_policy.iter_path_fields(config):
@@ -877,6 +935,36 @@ def _default_insertion_gammas() -> tuple:
 DEFAULT_INSERTION_GAMMAS = _default_insertion_gammas()
 
 
+def insertion_gamma_names(computation_set: dict) -> list:
+    """Return the canonical names of the Dirac matrices a validated gen_perams computation_set inserts, in the
+    order of their gamma index g: its insertion_gammas (canonicalized, e.g. "gamma0 gamma5" -> "gamma4 gamma5"),
+    or the 16 DEFAULT_INSERTION_GAMMAS when the key is absent. These are the names quda_laph writes into the
+    <InsertionGammas> header of the output files; scripts/h5_manifest.py records them for the HDF5 conversion.
+    Only for a computation_set that passed validate_config() (an invalid name would stop the program).
+    """
+    if "insertion_gammas" not in computation_set:
+        return list(DEFAULT_INSERTION_GAMMAS)
+    where, yaml_path = "computation_set.insertion_gammas", Path("<validated yaml>")
+    return [_canonical_gamma_name(name, where, yaml_path) for name in computation_set["insertion_gammas"]]
+
+
+def insertion_times_of(computation: dict) -> list:
+    """Return the sorted insertion times of one validated gen_perams computation, as quda_laph computes them.
+
+    An explicit insertion_times list (repeats count once), an inclusive insertion_time_min..insertion_time_max
+    range, or - the default - every time from min(source_time, sink_time) to max(source_time, sink_time), both
+    included, without wrap-around (also for a backward computation, sink_time < source_time). So the default has
+    |sink_time - source_time| + 1 times. Only for a computation that passed validate_config().
+    """
+    if "insertion_times" in computation:
+        return sorted(set(computation["insertion_times"]))
+    if "insertion_time_min" in computation:
+        return list(range(computation["insertion_time_min"], computation["insertion_time_max"] + 1))
+    low = min(computation["source_time"], computation["sink_time"])
+    high = max(computation["source_time"], computation["sink_time"])
+    return list(range(low, high + 1))
+
+
 def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool) -> None:
     """Validate one gen_perams `computations` entry (one <Computation> in the XML).
 
@@ -1163,8 +1251,9 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     block when a perams or gen_perams job needs it), that cluster.account names a real budget
     (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), that
     cluster.userid is a login name, that paths.production and the optional testing_mode are
-    booleans and not both true, the lattice extents and number of LapH eigenvectors, each job's
-    slurm block and task parameters (per job type - including, for perams and gen_perams, that
+    booleans and not both true, that the optional h5_conversion is a boolean and true in
+    production (and the optional cluster keys of the HDF5 conversion), the lattice extents and
+    number of LapH eigenvectors, each job's slurm block and task parameters (per job type - including, for perams and gen_perams, that
     only testing mode selects less than the full set; see _require_full_unless_testing()),
     every path and its placeholders - and, in production, the production layout (see
     _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
@@ -1191,6 +1280,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     # can neither generate nor submit jobs.
     _validate_cluster_account(config, yaml_path)
     _validate_cluster_userid(config, yaml_path)
+    _validate_h5_cluster_keys(config, yaml_path)
     # Only the presence of the path keys here; their content is checked by _validate_paths() at
     # the end, once the job keys it also looks at are known to exist.
     for key in REQUIRED_PATHS_KEYS:
@@ -1214,6 +1304,18 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             yaml_path,
             "paths.production is true, so testing_mode must be false: production runs compute the full set of "
             "(generalized) perambulators - see docs/The-run_details-yaml.md#production-mode",
+        )
+    # The top-level h5_conversion (optional, default TRUE - see h5_conversion()): whether perams and gen_perams jobs
+    # convert their binary output to HDF5 at the end. A real yaml boolean for the same reason as the two above. In
+    # production the conversion is mandatory, so that every production data set exists in HDF5 too.
+    h5 = config.get("h5_conversion", True)
+    if not isinstance(h5, bool):
+        _fail(yaml_path, f"h5_conversion must be a boolean (true/false), got {h5!r}")
+    if production and not h5:
+        _fail(
+            yaml_path,
+            "paths.production is true, so h5_conversion must be true (or left out): production jobs always convert "
+            "their output to HDF5 - see docs/The-run_details-yaml.md#production-mode",
         )
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)

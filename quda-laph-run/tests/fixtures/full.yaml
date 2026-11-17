@@ -48,6 +48,11 @@ paths:
   slurm_out_file: "/fake/scratch/full/cfg{cfg:04d}/{job}_cfg{cfg:04d}.out"
   quda_laph_log_file: "/fake/scratch/full/cfg{cfg:04d}/{job}_cfg{cfg:04d}.log"
   run_log_stub: "/fake/scratch/full/run_logs/{job}_cfg{cfg:04d}"
+  # The HDF5 conversion (h5_conversion is on by default): the eigenvectors and generalized perambulators go to their
+  # default paths, under the home folder. The perambulators need {job}: the perams job and the gen_perams job both
+  # compute source time 12, into two different file lists (quark_perambs_{cfg} and quark_perambs_from_gen_{cfg}),
+  # and the default path would make them write the same HDF5 file (generate_jobs.py refuses that).
+  h5_perambulators_file: "{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/{job}/perambulator_tsrc{tsrc}_cfg{cfg}.h5"
   cfg_range: {min: 2000, max: 2008, step: 4}   # -> 2000, 2004
 
 ensemble:

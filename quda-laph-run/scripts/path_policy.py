@@ -12,7 +12,9 @@ and everything the tools do with paths goes through it:
         {account}        cluster.account
         {userid}         cluster.userid
         {ensemble_name}  ensemble.name
-        {job}            the job's name: its `name` key, or its `type` (only in the job-file paths, see below)
+        {job}            the job's name: its `name` key, or its `type` (only in the job-file paths and the HDF5
+                         output paths, see below)
+        {tsrc}, {tsnk}   the source and sink time of one HDF5 output file (only in the HDF5 output paths)
 
     {date} and {timestamp} are taken ONCE per run of generate_jobs.py, so every job of a batch gets the same value.
     check_field() decides which placeholders each field may use, and rejects any other use of curly braces up
@@ -25,22 +27,33 @@ and everything the tools do with paths goes through it:
     PRODUCTION_LAYOUT entry as its default (PathField.value), so a yaml without them follows the production layout.
     They must be absolute, since generate_jobs.py writes them before the run directory exists.
 
+  - **HDF5 output files.** With the yaml's top-level h5_conversion true (the default), every perams and gen_perams
+    job converts its binary output to HDF5 when quda_laph is done (scripts/h5_convert.py, docs/H5-conversion.md).
+    Three optional keys of `paths` say where the HDF5 files go (H5_FIELDS): one file per eigenvector set, per
+    perambulator source time {tsrc} and per generalized-perambulator pair ({tsrc}, {tsnk}). Like the job files,
+    a key that is left out gets its PRODUCTION_LAYOUT entry as its default. Their {tsrc} and {tsnk} are filled in
+    per file by scripts/h5_manifest.py, not by resolve_job(), which leaves them in place (ResolvedJob.h5_paths).
+    The fields only exist while some job converts (h5_paths_active()): with h5_conversion false, or without a
+    perams or gen_perams job, the keys are ignored. They must be absolute and end in ".h5".
+
   - **Folders.** quda_laph does not create folders: a stub such as /data/eigvecs/2000/eigenvector only works if
     /data/eigvecs/2000/ exists when the job runs. So generate_jobs.py creates the folder of every ABSOLUTE path a
     job writes to, the job files included (directories_to_create(), create_directories()), and submit_job.sh
     creates the folder of every RELATIVE one inside the run directory (relative paths are relative to the run
     directory, where the job runs). The gauge configuration, which a job only reads, must already exist
-    (missing_gauge_configs()).
+    (missing_gauge_configs()). The folders of the HDF5 output files are created by the converter itself, when the
+    job runs, since one HDF5 path stands for many folders (one per {tsrc}, ...).
 
   - **Production layout.** With paths.production true, every path a job writes - the run directories
-    (paths.output_dir), the smeared gauge field, the eigenvectors, the (generalized) perambulators and the job
-    files - and the home folder they are built on must follow PRODUCTION_LAYOUT below. Only the inputs, which a job
+    (paths.output_dir), the smeared gauge field, the eigenvectors, the (generalized) perambulators, their HDF5
+    files and the job files - and the home folder they are built on must follow PRODUCTION_LAYOUT below. Only the inputs, which a job
     only reads, are left free: that is paths.gauge_config_file. Only the job types in PRODUCTION_JOB_TYPES are
     allowed (check_production()).
 
-How the path fields are described: PATHS_FIELDS (the `paths` section) and JOB_PATH_FIELDS (per job type) list each
-one with its *content* (what the files hold, e.g. "perambulators") and its *access* (whether a job READs or
-WRITEs it). iter_path_fields() walks these tables over a loaded yaml. A new path key is added by adding one line
+How the path fields are described: PATHS_FIELDS (the `paths` section), H5_FIELDS (the HDF5 output files, also in
+`paths`) and JOB_PATH_FIELDS (per job type) list each one with its *content* (what the files hold, e.g.
+"perambulators") and its *access* (whether a job READs or WRITEs it). iter_path_fields() walks these tables over a
+loaded yaml. A new path key is added by adding one line
 to a table; the templates then receive it already filled in (resolve_job()).
 
 This module is pure Python with no import of the other modules of the package: scripts/schema.py imports it for the
@@ -63,11 +76,12 @@ from pathlib import Path
 # kind, then its ensemble, then its config number:
 #
 #   {homefolder}/binary_data/<kind>/<ensemble>/<cfg>/<name>_ens<ensemble>_cfg<cfg>...   quda_laph's binary data
+#   {homefolder}/h5_data/<kind>/[tsrc<t>/[tsnk<t>/]]<ensemble>/<cfg>/<name>_...h5       its HDF5 conversion
 #   {homefolder}/run_folders/<ensemble>/cfg<NNNN>/                                       the run directories
 #   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_<kind>...                              the files of each job
 #
 # The binary data repeats the ensemble and the config number in the file names, so that a file still says what it
-# holds once it is copied out of its folder.
+# holds once it is copied out of its folder; the HDF5 files repeat the source (and sink) time too.
 #
 # With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
 # key of this table must resolve to the same path as the template given here. Every path a production job writes
@@ -80,10 +94,11 @@ from pathlib import Path
 # "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same path
 # spelled out in full, but must keep {cfg} exactly where the template has it.
 #
-# The entries of the six job files (input_xml ... run_log) are also their DEFAULTS, in production or not: a yaml
-# that leaves out e.g. paths.input_xml_file gets the path given here (see JOB_FILE_FIELDS and PathField.value).
-# Editing one of them therefore also moves the files of every yaml that relies on the default. The other entries
-# have no such role: their yaml keys are required, in production too.
+# The entries of the six job files (input_xml ... run_log) and of the three HDF5 outputs (h5_eigenvectors ...
+# h5_gen_perambulators) are also their DEFAULTS, in production or not: a yaml that leaves out e.g.
+# paths.input_xml_file gets the path given here (see JOB_FILE_FIELDS, H5_FIELDS and PathField.value). Editing one
+# of them therefore also moves the files of every yaml that relies on the default. The other entries have no such
+# role: their yaml keys are required, in production too.
 #
 # To change the layout, edit the strings below. Then update the table in
 # docs/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
@@ -115,6 +130,22 @@ PRODUCTION_LAYOUT = {
         "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/"
         "gen_perambulator_ens{ensemble_name}_cfg{cfg}"
     ),
+    # The HDF5 files the conversion at the end of each perams and gen_perams job writes (scripts/h5_convert.py,
+    # docs/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_perambulators_file and
+    # h5_gen_perambulators_file. One file per eigenvector set (config), per perambulator source time {tsrc} and per
+    # generalized-perambulator pair of source time {tsrc} and sink time {tsnk}; the folders are sorted by the
+    # source (and sink) time first, so that one source time of every ensemble and config is found in one place.
+    "h5_eigenvectors": (
+        "{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    ),
+    "h5_perambulators": (
+        "{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/"
+        "perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+    ),
+    "h5_gen_perambulators": (
+        "{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/"
+        "gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
+    ),
     # The files of each job (one per config number and job, told apart by {cfg} and {job}), each kind in a folder
     # of its own and one sub-folder per ensemble. Keys of `paths`: input_xml_file, submit_script_file,
     # slurm_job_file, slurm_out_file, quda_laph_log_file and run_log_stub.
@@ -133,6 +164,33 @@ PRODUCTION_LAYOUT = {
 # Job types allowed in a production yaml. checks and merge jobs are refused: production perambulators are only
 # ever written to the single file list of PRODUCTION_LAYOUT["perambulators"], which leaves nothing to merge.
 PRODUCTION_JOB_TYPES = ("perams", "gen_perams")
+
+# The job types whose binary output is converted to HDF5 at the end of the job (when h5_conversion is on): the ones
+# that compute eigenvectors and (generalized) perambulators. checks jobs write no data, and merge jobs only regroup
+# perambulator files that their perams jobs converted already.
+H5_CONVERTED_JOB_TYPES = ("perams", "gen_perams")
+
+
+def h5_conversion_on(config: dict) -> bool:
+    """Return the yaml's top-level `h5_conversion` switch: optional, default TRUE.
+
+    This is the one place where the default lives: scripts/schema.py (which checks that the value is a boolean, and
+    true in production), generate_jobs.py and the field tables below all read the switch through this function.
+    """
+    return config.get("h5_conversion", True)
+
+
+def h5_paths_active(config: dict) -> bool:
+    """True if some job of the yaml converts its output to HDF5, so that the HDF5 path keys of `paths` are used.
+
+    That needs h5_conversion on and at least one job of a type in H5_CONVERTED_JOB_TYPES. Otherwise the three keys
+    are not path fields at all (iter_path_fields() skips them): they are neither checked nor filled in, so e.g. a
+    yaml with only checks jobs, or with h5_conversion false, is not bound by their rules.
+    """
+    jobs = config.get("jobs") or []
+    return h5_conversion_on(config) and any(
+        isinstance(job, dict) and job.get("type") in H5_CONVERTED_JOB_TYPES for job in jobs
+    )
 
 
 # =================================================================================================================
@@ -155,7 +213,18 @@ PLACEHOLDERS = {
     "userid": "cluster.userid",
     "ensemble_name": "ensemble.name",
     "job": "the job's name (its `name`, or its `type`)",
+    "tsrc": "the source time of one HDF5 output file",
+    "tsnk": "the sink time of one HDF5 output file",
 }
+
+# The placeholders that stand for a property of ONE output file of the HDF5 conversion, not of the job: a job writes
+# one perambulator HDF5 file per source time, so its path must contain {tsrc}. They are only allowed in the HDF5
+# output paths that require them (FieldSpec.required_placeholders), and are filled in per file by
+# scripts/h5_manifest.py; resolve_job() leaves them in place. Like {cfg}, they may have an integer format spec.
+UNIT_PLACEHOLDERS = ("tsrc", "tsnk")
+
+# The placeholders that may carry a format spec (e.g. {cfg:04d}): the integer ones.
+INTEGER_PLACEHOLDERS = ("cfg",) + UNIT_PLACEHOLDERS
 
 # The placeholders that depend on the clock. A path that a job only READS may not use them: the run of
 # generate_jobs.py that wrote the files had another time, so such a path could never find them.
@@ -285,13 +354,21 @@ FOLDER = "folder"  # a folder itself
 class FieldSpec:
     """One path key of the yaml, as listed in PATHS_FIELDS and JOB_PATH_FIELDS.
 
-    key       dotted key inside its section or job; "name[]" means every entry of the list `name`
-    content   what the files hold - the key of PRODUCTION_LAYOUT that constrains this field in production
-    access    READ, WRITE or ANCHOR (see above)
-    kind      FILE or FOLDER (see above)
-    job_file  True for the six keys of `paths` that name the files of one job (JOB_FILE_FIELDS). These are the
-              only optional path keys: when one is left out, its PRODUCTION_LAYOUT entry is used instead (see
-              `default`). They are also the only paths that may use {job}, and they must be absolute.
+    key        dotted key inside its section or job; "name[]" means every entry of the list `name`
+    content    what the files hold - the key of PRODUCTION_LAYOUT that constrains this field in production
+    access     READ, WRITE or ANCHOR (see above)
+    kind       FILE or FOLDER (see above)
+    job_file   True for the six keys of `paths` that name the files of one job (JOB_FILE_FIELDS). They may use
+               {job}, and they must be absolute.
+    h5_output  True for the three keys of `paths` that name the HDF5 output files (H5_FIELDS). They may use {job}
+               and the placeholders of `required_placeholders`, and they must be absolute and end in ".h5".
+    required_placeholders
+               placeholders the path must contain, e.g. ("cfg", "tsrc") for the perambulator HDF5 files: without
+               them, the files of different configs (or source times) would overwrite each other. Only these may
+               use the UNIT_PLACEHOLDERS {tsrc} and {tsnk}.
+
+    The job files and the HDF5 output paths are the only OPTIONAL path keys (`optional`): when one is left out,
+    its PRODUCTION_LAYOUT entry is used instead (see `default`). Every other path key is required.
     """
 
     key: str
@@ -299,12 +376,19 @@ class FieldSpec:
     access: str
     kind: str = FILE
     job_file: bool = False
+    h5_output: bool = False
+    required_placeholders: tuple = ()
+
+    @property
+    def optional(self) -> bool:
+        """True if the key may be left out of the yaml (a job file or an HDF5 output path): its default is used."""
+        return self.job_file or self.h5_output
 
     @property
     def default(self):
-        """The value used when the key is not in the yaml: its PRODUCTION_LAYOUT entry for a job file, else None
-        (every other path key is required, which scripts/schema.py checks before any path is looked at)."""
-        return PRODUCTION_LAYOUT[self.content] if self.job_file else None
+        """The value used when the key is not in the yaml: its PRODUCTION_LAYOUT entry for an optional key, else
+        None (every other path key is required, which scripts/schema.py checks before any path is looked at)."""
+        return PRODUCTION_LAYOUT[self.content] if self.optional else None
 
 
 # The six keys of `paths` that say where the files of each job go. Each is resolved once per (config number, job),
@@ -332,6 +416,23 @@ PATHS_FIELDS = (
     FieldSpec("gauge_config_file", "gauge_config", READ, FILE),
     FieldSpec("output_dir", "run_dirs", WRITE, FOLDER),
 ) + JOB_FILE_FIELDS
+
+# The three keys of `paths` that say where the HDF5 conversion of a job's binary output goes (see the module
+# docstring). Kept out of PATHS_FIELDS on purpose: they are path fields only while some job converts
+# (h5_paths_active()), and they hold {tsrc}/{tsnk}, which resolve_job() leaves for scripts/h5_manifest.py to fill
+# in per output file - PATHS_FIELDS are filled in completely. All three are written by the job, so they are WRITE
+# and fixed by the production layout. Each must contain the placeholders that tell its files apart.
+H5_FIELDS = (
+    # One file per config: the LapH eigenvectors of every time slice.
+    FieldSpec("h5_eigenvectors_file", "h5_eigenvectors", WRITE, FILE, h5_output=True,
+              required_placeholders=("cfg",)),  # fmt: skip
+    # One file per config and source time: the perambulator tau(t, tsrc) of every sink time t.
+    FieldSpec("h5_perambulators_file", "h5_perambulators", WRITE, FILE, h5_output=True,
+              required_placeholders=("cfg", "tsrc")),  # fmt: skip
+    # One file per config and (source time, sink time) pair: the generalized perambulators of every insertion time.
+    FieldSpec("h5_gen_perambulators_file", "h5_gen_perambulators", WRITE, FILE, h5_output=True,
+              required_placeholders=("cfg", "tsrc", "tsnk")),  # fmt: skip
+)
 
 # The path keys of each job type. Every key listed here is required by scripts/schema.py's per-type checks, which
 # run before these tables are walked.
@@ -376,8 +477,9 @@ class PathField:
 
     @property
     def is_default(self) -> bool:
-        """True if the key is not in the yaml and its default (a job file's PRODUCTION_LAYOUT entry) is used."""
-        return self.spec.job_file and self.key not in self.parent
+        """True if the key is not in the yaml and its default (the PRODUCTION_LAYOUT entry of a job file or an HDF5
+        output path) is used."""
+        return self.spec.optional and self.key not in self.parent
 
     @property
     def value(self):
@@ -422,10 +524,21 @@ def iter_job_path_fields(job: dict, where: str):
             yield PathField(label, parent, key, spec)
 
 
+def iter_h5_path_fields(config: dict):
+    """Yield a PathField for each HDF5 output path of `paths` (H5_FIELDS) - but only while some job converts to
+    HDF5 (h5_paths_active()): otherwise the keys are not path fields at all, and nothing is yielded."""
+    if not h5_paths_active(config):
+        return
+    for spec in H5_FIELDS:
+        yield PathField(f"paths.{spec.key}", config["paths"], spec.key, spec)
+
+
 def iter_path_fields(config: dict):
-    """Yield a PathField for every path of a validated yaml: first those of `paths`, then those of each job."""
+    """Yield a PathField for every path of a validated yaml: first those of `paths` (with the HDF5 output paths,
+    while they are active), then those of each job."""
     for spec in PATHS_FIELDS:
         yield PathField(f"paths.{spec.key}", config["paths"], spec.key, spec)
+    yield from iter_h5_path_fields(config)
     for index, job in enumerate(config["jobs"]):
         yield from iter_job_path_fields(job, f"jobs[{index}]")
 
@@ -447,9 +560,14 @@ def allowed_placeholders(spec: FieldSpec) -> dict:
                 "this path is only read, and the files were written by an earlier run of generate_jobs.py, at "
                 "another time"
             )
-    if not spec.job_file:
+    if not spec.job_file and not spec.h5_output:
         job_files = ", ".join(f"paths.{job_spec.key}" for job_spec in JOB_FILE_FIELDS)
-        refused["job"] = f"only the paths of the job files may use it ({job_files})"
+        refused["job"] = f"only the paths of the job files may use it ({job_files}), and the HDF5 output paths"
+    for name in UNIT_PLACEHOLDERS:
+        if name not in spec.required_placeholders:
+            # {tsrc} and {tsnk} have a value only per HDF5 output file (scripts/h5_manifest.py).
+            users = ", ".join(f"paths.{h5_spec.key}" for h5_spec in H5_FIELDS if name in h5_spec.required_placeholders)
+            refused[name] = f"it is {PLACEHOLDERS[name]}, filled in only in {users}"
     return refused
 
 
@@ -462,15 +580,19 @@ def check_field(path_field: PathField) -> None:
 
     A path must be a non-empty string without control characters (a newline would break the line of the
     generated shell script it is written into). Curly braces may only enclose a placeholder of PLACEHOLDERS,
-    written {name}; only {cfg} may carry a format spec, e.g. {cfg:04d} for 4-digit zero padding. Everything else
-    that str.format() would accept is refused, because it either failed halfway through generation before
-    ({unknown}, {}, {0}) or cannot be handled consistently: conversions ({cfg!r}), attribute and index access
-    ({cfg.real}, {cfg[0]}), nested specs ({cfg:{w}}) and literal braces ({{ and }}). On top of that:
+    written {name}; only the integer placeholders {cfg}, {tsrc} and {tsnk} may carry a format spec, e.g. {cfg:04d}
+    for 4-digit zero padding. Everything else that str.format() would accept is refused, because it either failed
+    halfway through generation before ({unknown}, {}, {0}) or cannot be handled consistently: conversions
+    ({cfg!r}), attribute and index access ({cfg.real}, {cfg[0]}), nested specs ({cfg:{w}}) and literal braces
+    ({{ and }}). On top of that:
       - allowed_placeholders() removes the placeholders that make no sense in this field;
+      - the placeholders of spec.required_placeholders must be there (the HDF5 output paths: {cfg}, {tsrc}, ...);
       - a FILE may not end in "/" (it must name a file or a stub, not a folder);
       - paths.homefolder must be absolute, and so must the job files: they start with "/" or with {homefolder}
         (itself absolute). generate_jobs.py writes the input XML and the scripts before the run directory exists,
-        so they cannot be relative to it, as the other relative paths are.
+        so they cannot be relative to it, as the other relative paths are;
+      - the HDF5 output paths must be absolute too (one path for every job of the yaml, whatever its run
+        directory), and end in ".h5", so that they can never be mistaken for (or overwrite) a binary file.
     """
     label, value, spec = path_field.description, path_field.value, path_field.spec
     if not isinstance(value, str) or not value.strip():
@@ -501,6 +623,14 @@ def check_field(path_field: PathField) -> None:
             raise PathPolicyError(f"{label} {value!r} may not use {{{name}}}: {refused[name]}")
         if format_spec:
             _check_format_spec(label, value, name, format_spec)
+    used = {name for _, name, _, _ in pieces if name is not None}
+    for name in spec.required_placeholders:
+        if name not in used:
+            raise PathPolicyError(
+                f"{label} {value!r} must contain {{{name}}}: without it, the HDF5 files of different "
+                f"{'config numbers' if name == 'cfg' else 'source times' if name == 'tsrc' else 'sink times'} would "
+                "overwrite each other"
+            )
     if spec.kind == FILE and value.endswith("/"):
         raise PathPolicyError(f"{label} {value!r} ends in '/': it must name a file (or a file stub), not a folder")
     if spec.content == "homefolder" and not os.path.isabs(value):
@@ -510,18 +640,28 @@ def check_field(path_field: PathField) -> None:
             f"{label} must be an absolute path (starting with '/' or '{{homefolder}}'), got {value!r}: "
             "generate_jobs.py writes the job files before the run directory exists, so they cannot be relative to it"
         )
+    if spec.h5_output:
+        if not (os.path.isabs(value) or value.startswith("{homefolder}")):
+            raise PathPolicyError(
+                f"{label} must be an absolute path (starting with '/' or '{{homefolder}}'), got {value!r}: the HDF5 "
+                "files of every job go to the same place, whatever the job's run directory"
+            )
+        if not value.endswith(".h5"):
+            raise PathPolicyError(f"{label} {value!r} must end in '.h5' (it names an HDF5 file)")
 
 
 def _check_format_spec(label: str, value: str, name: str, format_spec: str) -> None:
-    """Raise PathPolicyError unless `format_spec` is a valid format spec of {cfg} (an integer), e.g. "04d"."""
-    if name != "cfg":
-        raise PathPolicyError(f"{label} {value!r}: only {{cfg}} may have a format spec, write {{{name}}}")
+    """Raise PathPolicyError unless `format_spec` is a valid integer format spec (e.g. "04d") of an integer
+    placeholder ({cfg}, {tsrc} or {tsnk}, see INTEGER_PLACEHOLDERS)."""
+    if name not in INTEGER_PLACEHOLDERS:
+        integers = ", ".join("{" + integer + "}" for integer in INTEGER_PLACEHOLDERS)
+        raise PathPolicyError(f"{label} {value!r}: only {integers} may have a format spec, write {{{name}}}")
     if "{" in format_spec:
         raise PathPolicyError(f"{label} {value!r}: nested placeholders in a format spec are not allowed")
     try:
-        format(2000, format_spec)  # what fill() will do with every config number
+        format(2000, format_spec)  # what fill() will do with every config number (or source/sink time)
     except ValueError as err:
-        raise PathPolicyError(f"{label} {value!r}: invalid format spec {format_spec!r} for {{cfg}} ({err})") from err
+        raise PathPolicyError(f"{label} {value!r}: invalid format spec {format_spec!r} for {{{name}}} ({err})") from err
 
 
 def placeholder_users(config: dict) -> dict:
@@ -560,7 +700,8 @@ def check_component_values(config: dict) -> None:
     scripts. So whenever a path uses one of them (see placeholder_users()), its value must pass
     is_safe_path_component(). A placeholder no path uses is not checked, so e.g. an ensemble name with special
     characters stays allowed as long as it only goes into the XML. Note that the default job files use
-    {ensemble_name} and {job}: those two are only free when all six job-file keys are given without them.
+    {ensemble_name} and {job}, and the default HDF5 output paths {ensemble_name}: those two are only free when all
+    six job-file keys (and, while a job converts to HDF5, the three HDF5 keys) are given without them.
     """
     users = placeholder_users(config)
     for name, (section, key) in COMPONENT_PLACEHOLDERS.items():
@@ -663,6 +804,10 @@ class ResolvedJob:
                            submit_job.sh, inside the run directory
     read_absolute_dirs     (label, folder) of the absolute paths the job only reads (checks and merge inputs):
                            generate_jobs.py warns if one does not exist
+    h5_paths               the three HDF5 output paths (key of `paths` -> path), filled in except for {tsrc} and
+                           {tsnk}, which scripts/h5_manifest.py fills in per output file; empty while no job of the
+                           yaml converts to HDF5 (h5_paths_active()). Their folders are created by the converter
+                           when the job runs, so they are in none of the folder lists above.
     """
 
     config: dict
@@ -675,6 +820,7 @@ class ResolvedJob:
     written_absolute_dirs: list = field(default_factory=list)
     written_relative_dirs: list = field(default_factory=list)
     read_absolute_dirs: list = field(default_factory=list)
+    h5_paths: dict = field(default_factory=dict)
 
 
 def resolve_job(config: dict, job: dict, cfg: int, generated_at: datetime, where: str = "job") -> ResolvedJob:
@@ -702,6 +848,14 @@ def resolve_job(config: dict, job: dict, cfg: int, generated_at: datetime, where
     result.job_files = {spec.key: paths[spec.key] for spec in JOB_FILE_FIELDS}
     # The folder of each job file (of the run logs, for the stub); sorted and without repeats, like the lists below.
     result.job_file_dirs = sorted({os.path.dirname(os.path.normpath(path)) for path in result.job_files.values()})
+    # The HDF5 output paths, read from the ORIGINAL yaml (through PathField, for the defaults) and filled in with
+    # substitute(), which keeps {tsrc}/{tsnk}: the only placeholders validate_config() allows to be left.
+    for path_field in iter_h5_path_fields(config):
+        path = substitute(path_field.value, values)
+        left = set(placeholder_names(path)) - set(UNIT_PLACEHOLDERS)
+        if left:  # validate_config() makes this impossible, so it is a bug
+            raise KeyError(f"no value for placeholder(s) {sorted(left)} in path {path_field.value!r}")
+        result.h5_paths[path_field.key] = os.path.normpath(path)
     for path_field in iter_job_path_fields(resolved_job, where):
         path_field.parent[path_field.key] = path = fill(path_field.value, values)
         # The folder the file (or the numbered files of the stub) goes into; "" for a bare file name.

@@ -5,8 +5,9 @@
 # ensemble, then the config number. With production: true, each path below must be exactly the one
 # shown: written with the placeholders as here, or spelled out in full (the same file either way,
 # e.g. /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
-# allowed, and testing_mode must be false.
-# The six job files (paths.input_xml_file ... paths.run_log_stub) also get these paths as their
+# allowed, testing_mode must be false, and h5_conversion true.
+# The six job files (paths.input_xml_file ... paths.run_log_stub) and the three HDF5 files
+# (paths.h5_eigenvectors_file ... paths.h5_gen_perambulators_file) also get these paths as their
 # DEFAULTS whenever their key is left out - in production or not. The other keys are required:
 # write them out, as the jobs of this file do. {job} is the job's `name`, or its type when it has
 # none; the other placeholders are explained in `paths` below.
@@ -24,6 +25,12 @@
 #     {homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}
 # file_list.file_name_stub of gen_perams tasks (the generalized perambulators):
 #     {homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulator_ens{ensemble_name}_cfg{cfg}
+# paths.h5_eigenvectors_file (the HDF5 conversion of the eigenvectors, one file per config):
+#     {homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5
+# paths.h5_perambulators_file (the HDF5 conversion of the perambulators, one file per source time {tsrc}):
+#     {homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5
+# paths.h5_gen_perambulators_file (the HDF5 conversion of the generalized perambulators, one file per pair):
+#     {homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5
 # paths.input_xml_file (the quda_laph input XML):
 #     {homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml
 # paths.submit_script_file (the submit script, linked as jobs/<name>/submit_job.sh):
@@ -78,6 +85,15 @@ verbosity: none
 # the full set. Refused with paths.production: true. See docs/The-run_details-yaml.md#testing-mode.
 testing_mode: false
 
+# Optional, true or false (unquoted), default TRUE; must be true with paths.production: true. With it,
+# every perams and gen_perams job converts the binary files quda_laph wrote into HDF5 files right
+# after quda_laph, in the same SLURM job, on all of its nodes: one file of eigenvectors per config,
+# one perambulator file per source time, one generalized-perambulator file per (source, sink) pair,
+# at the paths.h5_* paths below. The timings go into the job's run log, and the job fails if the
+# conversion fails (the binary files are kept either way). Allow some walltime for it.
+# See docs/H5-conversion.md.
+h5_conversion: true
+
 cluster:
   # Required: the budget (compute project) the core hours are billed to. Written into the job
   # script as `#SBATCH --account=<account>` (Slurm's -A/--account option). generate_jobs.py and
@@ -99,6 +115,12 @@ cluster:
   # --mail-user lines. mail_type defaults to "ALL" when omitted.
   mail_type: ALL
   mail_user: CHANGE_ME
+  # Optional - the HDF5 conversion at the end of perams/gen_perams jobs (docs/H5-conversion.md).
+  # h5_modules: the environment modules that give it a python3 with numpy and h5py on the compute
+  # nodes (loaded after quda_laph has finished); default [Python, SciPy-bundle, h5py], the JSC names.
+  # h5_tasks_per_node: converter processes per node of the job; default 16.
+  # h5_modules: [Python, SciPy-bundle, h5py]
+  # h5_tasks_per_node: 16
 
 # Every path of this file (here and in the jobs) may contain placeholders, filled in by
 # generate_jobs.py (docs/The-run_details-yaml.md#placeholders-in-paths):
@@ -152,6 +174,16 @@ paths:
   slurm_out_file: "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
   quda_laph_log_file: "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
+
+  # Optional: where the HDF5 conversion (h5_conversion above) writes its files. Each value shown is the
+  # key's default (the production layout), so these three lines could be left out. They must be
+  # absolute, end in .h5, and keep their placeholders: {cfg} in all three, {tsrc} (the source time)
+  # in the perambulators' and both {tsrc} and {tsnk} (the sink time) in the generalized
+  # perambulators' - one file per config, source time and pair. {job} is allowed too. The folders are
+  # created by the conversion. Used only while some perams or gen_perams job converts.
+  h5_eigenvectors_file: "{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+  h5_perambulators_file: "{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+  h5_gen_perambulators_file: "{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
 
 ensemble:
   name: ens-name

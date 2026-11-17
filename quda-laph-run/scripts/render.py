@@ -7,7 +7,8 @@ that need Python (absolute paths, file names) and hands them over:
     --------------------------------------------  ------------------------------------------
     the input XML (paths.input_xml_file)          input_file.xml.jinja, which imports the
                                                   pieces in input_file_xml_imports/
-    the SLURM job script (paths.slurm_job_file)   slurm_job.sh.jinja
+    the SLURM job script (paths.slurm_job_file)   slurm_job.sh.jinja (with the manifest of the job's
+                                                  HDF5 conversion, scripts/h5_manifest.py, in it)
     the submit script (paths.submit_script_file)  submit_job.sh.jinja, which embeds the part of
                                                   the run-log header known at generation time,
                                                   run_log_info.log.jinja
@@ -51,7 +52,7 @@ from pathlib import Path
 import jinja2
 from markupsafe import Markup  # installed together with jinja2, which depends on it
 
-from . import path_policy, repo_paths, schema
+from . import h5_manifest as h5_manifest_module, path_policy, repo_paths, schema
 
 # quda-laph-run/jinja_templates/ (this file is quda-laph-run/scripts/render.py).
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "jinja_templates"
@@ -288,6 +289,7 @@ def render_slurm_script(
     *,
     job_files: dict,
     run_package_dir: Path,
+    h5_manifest,
 ) -> str:
     """Return the SLURM batch script of `job` (jinja_templates/slurm_job.sh.jinja).
 
@@ -305,6 +307,10 @@ def render_slurm_script(
             its input XML, where SLURM and quda_laph write their output, and the run-log stub.
         run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs
             (see repo_paths.local_run_logs_dir()).
+        h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
+            or None for a job that converts nothing. With a manifest, the script runs the
+            conversion after quda_laph (docs/H5-conversion.md). Required (pass None explicitly),
+            so that no caller can forget it.
 
     The arguments after the `*` are keyword-only: they are paths that would be easy to swap.
     The script runs from the run directory, so every path in it is absolute: the paths are
@@ -312,6 +318,16 @@ def render_slurm_script(
     """
     run_dir = run_dir.resolve()
     files = _job_file_paths(job_files)
+    h5 = None
+    if h5_manifest is not None:
+        h5 = {
+            "manifest_json": h5_manifest_module.to_json(h5_manifest),
+            "work_dir": h5_work_dir(run_dir, name),
+            "converter": repo_root / "quda-laph-run" / "convert_to_h5.py",
+            "helper": repo_root / "quda-laph-run" / "scripts" / "h5_conversion.sh",
+            "modules": schema.h5_modules(cluster),
+            "tasks_per_node": schema.h5_tasks_per_node(cluster),
+        }
     template = _TEXT_ENV.get_template("slurm_job.sh.jinja")
     return template.render(
         job=job,
@@ -332,7 +348,17 @@ def render_slurm_script(
         run_logs_dir=repo_paths.local_run_logs_dir(run_package_dir),
         most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
         run_log_sh=repo_root / "quda-laph-run" / "scripts" / "run_log.sh",
+        h5=h5,
     )
+
+
+def h5_work_dir(run_dir: Path, name: str) -> Path:
+    """Return the work directory of a job's HDF5 conversion: <run dir>/h5_conversion/<job name>/.
+
+    It holds the manifest the job script writes, and the converter's task list, worker reports, timings and
+    summary (scripts/h5_convert.py). One per job: the jobs of a config share the run directory.
+    """
+    return run_dir / "h5_conversion" / name
 
 
 def render_submit_script(
@@ -387,6 +413,7 @@ def render_submit_script(
         most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
         run_log_info=render_run_log_info(
             resolved=resolved,
+            name=name,
             cluster=cluster,
             yaml_path=yaml_path,
             generated_at=generated_at,
@@ -409,6 +436,7 @@ def _absolute(path: str, base: Path) -> str:
 def render_run_log_info(
     *,
     resolved,
+    name: str,
     cluster: dict,
     yaml_path: Path,
     generated_at: datetime,
@@ -422,7 +450,8 @@ def render_run_log_info(
     The submit script writes it into the run log right after the lines only it knows (job id,
     submission time, host, user) - see submit_job.sh.jinja.
 
-    Args (keyword-only): as for render_submit_script(), whose `run_dir` is already resolved.
+    Args (keyword-only): as for render_submit_script(), whose `run_dir` is already resolved; `name`
+    is the job's resolved name (for the work directory of its HDF5 conversion).
 
     Every path is shown absolute: a relative path of a job is relative to the run directory (where
     the job runs), and a relative paths.output_dir to the folder generate_jobs.py was run from.
@@ -442,6 +471,10 @@ def render_run_log_info(
     ]
     if job["slurm"].get("gpu_monitor", False):
         job_rows.append(("GPU usage (gpu_monitor)", f"{run_dir}/gpu_usage_<jobid>.csv"))
+    # The HDF5 conversion after quda_laph (perams and gen_perams jobs with h5_conversion on): its work directory.
+    converts = schema.h5_conversion(resolved.config) and job["type"] in path_policy.H5_CONVERTED_JOB_TYPES
+    if converts:
+        job_rows.append(("H5 conversion (work dir)", str(h5_work_dir(run_dir, name))))
 
     # Every other path of the yaml, filled in for this job: the shared ones of `paths`, then the job's own (its
     # data: gauge configuration, smeared fields, eigenvectors, perambulators, ...), labelled with their yaml keys.
@@ -451,6 +484,9 @@ def render_run_log_info(
             continue
         base = Path.cwd() if spec.key == "output_dir" else run_dir
         yaml_rows.append((f"paths.{spec.key}", _absolute(paths[spec.key], base)))
+    if converts:
+        # The HDF5 files the conversion writes, with {tsrc}/{tsnk} still in them (one file per source time, ...).
+        yaml_rows += [(f"paths.{key}", path) for key, path in resolved.h5_paths.items()]
     job_rows_of_yaml = [
         (path_field.label, _absolute(path_field.value, run_dir))
         for path_field in path_policy.iter_job_path_fields(job, resolved.where)

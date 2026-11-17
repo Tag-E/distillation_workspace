@@ -104,6 +104,8 @@ An `EXIT` trap, installed by `init_run_log`, appends a result section when the s
 | --- | --- |
 | `Run ended` | the end time |
 | `Duration` | measured by the script itself, independent of `sacct` |
+| `quda_laph` | quda_laph's own time and `srun` exit status (jobs generated since these lines exist) |
+| `H5 conversion` | `perams` and `gen_perams` jobs: the time and outcome of the [HDF5 conversion](H5-conversion.md#exit-status) (`ok`, `FAILED`, `skipped`, `interrupted`); its detailed summary is the `--- H5 conversion ---` block just before |
 | `Status` | `success` if the exit status is 0, otherwise `failed`, with the exit status |
 | `Caveat` | a reminder about `sacct`'s `State` (below) |
 
@@ -117,8 +119,10 @@ At the end, the path of the run log is also printed into the job's `.out` file.
 
 ## How the exit status is recorded
 
-The SLURM script stores the exit status of `srun` and ends with `exit $SRUN_EXIT`. This must stay the last
-statement of the script: the trap records whatever exit status the script ends with.
+The SLURM script stores the exit status of `srun` and ends with `exit $SRUN_EXIT`. A `perams` or `gen_perams` job
+that converts its output to HDF5 ends with `exit $JOB_EXIT` instead: quda_laph's exit status if it failed, else the
+conversion's (see [H5 conversion](H5-conversion.md#exit-status)). This must stay the last statement of the script:
+the trap records whatever exit status the script ends with.
 
 When a job reaches its time limit or is cancelled, SLURM sends it `SIGTERM`, and a `SIGKILL` some time later. A
 `TERM` trap turns the `SIGTERM` into a normal exit with status 143, so the `EXIT` trap still runs and writes the

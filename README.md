@@ -66,7 +66,7 @@ The documentation is in the [`docs/`](docs/README.md) folder:
 | --- | --- |
 | **Getting started** | [Getting started](docs/Getting-started.md): requirements, the two builds, a first job |
 | **Building** | [Building QUDA](docs/Building-QUDA.md) · [Building quda_laph](docs/Building-quda_laph.md) · [Choosing a branch, commit, or fork](docs/Choosing-a-branch-commit-or-fork.md) · [Build configuration logs](docs/Build-configuration-logs.md) · [Cleaning up](docs/Cleaning-up.md) · [Configuring the build scripts](docs/Configuring-the-build-scripts.md) · [Adding a new external library](docs/Adding-a-new-external-library.md) |
-| **Running jobs** | [Running quda_laph jobs](docs/Running-quda_laph-jobs.md) · [The run_details yaml](docs/The-run_details-yaml.md) · [Job types](docs/Job-types.md) · [Generalized perambulators](docs/Generalized-perambulators.md) · [Generating jobs](docs/Generating-jobs.md) · [Submitting jobs](docs/Submitting-jobs.md) · [Run logs](docs/Run-logs.md) · [Build variant detection](docs/Build-variant-detection.md) · [Templates](docs/Templates.md) · [Testing](docs/Testing.md) |
+| **Running jobs** | [Running quda_laph jobs](docs/Running-quda_laph-jobs.md) · [The run_details yaml](docs/The-run_details-yaml.md) · [Job types](docs/Job-types.md) · [Generalized perambulators](docs/Generalized-perambulators.md) · [Generating jobs](docs/Generating-jobs.md) · [Submitting jobs](docs/Submitting-jobs.md) · [Run logs](docs/Run-logs.md) · [H5 conversion](docs/H5-conversion.md) · [Build variant detection](docs/Build-variant-detection.md) · [Templates](docs/Templates.md) · [Testing](docs/Testing.md) |
 | **Reference** | [Clover term build options](docs/Clover-term-build-options.md) · [quda_laph branches](docs/quda_laph-branches.md) · [Troubleshooting](docs/Troubleshooting.md) |
 
 Every script also explains itself in its header comment, and `--help` prints its options.
@@ -100,6 +100,7 @@ distillation_workspace/
 │   ├── generate_jobs.py       # reads a run_details yaml, writes each job's input XML, SLURM job script
 │   │                          # and submit script (by default under paths.homefolder), linked from jobs/<name>/
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
+│   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see docs/H5-conversion.md)
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
 │   │                          # quda_laph build detection (repo_paths.py), run-log helpers

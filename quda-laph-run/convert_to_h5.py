@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#     "numpy",
+#     "h5py",
+# ]
+# ///
+"""Convert the binary output of one quda_laph job (eigenvectors, perambulators, generalized perambulators) to HDF5.
+
+You do not normally call this yourself: every perams and gen_perams job runs it right after quda_laph (with the
+yaml's h5_conversion on, the default), on all nodes of its allocation, and writes the timings into its run log. See
+docs/H5-conversion.md. Call it by hand to convert the output of a job again, e.g. after the job ran out of walltime
+during the conversion:
+
+    module load Python SciPy-bundle h5py                     # or any Python with numpy and h5py
+    python3 convert_to_h5.py run --manifest <run dir>/h5_conversion/<job name>/manifest.json
+
+(inside an salloc allocation, the work then runs as srun steps on its nodes; on a login node, as --workers local
+processes). Up-to-date HDF5 files are skipped; --force converts them again.
+
+Subcommands:
+    run       the whole conversion: plan, fill (on all nodes / local processes), finalize - what the jobs call
+    plan      phase 1: find the inputs, create the HDF5 files, write <work dir>/tasks.json
+    fill      phase 2: one worker's share of the tasks (--rank/--workers, or SLURM_PROCID/SLURM_NTASKS); --retry runs
+              every task not yet done
+    finalize  phase 3: check, complete and rename the HDF5 files; print the summary and append it to --run-log
+
+The phases are normally started by `run`; they are subcommands so that `run` can start them as srun job steps.
+The work directory is the manifest's folder unless --work-dir says otherwise.
+
+Exit status: 0 = every HDF5 file written (or up to date, or an optional one without input), 1 = some HDF5 files
+failed, 2 = the conversion could not run at all.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+# quda-laph-run/, so that `from scripts import ...` works however this file is started.
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from scripts import h5_convert  # noqa: E402  (import after the sys.path change above)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run = commands.add_parser("run", help="plan, fill and finalize (what the jobs call)")
+    run.add_argument("--manifest", required=True, help="the job's manifest.json")
+    run.add_argument("--work-dir", help="the work directory (default: the manifest's folder)")
+    run.add_argument("--run-log", help="the job's run log: the summary is appended to it")
+    run.add_argument("--launcher", choices=["auto", "srun", "local"], default="auto",
+                     help="srun job steps (inside SLURM), local processes, or auto (srun when inside a SLURM job)")
+    run.add_argument("--tasks-per-node", type=int, default=16, help="fill workers per node with srun (default 16)")
+    run.add_argument("--workers", type=int, help="fill workers with the local launcher (default: CPUs, at most 8)")
+    run.add_argument("--force", action="store_true", help="convert again even the HDF5 files that are up to date")
+    run.add_argument("--max-task-bytes", type=int, default=h5_convert.DEFAULT_MAX_TASK_BYTES,
+                     help="the largest slice of a data set one task holds in memory (default 1 GiB)")
+
+    plan = commands.add_parser("plan", help="phase 1")
+    plan.add_argument("--manifest", required=True)
+    plan.add_argument("--work-dir", required=True)
+    plan.add_argument("--workers", type=int, required=True, help="the number of fill workers that will run")
+    plan.add_argument("--force", action="store_true")
+    plan.add_argument("--max-task-bytes", type=int, default=h5_convert.DEFAULT_MAX_TASK_BYTES)
+
+    fill = commands.add_parser("fill", help="phase 2")
+    fill.add_argument("--work-dir", required=True)
+    fill.add_argument("--rank", type=int, help="this worker's number (default: SLURM_PROCID)")
+    fill.add_argument("--workers", type=int, help="the number of workers (default: SLURM_NTASKS)")
+    fill.add_argument("--retry", action="store_true", help="run every task that no report marks done")
+
+    finalize = commands.add_parser("finalize", help="phase 3")
+    finalize.add_argument("--work-dir", required=True)
+    finalize.add_argument("--run-log", help="the job's run log: the summary is appended to it")
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    try:
+        if args.command == "run":
+            return h5_convert.orchestrate(
+                args.manifest,
+                str(Path(__file__).resolve()),
+                work_dir=args.work_dir,
+                launcher=args.launcher,
+                tasks_per_node=args.tasks_per_node,
+                workers=args.workers,
+                force=args.force,
+                max_task_bytes=args.max_task_bytes,
+                run_log=args.run_log,
+            )
+        if args.command == "plan":
+            return h5_convert.plan(args.manifest, args.work_dir, args.workers, args.force, args.max_task_bytes)
+        if args.command == "fill":
+            return h5_convert.fill(args.work_dir, args.rank, args.workers, args.retry)
+        return h5_convert.finalize(args.work_dir, args.run_log)
+    except (h5_convert.ConversionError, OSError) as err:
+        # A problem of the conversion as a whole (an unreadable manifest, a work directory that cannot be
+        # written, ...): one line instead of a traceback. Problems of single HDF5 files never get here.
+        print(f"convert_to_h5.py {args.command}: {err}", file=sys.stderr)
+        return h5_convert.EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())

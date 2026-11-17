@@ -55,6 +55,7 @@
 /quda-laph-run/*
 !/quda-laph-run/generate_jobs.py
 !/quda-laph-run/run_jobs.py
+!/quda-laph-run/convert_to_h5.py
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py

@@ -22,10 +22,13 @@
 #   source ".../scripts/run_log.sh"
 #   init_run_log "$RUN_LOGS_DIR"   # installs the EXIT/TERM traps - no explicit finalize call
 #                                    needed, finalize_run_log runs automatically at script exit
+#   QUDA_LAPH_START_EPOCH=...      # quda_laph's own time, shown in the Result block
 #   ... srun ...
 #   SRUN_EXIT=$?
-#   exit $SRUN_EXIT                # must be the script's actual last statement - see
-#                                    docs/Run-logs.md#how-the-exit-status-is-recorded
+#   QUDA_LAPH_SECONDS=...
+#   ... run_h5_conversion ...      # perams/gen_perams jobs: scripts/h5_conversion.sh sets H5_STATUS etc.
+#   exit $JOB_EXIT                 # (exit $SRUN_EXIT in jobs without a conversion) must be the script's actual
+#                                    last statement - see docs/Run-logs.md#how-the-exit-status-is-recorded
 
 # Usage: _run_log_link <run log> <link>
 # Points the symbolic link <link> at <run log> (ln -s: symbolic link, -f: replace an existing link,
@@ -143,11 +146,32 @@ finalize_run_log() {
     duration=$(( end_epoch - RUN_LOG_START_EPOCH ))
     if [[ "$exit_code" == 0 ]]; then status="success"; else status="failed"; fi
 
+    # The two parts of a job, when the job script measured them (jobs generated before that set none of these
+    # variables, and get no such lines): quda_laph itself, and the HDF5 conversion of perams/gen_perams jobs
+    # (scripts/h5_conversion.sh). A part that was started but has no end time was cut short, e.g. by the walltime.
+    local quda_laph_line="" h5_line=""
+    if [[ -n "${QUDA_LAPH_START_EPOCH:-}" ]]; then
+        if [[ -n "${QUDA_LAPH_SECONDS:-}" ]]; then
+            quda_laph_line="${QUDA_LAPH_SECONDS}s (srun exit code ${SRUN_EXIT:-?})"
+        else
+            quda_laph_line="interrupted after $(( end_epoch - QUDA_LAPH_START_EPOCH ))s"
+        fi
+    fi
+    local h5_elapsed=$(( end_epoch - ${H5_START_EPOCH:-$end_epoch} ))
+    case "${H5_STATUS:-}" in
+        ok)      h5_line="${H5_SECONDS:-?}s (ok)" ;;
+        failed)  h5_line="${H5_SECONDS:-?}s (FAILED, exit code ${H5_EXIT:-?} - see the H5 conversion block above)" ;;
+        skipped) h5_line="skipped (quda_laph failed)" ;;
+        running) h5_line="interrupted after ${h5_elapsed}s (the job ended during the conversion)" ;;
+    esac
+
     {
         echo ""
         echo "--- Result ---"
         echo "Run ended : $(date -d "@$end_epoch" '+%Y-%m-%d %H:%M:%S %Z')"
         echo "Duration  : ${duration}s (self-measured, epoch-diff; independent of sacct)"
+        if [[ -n "$quda_laph_line" ]]; then echo "  quda_laph     : $quda_laph_line"; fi
+        if [[ -n "$h5_line" ]]; then echo "  H5 conversion : $h5_line"; fi
         echo "Status    : $status (exit code $exit_code)"
         echo "Caveat    : sacct's State below may still read RUNNING/COMPLETING for the"
         echo "            top-level job id for a while after this - accounting is only"

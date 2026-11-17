@@ -1,0 +1,746 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#     "numpy",
+#     "h5py",
+# ]
+# ///
+"""Tests of the binary -> HDF5 conversion: scripts/iomap.py, scripts/h5_convert.py, convert_to_h5.py and
+scripts/h5_conversion.sh (with scripts/run_log.sh).
+
+What is tested
+--------------
+  - the IOMap reader, on files written byte by byte by tests/fake_iomap.py (which does not use the reader): records
+    in shuffled order, with gaps and checksums, unsorted maps; and every kind of broken file (no map, no end marker,
+    wrong ID, big-endian, truncated) is refused with a message;
+  - the conversion of perambulators, generalized perambulators (forward, backward, subsets of insertion times and
+    Dirac matrices, records of other insertion times ignored) and eigenvectors (double and single precision): the
+    HDF5 data sets must equal, bit for bit, what the fake files hold, with source spins 2 and 3 negated (gamma_4
+    removed), NaN where a record is missing, and the right attributes;
+  - one worker and many workers (with tiny tasks) give byte-identical files; the task split tiles every data set;
+  - an up-to-date file is skipped, a changed input converts again, --force converts anyway, and a file converted
+    from another stub is never overwritten;
+  - a failing task: the unit fails (no final file, the old one untouched, exit status 1), and a task that fails
+    only once is retried and the unit succeeds;
+  - the eigenvalue table of the quda_laph log;
+  - the job-script side: scripts/h5_conversion.sh with a fake `module` and a fake `srun` (which starts the
+    requested number of processes with SLURM_PROCID/SLURM_NTASKS, like the real one), the run log's
+    "--- H5 conversion ---" block and its Result lines, and the job's exit status;
+  - optionally, the real quda_laph files of ../quda_laph_conversion (when that folder is there), compared with the
+    reference converters of that repository.
+
+The tests need numpy and h5py; without them they are skipped (the rest of the suite needs neither).
+
+Usage (from quda-laph-run/):
+    python3 -m unittest discover tests        # run every test
+    python3 tests/test_h5_convert.py          # run this file's tests
+    fyn run tests/test_h5_convert.py          # same, with fyn installing numpy + h5py
+    H5_TEST_REAL_EIGENVECTORS=1 python3 tests/test_h5_convert.py   # also compare the real 1.3 GB eigenvector set
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TESTS_DIR = Path(__file__).resolve().parent
+RUN_PACKAGE_DIR = TESTS_DIR.parent
+# quda-laph-run/ (for `from scripts import ...`) and tests/ (for fake_iomap), however the test is started.
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
+sys.path.insert(0, str(TESTS_DIR))
+
+try:
+    import h5py
+    import numpy as np
+
+    HAVE_H5 = True
+except ImportError:  # the conversion needs both; the other test files need neither
+    HAVE_H5 = False
+
+if HAVE_H5:
+    import fake_iomap  # noqa: E402  (needs numpy)
+    from scripts import h5_convert, h5_manifest, iomap  # noqa: E402
+
+CONVERTER = RUN_PACKAGE_DIR / "convert_to_h5.py"
+H5_CONVERSION_SH = RUN_PACKAGE_DIR / "scripts" / "h5_conversion.sh"
+RUN_LOG_SH = RUN_PACKAGE_DIR / "scripts" / "run_log.sh"
+# The sibling repository with the reference converters and real quda_laph output (not part of this repository).
+REFERENCE_REPO = Path(os.environ.get("QUDA_LAPH_CONVERSION_DIR", RUN_PACKAGE_DIR.parent.parent / "quda_laph_conversion"))
+
+# The small lattice of the synthetic data: 2x2x2 sites, 6 time slices, 3 LapH eigenvectors.
+EXTENTS = [2, 2, 2, 6]
+NT, NEV = EXTENTS[3], 3
+GAMMAS3 = ["1", "gamma4", "gamma3 gamma5"]
+
+
+def manifest_of(units, log=""):
+    """A manifest (scripts/h5_manifest.py) for the synthetic data, with the given units."""
+    return {
+        "manifest_version": h5_manifest.MANIFEST_VERSION,
+        "job_name": "test_cfg0001",
+        "job_type": "gen_perams",
+        "ensemble": "test",
+        "cfg": 1,
+        "lattice_extents": EXTENTS,
+        "nev": NEV,
+        "cpu_precision": "double",
+        "quda_laph_log": log,
+        "run_dir": "/nowhere",
+        "remove_gamma4": True,
+        "units": units,
+    }
+
+
+@unittest.skipUnless(HAVE_H5, "needs numpy and h5py")
+class ConversionTestCase(unittest.TestCase):
+    """A temporary folder with binary files in bin/, HDF5 output in h5/, and helpers to run the conversion."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="h5 conversion ")  # a space in every path
+        self.tmp = Path(self._tmp.name).resolve()
+        (self.tmp / "bin").mkdir()
+        self.rng = np.random.default_rng(12345)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def stub(self, name):
+        return str(self.tmp / "bin" / name)
+
+    def out(self, name):
+        return str(self.tmp / "h5" / name)
+
+    def convert(self, manifest, workers=2, force=False, max_task_bytes=None, run_log=None, quiet=True):
+        """Write the manifest and run the whole conversion with local workers; return the exit status."""
+        work = self.tmp / "work"
+        work.mkdir(exist_ok=True)
+        path = work / "manifest.json"
+        path.write_text(h5_manifest.to_json(manifest))
+        kwargs = {"max_task_bytes": max_task_bytes} if max_task_bytes else {}
+        # The phases run as subprocesses (whose output goes to this process's stdout/stderr): silenced here.
+        stream = open(os.devnull, "w") if quiet else None
+        try:
+            with mock.patch.object(subprocess, "run", _quiet(subprocess.run, stream)), \
+                    mock.patch.object(subprocess, "Popen", _quiet(subprocess.Popen, stream)), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
+                return h5_convert.orchestrate(str(path), str(CONVERTER), launcher="local", workers=workers,
+                                              force=force, run_log=run_log, **kwargs)  # fmt: skip
+        finally:
+            if stream:
+                stream.close()
+
+    def summary(self):
+        return (self.tmp / "work" / h5_convert.SUMMARY_FILE).read_text()
+
+
+def _quiet(function, stream):
+    """Wrap subprocess.run/Popen so that the child's stdout and stderr go to `stream` (None: unchanged)."""
+
+    def wrapper(*args, **kwargs):
+        if stream is not None:
+            kwargs.setdefault("stdout", stream)
+            kwargs.setdefault("stderr", stream)
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The IOMap reader
+# ---------------------------------------------------------------------------------------------------------------
+
+
+class IOMapReaderTest(ConversionTestCase):
+    """scripts/iomap.py on files written by tests/fake_iomap.py."""
+
+    def write_records(self, **options):
+        """Write a perambulator-like file of 20 records; return (path, {key: values})."""
+        records, values = [], {}
+        for k in range(5):
+            for a in range(4):
+                data = fake_iomap.random_complex(self.rng, NEV)
+                key = fake_iomap.key_word(a, 3, k)
+                values[key] = data
+                records.append(((key,), fake_iomap.vector_value(data)))
+        path = self.stub("f.0")
+        fake_iomap.write_iomap(path, fake_iomap.PERAMB_ID, "<H><FileKey><SourceTime>3</SourceTime></FileKey></H>",
+                               records, 4, rng=self.rng, **options)  # fmt: skip
+        return path, values
+
+    def read_all(self, path):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, path, iomap.PERAMB_FILE_ID)
+            keys, positions = iomap.read_map(fd, info)
+            values, nread = iomap.read_vector_records(fd, info, positions, NEV, max_gap=40, max_run=200)
+        finally:
+            os.close(fd)
+        return info, keys, values, nread
+
+    def test_records_in_any_order_with_gaps_and_checksums(self):
+        for options in ({}, {"record_order": "shuffled", "map_order": "shuffled"}, {"checksums": True},
+                        {"record_order": "shuffled", "gap_bytes": 7, "checksums": True},
+                        {"gap_bytes": 100}):  # fmt: skip
+            with self.subTest(**options):
+                path, expected = self.write_records(**options)
+                info, keys, values, nread = self.read_all(path)
+                self.assertEqual(info.nrec, 20)
+                self.assertEqual(info.has_checksums, options.get("checksums", False))
+                for key, row in zip(keys[:, 0].tolist(), values):
+                    self.assertTrue(np.array_equal(row, expected[key]))
+                self.assertGreater(nread, 0)
+                # The header's FileKey, parsed from the same file.
+                self.assertEqual(iomap.xml_int(info.header_root(), "FileKey/SourceTime", path), 3)
+
+    def test_key_decoding(self):
+        a, t, k = iomap.decode_spin_time_ev(np.array([fake_iomap.key_word(3, 95, 767)], dtype=np.uint32))
+        self.assertEqual((int(a[0]), int(t[0]), int(k[0])), (3, 95, 767))
+
+    def test_broken_files_are_refused(self):
+        cases = [
+            ({"map_start_zero": True}, "map start 0"),
+            ({"end_marker": b"X"}, "'E' marker"),
+            ({"endian": b"B"}, "big-endian"),
+            ({"endian": b"Q"}, "not an IOMap file"),
+        ]
+        for options, fragment in cases:
+            with self.subTest(fragment=fragment):
+                path, _ = self.write_records(**options)
+                with self.assertRaisesRegex(iomap.IOMapError, fragment):
+                    self.read_all(path)
+        path, _ = self.write_records()
+        with self.assertRaisesRegex(iomap.IOMapError, "expected 'Laph--QuarkGenPeramb'"):
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                iomap.open_iomap(fd, path, iomap.GEN_PERAMB_FILE_ID)
+            finally:
+                os.close(fd)
+        # Truncated in the middle of the map.
+        size = os.path.getsize(path)
+        os.truncate(path, size - 30)
+        with self.assertRaisesRegex(iomap.IOMapError, "past the end of the file"):
+            self.read_all(path)
+
+    def test_short_reads_are_completed(self):
+        # os.preadv may return fewer bytes than asked for: the helpers must loop until everything is read.
+        path, _ = self.write_records()
+        real_preadv = os.preadv
+
+        def one_byte_at_a_time(fd, buffers, offset):
+            return real_preadv(fd, [buffers[0][:1]], offset)
+
+        with mock.patch.object(os, "preadv", one_byte_at_a_time):
+            _, keys, values, _ = self.read_all(path)
+        self.assertEqual(values.shape, (20, NEV))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Conversion results
+# ---------------------------------------------------------------------------------------------------------------
+
+
+class ConversionResultTest(ConversionTestCase):
+    """The HDF5 files hold exactly the binary data, in the documented layout, with gamma_4 removed."""
+
+    def test_perambulators(self):
+        stub = self.stub("peram")
+        # Source time 1: complete; source time 4: some records missing (as in testing mode), files in another order.
+        raw1, number = fake_iomap.write_perambulators(stub, 1, NT, NEV, self.rng, record_order="shuffled",
+                                                      checksums=True)  # fmt: skip
+        raw4, _ = fake_iomap.write_perambulators(stub, 4, NT, NEV, self.rng, first_number=number,
+                                                 keep=lambda a, t, k, b: k != 1, map_order="shuffled")  # fmt: skip
+        units = [
+            {"kind": "perambulators", "stub": stub, "tsrc": 1, "output": self.out("p1.h5"), "required": True},
+            {"kind": "perambulators", "stub": stub, "tsrc": 4, "output": self.out("p4.h5"), "required": True},
+            {"kind": "perambulators", "stub": stub, "tsrc": 5, "output": self.out("p5.h5"), "required": False},
+        ]
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        with h5py.File(self.out("p1.h5"), "r") as handle:
+            data = handle["peram"]
+            self.assertEqual(data.shape, (NT, NEV, NEV, 4, 4))
+            self.assertEqual(data.dtype, np.complex128)
+            self.assertIsNone(data.chunks)  # contiguous
+            self.assertIsNone(data.compression)
+            self.assertTrue(np.array_equal(data[()], fake_iomap.expected_without_gamma4(raw1)))
+            attrs = handle.attrs
+            self.assertEqual(attrs["src_time"], 1)
+            self.assertTrue(attrs["complete"])
+            self.assertTrue(attrs["gamma4_removed"])
+            self.assertEqual(attrs["n_missing_records"], 0)
+            self.assertEqual(attrs["axes"], "t_snk, n_snk, k_src, s_snk, s_src")
+            self.assertEqual(attrs["ensemble"], "test")
+            self.assertEqual(attrs["cfg"], 1)
+            self.assertEqual(attrs["source_stub"], stub)
+            self.assertEqual(attrs["spot_checked_records"], h5_convert.SPOT_CHECKS)
+            self.assertEqual(len(attrs["source_files"]), 4)
+        with h5py.File(self.out("p4.h5"), "r") as handle:
+            expected = fake_iomap.expected_without_gamma4(raw4)
+            self.assertTrue(np.array_equal(handle["peram"][()], expected, equal_nan=True))
+            self.assertTrue(np.isnan(handle["peram"][:, :, 1]).all())  # source eigenvector 1 was not written
+            self.assertFalse(handle.attrs["complete"])
+            self.assertEqual(handle.attrs["n_missing_records"], NT * 4 * 4)  # (t, a, b) of k = 1
+        # The optional source time without files is "absent", not an error, and writes nothing.
+        self.assertFalse(os.path.exists(self.out("p5.h5")))
+        self.assertRegex(self.summary(), r"absent +perambulators tsrc 5 \(optional\)")
+        self.assertIn("Status     : ok", self.summary())
+        # No temporary file is left behind.
+        self.assertEqual(sorted(os.listdir(self.tmp / "h5")), ["p1.h5", "p4.h5"])
+
+    def test_generalized_perambulators(self):
+        stub = self.stub("gen")
+        # Forward pair 1 -> 4 with the default times (1..4) and 3 Dirac matrices; records of time 5 (another job's
+        # selection) are on file too and must be ignored. Backward pair 4 -> 2 with a subset of the times (2, 4).
+        raw_fwd, number = fake_iomap.write_gen_perambulators(stub, 1, 4, [1, 2, 3, 4], GAMMAS3, NEV, self.rng,
+                                                             extra_times=(5,), record_order="shuffled")  # fmt: skip
+        raw_bwd, _ = fake_iomap.write_gen_perambulators(stub, 4, 2, [2, 4], GAMMAS3, NEV, self.rng,
+                                                        first_number=number, map_order="shuffled",
+                                                        keep=lambda a, t, k, g, b: not (g == 2 and b == 0))  # fmt: skip
+        units = [
+            {"kind": "gen_perambulators", "stub": stub, "tsrc": 1, "tsnk": 4, "ins_times": [1, 2, 3, 4],
+             "gammas": GAMMAS3, "output": self.out("g14.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": stub, "tsrc": 4, "tsnk": 2, "ins_times": [2, 4],
+             "gammas": GAMMAS3, "output": self.out("g42.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units), workers=3, max_task_bytes=1), 0, self.summary())
+        with h5py.File(self.out("g14.h5"), "r") as handle:
+            data = handle["genperamb"]
+            self.assertEqual(data.shape, (4, 3, NEV, NEV, 4, 4))
+            self.assertTrue(np.array_equal(data[()], fake_iomap.expected_without_gamma4(raw_fwd)))
+            self.assertEqual(handle["ins_times"][()].tolist(), [1, 2, 3, 4])
+            self.assertEqual([name.decode() for name in handle["gamma_names"][()]], GAMMAS3)
+            self.assertTrue(np.array_equal(handle["gamma_matrices"][()], fake_iomap.gamma_matrices(GAMMAS3)))
+            self.assertEqual((handle.attrs["src_time"], handle.attrs["snk_time"]), (1, 4))
+            self.assertTrue(handle.attrs["default_ins_times"])
+            self.assertFalse(handle.attrs["default_gammas"])
+            self.assertTrue(handle.attrs["complete"])
+        with h5py.File(self.out("g42.h5"), "r") as handle:
+            expected = fake_iomap.expected_without_gamma4(raw_bwd)
+            self.assertTrue(np.array_equal(handle["genperamb"][()], expected, equal_nan=True))
+            self.assertFalse(handle.attrs["default_ins_times"])  # 2, 4 instead of 2, 3, 4
+            self.assertEqual(handle.attrs["n_missing_records"], 2 * NEV * 4)  # g = 2, b = 0: (i_t, k, a)
+
+    def test_wrong_dirac_matrices_fail_the_unit_only(self):
+        stub = self.stub("gen")
+        fake_iomap.write_gen_perambulators(stub, 1, 2, [1, 2], GAMMAS3, NEV, self.rng)
+        peram = self.stub("peram")
+        fake_iomap.write_perambulators(peram, 1, NT, NEV, self.rng)
+        units = [
+            {"kind": "perambulators", "stub": peram, "tsrc": 1, "output": self.out("p.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": stub, "tsrc": 1, "tsnk": 2, "ins_times": [1, 2],
+             "gammas": ["1", "gamma4", "gamma5"], "output": self.out("g.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        self.assertTrue(os.path.exists(self.out("p.h5")))
+        self.assertFalse(os.path.exists(self.out("g.h5")))
+        self.assertIn("differ from the job's", self.summary())
+        self.assertIn("Status     : FAILED - 1 of 2 HDF5 file(s)", self.summary())
+
+    def test_eigenvectors_double_and_single(self):
+        for dtype in ("<c16", "<c8"):
+            with self.subTest(dtype=dtype):
+                stub = self.stub(f"eig{dtype[-1]}")
+                fields = fake_iomap.write_eigenvectors(stub, EXTENTS, NEV, self.rng, dtype=dtype, checksums=True)
+                log = self.tmp / "quda_laph.log"
+                eigenvalues = self.rng.random((NT, NEV))
+                lines = ["Eigenvalues of -Laplacian:"] + [
+                    f" eigenvalue[{n:3d}](t={t:3d}) =    {float(eigenvalues[t, n])!r}"
+                    for t in range(NT) for n in range(NEV)
+                ]
+                log.write_text("some output\n" + "\n".join(lines) + "\nmore output\n")
+                output = self.out(f"eig{dtype[-1]}.h5")
+                units = [{"kind": "eigenvectors", "stub": stub, "output": output, "required": True}]
+                self.assertEqual(self.convert(manifest_of(units, log=str(log)), workers=4, max_task_bytes=1), 0)
+                with h5py.File(output, "r") as handle:
+                    data = handle["eigvecs"]
+                    self.assertEqual(data.shape, (NT, NEV, 2, 2, 2, 3))
+                    self.assertEqual(data.dtype, np.dtype(dtype))
+                    # HDF5 order (t, n, z, y, x, colour) is the binary (n, t, z, y, x, colour) with t and n swapped.
+                    self.assertTrue(np.array_equal(data[()], fields.transpose(1, 0, 2, 3, 4, 5)))
+                    self.assertTrue(np.array_equal(handle["eigenvalues"][()], eigenvalues))
+                    self.assertTrue(handle.attrs["eigenvalues_available"])
+                    self.assertEqual(handle.attrs["precision"], "double" if dtype == "<c16" else "single")
+
+    def test_eigenvectors_without_eigenvalues_and_with_a_missing_level(self):
+        stub = self.stub("eig")
+        fake_iomap.write_eigenvectors(stub, EXTENTS, NEV, self.rng)
+        units = [{"kind": "eigenvectors", "stub": stub, "output": self.out("e.h5"), "required": True}]
+        self.assertEqual(self.convert(manifest_of(units, log=str(self.tmp / "no.log"))), 0)
+        with h5py.File(self.out("e.h5"), "r") as handle:
+            self.assertFalse(handle.attrs["eigenvalues_available"])
+            self.assertIn("no quda_laph log", handle.attrs["eigenvalues_note"])
+        os.remove(f"{stub}_level.2")
+        units[0]["output"] = self.out("e2.h5")
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        self.assertIn("1 of the 3 level files are missing", self.summary())
+
+    def test_unfinished_input_fails_its_unit(self):
+        stub = self.stub("peram")
+        fake_iomap.write_perambulators(stub, 1, NT, NEV, self.rng, map_start_zero=True)
+        units = [{"kind": "perambulators", "stub": stub, "tsrc": 1, "output": self.out("p.h5"), "required": True}]
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        self.assertIn("map start 0", self.summary())
+        self.assertFalse(os.path.exists(self.tmp / "h5"))  # nothing was created for it
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Parallel execution, skipping, failures
+# ---------------------------------------------------------------------------------------------------------------
+
+
+class ParallelTest(ConversionTestCase):
+    """Many workers and many small tasks give exactly the same files as one worker with big tasks."""
+
+    def test_one_and_many_workers_give_identical_data(self):
+        peram, gen, eig = self.stub("peram"), self.stub("gen"), self.stub("eig")
+        fake_iomap.write_perambulators(peram, 2, NT, NEV, self.rng)
+        fake_iomap.write_gen_perambulators(gen, 2, 5, [2, 3, 4, 5], GAMMAS3, NEV, self.rng)
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)
+        datasets = {}
+        for workers, task_bytes in ((1, None), (7, 1)):
+            units = [
+                {"kind": "eigenvectors", "stub": eig, "output": self.out(f"e{workers}.h5"), "required": True},
+                {"kind": "perambulators", "stub": peram, "tsrc": 2, "output": self.out(f"p{workers}.h5"),
+                 "required": True},
+                {"kind": "gen_perambulators", "stub": gen, "tsrc": 2, "tsnk": 5, "ins_times": [2, 3, 4, 5],
+                 "gammas": GAMMAS3, "output": self.out(f"g{workers}.h5"), "required": True},
+            ]  # fmt: skip
+            self.assertEqual(self.convert(manifest_of(units), workers=workers, max_task_bytes=task_bytes), 0)
+            plan = h5_convert.load_plan(str(self.tmp / "work"))
+            datasets[workers] = []
+            for kind, name in (("e", "eigvecs"), ("p", "peram"), ("g", "genperamb")):
+                with h5py.File(self.out(f"{kind}{workers}.h5"), "r") as handle:
+                    datasets[workers].append(handle[name][()])
+            if workers == 7:
+                # Tiny tasks: one task per lead (one time slice of one eigenvector, one sink time, one (t, gamma)).
+                self.assertEqual(len(plan["tasks"]), NT * NEV + NT + 4 * len(GAMMAS3))
+        for one, many in zip(datasets[1], datasets[7]):
+            self.assertEqual(one.tobytes(), many.tobytes())
+
+    def test_split_tasks_tiles_and_schedule_balances(self):
+        units = [
+            {"id": 0, "status": "convert", "lead_count": 10, "lead_bytes": 100, "bytes_out": 1000},
+            {"id": 1, "status": "up_to_date", "lead_count": 5, "lead_bytes": 100, "bytes_out": 500},
+            {"id": 2, "status": "convert", "lead_count": 3, "lead_bytes": 1000, "bytes_out": 3000},
+        ]
+        with mock.patch.object(h5_convert, "MIN_TASK_BYTES", 1):
+            tasks = h5_convert.split_tasks(units, nworkers=2, max_task_bytes=250)
+        for unit in (units[0], units[2]):
+            ranges = sorted((t["lead_start"], t["lead_stop"]) for t in tasks if t["unit"] == unit["id"])
+            # Consecutive, without gaps or overlaps, from 0 to lead_count.
+            self.assertEqual(ranges[0][0], 0)
+            self.assertEqual(ranges[-1][1], unit["lead_count"])
+            for (_, stop), (start, _) in zip(ranges, ranges[1:]):
+                self.assertEqual(stop, start)
+        self.assertFalse([t for t in tasks if t["unit"] == 1])
+        shares = h5_convert.schedule(tasks, 3)
+        self.assertEqual(sorted(t["id"] for share in shares for t in share), [t["id"] for t in tasks])
+        loads = sorted(sum(t["bytes"] for t in share) for share in shares)
+        self.assertLessEqual(loads[-1] - loads[0], max(t["bytes"] for t in tasks))
+        self.assertEqual(h5_convert.schedule(tasks, 3), shares)  # deterministic: every worker computes the same
+
+
+class SkipAndForceTest(ConversionTestCase):
+    """Up-to-date files are skipped; changed inputs, --force and other stubs are handled."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub_a = self.stub("peram")
+        fake_iomap.write_perambulators(self.stub_a, 1, NT, NEV, self.rng)
+        self.units = [{"kind": "perambulators", "stub": self.stub_a, "tsrc": 1, "output": self.out("p.h5"),
+                       "required": True}]  # fmt: skip
+
+    def converted_at(self):
+        with h5py.File(self.out("p.h5"), "r") as handle:
+            return handle.attrs["source_signature"], os.stat(self.out("p.h5")).st_mtime_ns
+
+    def test_skip_touch_force(self):
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        first = self.converted_at()
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        self.assertRegex(self.summary(), r"up to date +" + self.out("p.h5"))
+        self.assertEqual(self.converted_at(), first)  # not rewritten
+        # quda_laph adds records to an input file: its mtime changes, the HDF5 file is out of date.
+        fake_iomap.touch_later(f"{self.stub_a}.2")
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        self.assertRegex(self.summary(), r"converted +" + self.out("p.h5"))
+        second = self.converted_at()
+        self.assertNotEqual(second[0], first[0])
+        # --force converts an up-to-date file again.
+        self.assertEqual(self.convert(manifest_of(self.units), force=True), 0)
+        self.assertNotEqual(self.converted_at()[1], second[1])
+
+    def test_file_of_another_stub_is_not_overwritten(self):
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        before = self.converted_at()
+        other = self.stub("other_peram")
+        fake_iomap.write_perambulators(other, 1, NT, NEV, self.rng)
+        units = [dict(self.units[0], stub=other)]
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        self.assertIn("converted from another stub", self.summary())
+        self.assertEqual(self.converted_at(), before)
+        self.assertEqual(self.convert(manifest_of(units), force=True), 0)
+        with h5py.File(self.out("p.h5"), "r") as handle:
+            self.assertEqual(handle.attrs["source_stub"], other)
+
+
+class FailureTest(ConversionTestCase):
+    """A failing task never leaves a broken HDF5 file; a task that fails once is retried."""
+
+    def setUp(self):
+        super().setUp()
+        stub = self.stub("peram")
+        fake_iomap.write_perambulators(stub, 1, NT, NEV, self.rng)
+        fake_iomap.write_perambulators(stub, 3, NT, NEV, self.rng, first_number=4)
+        self.units = [
+            {"kind": "perambulators", "stub": stub, "tsrc": 1, "output": self.out("p1.h5"), "required": True},
+            {"kind": "perambulators", "stub": stub, "tsrc": 3, "output": self.out("p3.h5"), "required": True},
+        ]
+
+    def test_failing_task_fails_its_unit_only(self):
+        os.makedirs(self.tmp / "h5")
+        Path(self.out("p1.h5")).write_text("an older file, which must survive")
+        # Task 0 belongs to the first unit (tasks are numbered unit by unit); it fails in the retry too.
+        with mock.patch.dict(os.environ, {h5_convert.FAIL_TASKS_ENV: "0"}):
+            status = self.convert(manifest_of(self.units), max_task_bytes=1)
+        self.assertEqual(status, h5_convert.EXIT_UNITS_FAILED)
+        self.assertEqual(Path(self.out("p1.h5")).read_text(), "an older file, which must survive")
+        self.assertTrue(os.path.exists(self.out("p3.h5")))
+        self.assertEqual(sorted(os.listdir(self.tmp / "h5")), ["p1.h5", "p3.h5"])  # no temporary file left
+        summary = self.summary()
+        self.assertIn("a fill task failed: RuntimeError: test failure injected", summary)
+        self.assertIn("retry", summary)  # the timings show the retry
+        self.assertIn("Rerun      : ", summary)
+
+    def test_task_failing_once_is_retried(self):
+        with mock.patch.dict(os.environ, {h5_convert.FAIL_TASKS_ENV: "0,1", h5_convert.FAIL_TASKS_ONCE_ENV: "1"}):
+            status = self.convert(manifest_of(self.units), max_task_bytes=1)
+        self.assertEqual(status, 0, self.summary())
+        self.assertIn("Status     : ok", self.summary())
+
+    def test_bad_manifest_version(self):
+        manifest = manifest_of(self.units)
+        manifest["manifest_version"] = 999
+        run_log = self.tmp / "run.log"
+        self.assertEqual(self.convert(manifest, run_log=str(run_log)), h5_convert.EXIT_ERROR)
+        self.assertIn("FAILED - the plan phase failed", run_log.read_text())
+
+
+class EigenvalueParserTest(ConversionTestCase):
+    def test_parse(self):
+        log = self.tmp / "log"
+        log.write_text("eigenvalue[  0](t=  0) =    0.5\neigenvalue[  1](t=  0) =    1e-3\n"
+                       "eigenvalue[  0](t=  1) = 2.5\neigenvalue[  1](t=  1) = 3.0\neigenvalue[  1](t=  1) = 4.0\n")  # fmt: skip
+        values, reason = h5_convert.parse_eigenvalues(str(log), 2, 2)
+        self.assertIsNone(reason)
+        self.assertEqual(values.tolist(), [[0.5, 1e-3], [2.5, 4.0]])  # the last of two values counts
+        values, reason = h5_convert.parse_eigenvalues(str(log), 3, 2)
+        self.assertIsNone(values)
+        self.assertIn("only 4 of the 6", reason)
+        log.write_text("nothing here\n")
+        self.assertIn("prints no eigenvalues", h5_convert.parse_eigenvalues(str(log), 2, 2)[1])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The job script's side: scripts/h5_conversion.sh and scripts/run_log.sh
+# ---------------------------------------------------------------------------------------------------------------
+
+
+class JobScriptTest(ConversionTestCase):
+    """scripts/h5_conversion.sh, sourced like the generated SLURM script does, with a fake `module` and `srun`."""
+
+    # A fake srun: runs the command --ntasks times (default 1) at once, each copy with SLURM_PROCID and SLURM_NTASKS
+    # set, like the real srun does across the nodes of an allocation; it ignores every other option.
+    FAKE_SRUN = """#!/bin/bash
+echo "$*" >> "$(dirname "$0")/srun_calls"
+n=1
+while [[ $1 == --* ]]; do
+    case $1 in --ntasks=*) n=${1#--ntasks=} ;; esac
+    shift
+done
+pids=()
+for ((r = 0; r < n; r++)); do
+    SLURM_PROCID=$r SLURM_NTASKS=$n "$@" &
+    pids+=($!)
+done
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
+exit $status
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.tmp / "fake bin"
+        self.bin.mkdir()
+        (self.bin / "srun").write_text(self.FAKE_SRUN)
+        # python3 = this test's interpreter (which has numpy and h5py), as `module load` would provide it.
+        (self.bin / "python3").write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
+        (self.bin / "sacct").write_text("#!/bin/bash\necho 'fake sacct output'\n")
+        for name in ("srun", "python3", "sacct"):
+            os.chmod(self.bin / name, 0o755)
+        stub = self.stub("peram")
+        fake_iomap.write_perambulators(stub, 1, NT, NEV, self.rng)
+        units = [{"kind": "perambulators", "stub": stub, "tsrc": 1, "output": self.out("p.h5"), "required": True}]
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        (self.work / "manifest.json").write_text(h5_manifest.to_json(manifest_of(units)))
+        self.run_log_stub = self.tmp / "logs" / "cfg1"
+
+    def run_job(self, srun_exit=0, module_status=0, extra=""):
+        """Run the end of a generated SLURM script (run log, quda_laph's timing, conversion, exit status)."""
+        lines = [
+            # The module function of Lmod, replaced by one that prints its arguments and returns module_status.
+            f'module() {{ echo "module $*" >> "{self.bin}/module_calls"; return {module_status}; }}',
+            f"RUN_LOGS_DIR='{self.tmp / 'run_logs'}'",
+            f"RUN_LOG_STUB='{self.run_log_stub}'",
+            f"source '{RUN_LOG_SH}'",
+            'init_run_log "$RUN_LOGS_DIR"',
+            "QUDA_LAPH_START_EPOCH=$(date +%s)",
+            f"SRUN_EXIT={srun_exit}",
+            "QUDA_LAPH_SECONDS=7",
+            "H5_MODULES=(Python SciPy-bundle h5py)",
+            f"source '{H5_CONVERSION_SH}'",
+            extra,
+            'if [[ $SRUN_EXIT -eq 0 ]]; then',
+            f"    run_h5_conversion '{CONVERTER}' '{self.work / 'manifest.json'}' 2 \"${{H5_MODULES[@]}}\"",
+            "else",
+            '    skip_h5_conversion "$SRUN_EXIT"',
+            "fi",
+            "JOB_EXIT=$SRUN_EXIT",
+            "if [[ $JOB_EXIT -eq 0 && $H5_STATUS != ok ]]; then JOB_EXIT=$H5_EXIT; fi",
+            "exit $JOB_EXIT",
+        ]
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", SLURM_JOB_ID="777",
+                   SLURM_JOB_NUM_NODES="2", SLURM_CPUS_ON_NODE="4")  # fmt: skip
+        result = subprocess.run(["bash", "-c", "\n".join(lines)], capture_output=True, text=True, env=env)
+        (run_log,) = self.run_log_stub.parent.glob("cfg1_time_*_jobid_777.log")
+        return result, run_log.read_text()
+
+    def test_conversion_on_two_fake_nodes(self):
+        result, run_log = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr + run_log)
+        self.assertTrue(os.path.exists(self.out("p.h5")))
+        self.assertIn("module load Python SciPy-bundle h5py", (self.bin / "module_calls").read_text())
+        # plan, fill (2 nodes x 2 workers), finalize: three srun steps.
+        calls = (self.bin / "srun_calls").read_text().splitlines()
+        self.assertEqual(len(calls), 3)
+        self.assertIn("--nodes=2 --ntasks=4 --ntasks-per-node=2 --cpus-per-task=2", calls[1])
+        self.assertTrue(all("--wait=0 --kill-on-bad-exit=0" in call for call in calls))
+        self.assertEqual(len(list((self.work / "reports").glob("worker-*.jsonl"))), 1)  # one task: one worker
+        self.assertIn("--- H5 conversion (docs/H5-conversion.md) ---", run_log)
+        self.assertIn("Launcher   : srun - 2 node(s) x 2 worker(s) = 4 fill worker(s)", run_log)
+        self.assertIn("Status     : ok", run_log)
+        self.assertIn("  quda_laph     : 7s (srun exit code 0)\n", run_log)
+        self.assertRegex(run_log, r"  H5 conversion : \d+s \(ok\)\n")
+        self.assertIn("Status    : success (exit code 0)", run_log)
+        self.assertIn("H5 CONVERSION START", result.stdout)
+
+    def test_failed_module_load_fails_the_job(self):
+        result, run_log = self.run_job(module_status=1)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("could not load the modules 'Python SciPy-bundle h5py'", run_log)
+        self.assertIn("Rerun      : module load Python SciPy-bundle h5py && python3 ", run_log)
+        self.assertIn("H5 conversion : ", run_log)
+        self.assertIn("FAILED, exit code 3", run_log)
+        self.assertIn("Status    : failed (exit code 3)", run_log)
+        self.assertFalse(os.path.exists(self.out("p.h5")))
+
+    def test_failed_quda_laph_skips_the_conversion(self):
+        result, run_log = self.run_job(srun_exit=5)
+        self.assertEqual(result.returncode, 5)
+        self.assertIn("  H5 conversion : skipped (quda_laph failed)\n", run_log)
+        self.assertFalse((self.bin / "module_calls").exists())
+
+    def test_failed_unit_fails_the_job(self):
+        result, run_log = self.run_job(extra=f"export {h5_convert.FAIL_TASKS_ENV}=0")
+        self.assertEqual(result.returncode, h5_convert.EXIT_UNITS_FAILED, result.stderr)
+        self.assertIn("Status     : FAILED - 1 of 1 HDF5 file(s)", run_log)
+        self.assertIn("Status    : failed (exit code 1)", run_log)
+
+    def test_interrupted_conversion(self):
+        # The walltime ends the job during the conversion: H5_STATUS is still "running" when the EXIT trap fires.
+        lines = [f"RUN_LOGS_DIR='{self.tmp / 'run_logs'}'", f"RUN_LOG_STUB='{self.run_log_stub}'",
+                 f"source '{RUN_LOG_SH}'", 'init_run_log "$RUN_LOGS_DIR"', "H5_STATUS=running",
+                 "H5_START_EPOCH=$(date +%s)", "exit 143"]  # fmt: skip
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", SLURM_JOB_ID="777")
+        subprocess.run(["bash", "-c", "\n".join(lines)], capture_output=True, text=True, env=env)
+        (run_log,) = self.run_log_stub.parent.glob("cfg1_time_*_jobid_777.log")
+        self.assertRegex(run_log.read_text(), r"H5 conversion : interrupted after \d+s \(the job ended during")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Real quda_laph output (optional)
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def _load_reference(name, relative):
+    """Import one of the reference converters of the quda_laph_conversion repository by its file path."""
+    spec = importlib.util.spec_from_file_location(name, REFERENCE_REPO / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(HAVE_H5 and (REFERENCE_REPO / "data_20261116_01").is_dir(),
+                     "needs ../quda_laph_conversion with its real data (set QUDA_LAPH_CONVERSION_DIR)")  # fmt: skip
+class RealDataTest(ConversionTestCase):
+    """The real files of a 24^3x96 run with 20 eigenvectors, compared with the reference converters."""
+
+    ENSEMBLE, CFG = "openlat-l24t96", 1000
+
+    def real_manifest(self, units, log=""):
+        manifest = manifest_of(units, log)
+        manifest.update(ensemble=self.ENSEMBLE, cfg=self.CFG, lattice_extents=[24, 24, 24, 96], nev=20)
+        return manifest
+
+    def test_perambulators_and_generalized_perambulators(self):
+        data = REFERENCE_REPO / "data_20261116_01"
+        peram_stub = str(data / "per" / "1000" / "perambulator_ensopenlat-l24t96_cfg1000")
+        gen_stub = str(data / "gen_per" / "1000" / "gen_perambulator_ensopenlat-l24t96_cfg1000")
+        units = [
+            {"kind": "perambulators", "stub": peram_stub, "tsrc": 0, "output": self.out("p0.h5"), "required": True},
+            {"kind": "perambulators", "stub": peram_stub, "tsrc": 12, "output": self.out("p12.h5"), "required": False},
+            {"kind": "gen_perambulators", "stub": gen_stub, "tsrc": 0, "tsnk": 12, "ins_times": list(range(13)),
+             "gammas": h5_convert.default_gamma_names(), "output": self.out("g.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(self.real_manifest(units), workers=4), 0, self.summary())
+        reference = _load_reference("read_perambulators", "peramb_reader/read_perambulators.py")
+        scan = reference.scan_perambulators(str(data / "per" / "1000"), verbose=False)
+        for t0, name in ((0, "p0.h5"), (12, "p12.h5")):
+            block = reference.load_source_time_block(t0, scan["sources"][t0], scan["nt"], scan["nspin"], scan["nev"],
+                                                     remove_gamma4=True, verbose=False)  # fmt: skip
+            with h5py.File(self.out(name), "r") as handle:
+                self.assertTrue(np.array_equal(handle["peram"][()], block["peram"]), name)
+        gen_reference = _load_reference("read_generalized_perambulators",
+                                        "genperamb_reader/read_generalized_perambulators.py")  # fmt: skip
+        gscan = gen_reference.scan_generalized_perambulators(str(data / "gen_per" / "1000"), verbose=False)
+        block = gen_reference.load_pair_block((0, 12), gscan["pairs"][(0, 12)], gscan["nev"],
+                                              len(gscan["gamma_names"]), remove_gamma4=True, verbose=False,
+                                              time_first=True)  # fmt: skip
+        with h5py.File(self.out("g.h5"), "r") as handle:
+            self.assertTrue(np.array_equal(handle["genperamb"][()], block["genperamb"]))
+            self.assertTrue(np.array_equal(handle["gamma_matrices"][()], gscan["gamma_matrices"]))
+
+    @unittest.skipUnless(os.environ.get("H5_TEST_REAL_EIGENVECTORS"), "set H5_TEST_REAL_EIGENVECTORS=1 (1.3 GB)")
+    def test_eigenvectors_and_eigenvalues(self):
+        stub = str(REFERENCE_REPO / "data_20261005_1" / "smeared_quark_field_1000")
+        log = str(REFERENCE_REPO / "data_20261103_1" / "perams_cfg1000.log")  # the same run, with eigenvalues
+        units = [{"kind": "eigenvectors", "stub": stub, "output": self.out("e.h5"), "required": True}]
+        self.assertEqual(self.convert(self.real_manifest(units, log), workers=4), 0, self.summary())
+        reference = _load_reference("read_binary", "eigvec_reader/read_binary.py")
+        with h5py.File(self.out("e.h5"), "r") as handle:
+            data = handle["eigvecs"]
+            for level in range(20):
+                field = reference.read_laph_level_file(f"{stub}_level.{level}")["records"][0]["field"]
+                self.assertTrue(np.array_equal(data[:, level], field), level)
+            self.assertEqual(handle["eigenvalues"][0, 0], 0.074505375090440)  # first line of the log's table
+
+
+if __name__ == "__main__":
+    unittest.main()

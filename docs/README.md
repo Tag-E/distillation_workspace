@@ -14,6 +14,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | build another branch, the branch tip, a pinned commit, a fork or a local checkout | [Choosing a branch, commit, or fork](Choosing-a-branch-commit-or-fork.md) |
 | write the yaml that describes your jobs | [The run_details yaml](The-run_details-yaml.md), then [Job types](Job-types.md) |
 | compute generalized perambulators | [Generalized perambulators](Generalized-perambulators.md) |
+| read the results in Python: the HDF5 files every job writes | [H5 conversion](H5-conversion.md) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](Job-types.md#several-jobs-for-the-same-config) and [Submitting jobs](Submitting-jobs.md#dependent-jobs) |
 | find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](The-run_details-yaml.md#job-files), [Production mode](The-run_details-yaml.md#production-mode) and [Run logs](Run-logs.md#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](Troubleshooting.md) |
@@ -49,6 +50,8 @@ These pages give the details: every option, every yaml key, what each script doe
 - [Generating jobs](Generating-jobs.md): `generate_jobs.py`, the generated files, and the rounding of floats
 - [Submitting jobs](Submitting-jobs.md): the submit script, `run_jobs.py`, run directories and job order
 - [Run logs](Run-logs.md): the log of every submitted job, where it is and its links, and the GPU monitor
+- [H5 conversion](H5-conversion.md): the HDF5 files every `perams` and `gen_perams` job writes at its end, their
+  layout and conventions, and how the parallel conversion works
 - [Build variant detection](Build-variant-detection.md): how the tools find out which quda_laph is installed
 - [Templates](Templates.md): the Jinja templates of every generated file
 - [Testing](Testing.md): the regression tests and the checks of these pages

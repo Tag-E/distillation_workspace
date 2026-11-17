@@ -8,7 +8,10 @@
 #   - a home folder built from {account} and {userid};
 #   - {ensemble_name} in the gauge configuration path, the only path production leaves free;
 #   - the job files of the production layout: three left out (their defaults are used), one spelled out
-#     in full, one with a doubled "/", one written exactly as the layout (all must be accepted).
+#     in full, one with a doubled "/", one written exactly as the layout (all must be accepted);
+#   - the HDF5 conversion, on as production requires: the perams and the gen_perams job share the eigenvector
+#     file set and source time 0 of the perambulators (one HDF5 file each, converted by whichever job runs
+#     first), and the gen_perams job's sink times (12) are optional perambulator source times.
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
@@ -38,6 +41,9 @@ paths:
   input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_input_xml.xml"
   slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
+  # The HDF5 output paths (no h5_conversion key: it is on, as production requires): two left out (defaults), one
+  # spelled out in full - accepted, since it is the production layout's path.
+  h5_perambulators_file: "/p/scratch/testproj/doe1/production/h5_data/perambulators/tsrc{tsrc}/A653/{cfg}/perambulator_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
 
 ensemble:
   name: A653

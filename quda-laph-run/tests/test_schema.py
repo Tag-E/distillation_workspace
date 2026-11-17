@@ -34,7 +34,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 # started (the same trick generate_jobs.py and run_jobs.py use).
 sys.path.insert(0, str(TESTS_DIR.parent))
 
-from scripts import path_policy, render, schema  # noqa: E402  (import after the sys.path change above)
+from scripts import h5_manifest, path_policy, render, schema  # noqa: E402  (import after the sys.path change above)
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 FIXTURES = ["full", "edge", "production"]
@@ -87,9 +87,12 @@ def render_every_file(config: dict) -> None:
             # The XML renderer may print ccmake_compat warnings; they don't matter here.
             with contextlib.redirect_stderr(io.StringIO()):
                 render.render_input_xml(resolved.config, resolved.job, cfg, variant)
+            # The HDF5 conversion manifest is built from the yaml too (h5_manifest.build_manifest()), so an accepted
+            # yaml must also give a manifest without error.
             render.render_slurm_script(
                 resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake,
                 job_files=resolved.job_files, run_package_dir=fake,
+                h5_manifest=h5_manifest.build_manifest(resolved, name, fake),
             )  # fmt: skip
             # The submit script also renders the run-log header part of run_log_info.log.jinja.
             render.render_submit_script(

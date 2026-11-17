@@ -1,0 +1,283 @@
+# H5 conversion
+
+Every `perams` and `gen_perams` job converts the binary files quda_laph wrote into HDF5 files, at its end, in the
+same SLURM job, on all nodes of its allocation. You do nothing for it: generate and submit the jobs as usual
+([Generating jobs](Generating-jobs.md), [Submitting jobs](Submitting-jobs.md)). The HDF5 files are what the data
+analysis reads: one file per physics object, with the axes in a fixed order, the conventions written into the
+file, and no quda_laph format to decode.
+
+The conversion is switched on by the top-level yaml key `h5_conversion` (default `true`; always on in
+[production mode](The-run_details-yaml.md#production-mode)). The binary files are always kept: quda_laph reads
+them again (a `gen_perams` job reuses a `perams` job's eigenvectors, `checks` and `merge` jobs read perambulators).
+
+## What is converted, and when
+
+| quda_laph's binary files | HDF5 file (default path, see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files)) | One per |
+| --- | --- | --- |
+| eigenvectors, `<smeared_quark_file_stub>_level.<n>` | `{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` | config |
+| perambulators, `<stub>.<n>` (one file per source time and source spin) | `{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` | config and source time |
+| generalized perambulators, `<stub>.<n>` (one per source time, sink time and source spin) | `{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` | config and (source, sink) pair |
+
+What each job converts is decided by `generate_jobs.py`, from the job's own computations (its *manifest*, see
+[How it works](#how-it-works)):
+
+- every `perams` and `gen_perams` job: the eigenvectors of its config (`smeared_quark_file_stub`);
+- a `perams` job: the perambulators of every `source_time` of its computations;
+- a `gen_perams` job: the generalized perambulators of every (`source_time`, `sink_time`) pair, and the ordinary
+  perambulators it writes alongside: those of `source_time`, and those of `sink_time`, which quda_laph writes only
+  when it inverts the sink leg (see [Generalized perambulators](Generalized-perambulators.md)). A sink time without
+  files is reported as *absent*, not as an error.
+
+The conversion runs only after quda_laph succeeded: a file that quda_laph did not close (a failed or killed run)
+cannot be read. `checks` and `merge` jobs convert nothing.
+
+An HDF5 file that is already up to date is skipped: same binary files (path, size and modification time), same
+converter version. So the eigenvectors that the `perams` and the `gen_perams` job of a config share are converted by
+whichever job ends first, and the other job only reports them "up to date". When quda_laph adds records to a file
+set (a later job computes more source eigenvectors into it), its HDF5 file is converted again.
+
+## The HDF5 files
+
+All main data sets are stored contiguously and uncompressed, in C order (the last index runs fastest), so slicing
+them is fast and they can also be memory-mapped (see [Reading the files](#reading-the-files)). Spins are 0-based
+(0, 1, 2, 3), in the Dirac-Pauli basis of quda_laph. Times are absolute time slices 0 … T-1.
+
+### Eigenvectors
+
+| Data set | Shape | Content |
+| --- | --- | --- |
+| `/eigvecs` | (T, Nev, Lz, Ly, Lx, 3) | `eigvecs[t, n, z, y, x, c]`: colour component `c` of LapH eigenvector `n` on time slice `t`, at site (x, y, z). complex128, or complex64 if `ensemble.cpu_precision` is `single`. quda_laph fixes the phase of every eigenvector on every time slice so that colour 0 at site (0, 0, 0) is real and positive. |
+| `/eigenvalues` | (T, Nev) | the eigenvalues of $`{-\nabla^2}`$, as quda_laph prints them under `Eigenvalues of -Laplacian:` in its log. Only present when the job had `smear_quark_field.print_eigenvalues: true` and computed the eigenvectors itself (they are not stored in the binary files). The attribute `eigenvalues_available` says whether they are there. |
+
+The spatial axes come in the order quda_laph stores them (x runs fastest), so the conversion is a plain copy.
+
+### Perambulators
+
+| Data set | Shape | Content |
+| --- | --- | --- |
+| `/peram` | (T, Nev, Nev, 4, 4) | `peram[t, n, k, a, b]` = $`{\tau(t, t_0)^{nk}_{ab}}`$, with $`{t_0}`$ the file's source time (attribute `src_time`): sink time `t`, sink eigenvector `n`, source eigenvector `k`, sink spin `a`, source spin `b` |
+
+```math
+\tau(t, t_0)^{nk}_{ab} = \sum_{\vec x, \vec y} v_n(\vec x, t)^\dagger \, \left[M^{-1}(\vec x, t; \vec y, t_0)\right]_{ab} \, v_k(\vec y, t_0)
+```
+
+### Generalized perambulators
+
+| Data set | Shape | Content |
+| --- | --- | --- |
+| `/genperamb` | (n_t, n_gamma, Nev, Nev, 4, 4) | `genperamb[i, g, n, k, a, b]` = $`{J_{\Gamma_g}(t_f, t, t_i)^{nk}_{ab}}`$ at the insertion time `t = ins_times[i]`, with $`{t_i}`$ = `src_time` and $`{t_f}`$ = `snk_time` |
+| `/ins_times` | (n_t,) | the insertion times, sorted |
+| `/gamma_names` | (n_gamma,) | the inserted Dirac matrices, e.g. `gamma1 gamma2` |
+| `/gamma_matrices` | (n_gamma, 4, 4) | their matrices, as quda_laph wrote them into the file headers (row: sink-side spin) |
+
+```math
+J_\Gamma(t_f, t, t_i)^{nk}_{ab} = \sum_{\vec x} \left[ V^\dagger(t_f)\, M^{-1}(t_f; \vec x, t)\, \Gamma\, M^{-1}(\vec x, t; t_i)\, V(t_i) \right]^{nk}_{ab}
+```
+
+By default (and always in production) the insertion times are every time from $`{\min(t_i, t_f)}`$ to
+$`{\max(t_i, t_f)}`$, both included, so $`{n_t = |t_f - t_i| + 1}`$; for a backward pair ($`{t_f < t_i}`$) that is
+$`{t_i - t_f + 1}`$ times, from $`{t_f}`$ up. The default Dirac matrices are the 16 products
+$`{\Gamma_g = \gamma_1^i \gamma_2^j \gamma_3^k \gamma_4^l}`$ with $`{g = i + 2j + 4k + 8l}`$, a basis of all 4x4
+matrices: e.g. $`{\gamma_5 = \gamma_4\gamma_1\gamma_2\gamma_3 = -\Gamma_{15}}`$. In
+[testing mode](The-run_details-yaml.md#testing-mode) a job may select fewer times and matrices; the file then holds
+exactly those (attributes `default_ins_times` and `default_gammas` are false).
+
+### gamma_4 and missing records
+
+quda_laph stores every (generalized) perambulator with a trailing $`{\gamma_4}`$ on the source side,
+$`{[\tau\,\gamma_4]_{ab}}`$ and $`{[J_\Gamma\,\gamma_4]_{ab}}`$. **The HDF5 files hold $`{\tau}`$ and $`{J_\Gamma}`$
+themselves**: since $`{\gamma_4 = \mathrm{diag}(1, 1, -1, -1)}`$ in the Dirac-Pauli basis, the conversion negates
+source spins `b` = 2 and 3. The attribute `gamma4_removed` is true.
+
+A record that is not on file (testing mode, an earlier job that computed fewer source eigenvectors) is NaN in the
+HDF5 file; the attribute `n_missing_records` counts them, and `complete` is true when there are none. Records on
+file that the job did not ask for (e.g. insertion times of another job's selection) are left out.
+
+### Attributes
+
+Every file has these attributes, besides those named above:
+
+| Attribute | Meaning |
+| --- | --- |
+| `ensemble`, `cfg`, `lattice_extents`, `nt`, `nev` | what the data is |
+| `axes` | the axes of the main data set, e.g. `t_snk, n_snk, k_src, s_snk, s_src` |
+| `stored_quantity` | the formula of the stored numbers |
+| `gamma_basis`, `spin_indexing`, `gamma4_removed` | the conventions (perambulators) |
+| `src_time`, `snk_time`, `n_gamma` | source and sink time, number of Dirac matrices |
+| `complete`, `n_missing_records`, `n_expected_records`, `missing_value` | missing records |
+| `header_xml` | the XML header of one of the binary files: smearing, action, gauge configuration |
+| `source_stub`, `source_files`, `source_signature` | the binary files it was made from, and their fingerprint (for the up-to-date check) |
+| `converter_version`, `converted_at`, `job_name`, `slurm_job_id`, `spot_checked_records` | how and when it was made |
+
+The data set and attribute names are those of the earlier stand-alone converters of the `quda_laph_conversion`
+repository (`--h5-dir` output), so analysis code written for those files keeps working (but `/eigvecs` is now
+time-first, and the gamma_4 is removed).
+
+### Reading the files
+
+```python
+import h5py
+import numpy as np
+
+with h5py.File("perambulator_tsrc12_ensA653_cfg2000.h5", "r") as f:
+    tau = f["peram"][...]            # (T, Nev, Nev, 4, 4), all of it
+    tau_t5 = f["peram"][5]           # one sink time: reads only that part of the file
+    print(f.attrs["src_time"], f.attrs["complete"])
+
+# A contiguous data set can also be memory-mapped: numpy then reads only what is used.
+with h5py.File("eigenvector_ensA653_cfg2000.h5", "r") as f:
+    data = f["eigvecs"]
+    offset, shape, dtype = data.id.get_offset(), data.shape, data.dtype
+eigvecs = np.memmap("eigenvector_ensA653_cfg2000.h5", mode="r", dtype=dtype, offset=offset, shape=shape)
+```
+
+## The yaml keys
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `h5_conversion` (top level) | `true` | the switch; must be `true` in production |
+| `paths.h5_eigenvectors_file`, `paths.h5_perambulators_file`, `paths.h5_gen_perambulators_file` | the paths above | where the files go: see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files) for the rules (`{tsrc}`, `{tsnk}`, `.h5`, collisions) |
+| `cluster.h5_modules` | `[Python, SciPy-bundle, h5py]` | the modules that give the compute nodes a `python3` with numpy and h5py |
+| `cluster.h5_tasks_per_node` | `16` | converter processes per node |
+
+`generate_jobs.py` prints `H5 conversion: on - <n> HDF5 file(s) of about <size> GB in total for this batch`, and
+stops before writing anything if two different binary file sets would be converted into the same HDF5 file.
+
+## How it works
+
+At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after quda_laph's `srun`:
+
+1. The script writes the job's manifest into its work directory, `<run dir>/h5_conversion/<job name>/manifest.json`.
+   The manifest is JSON, written into the script by `generate_jobs.py` (`scripts/h5_manifest.py`): the binary file
+   sets of the job, and the HDF5 file each one goes to.
+2. If quda_laph succeeded, it calls `run_h5_conversion` (`scripts/h5_conversion.sh`): `module load` of
+   `cluster.h5_modules` (only now, so that they cannot change quda_laph's environment), a check that `python3` can
+   import numpy and h5py, then `convert_to_h5.py run`. If quda_laph failed, the conversion is skipped.
+3. `convert_to_h5.py run` (`scripts/h5_convert.py`) runs three phases, each as an srun step inside the job's
+   allocation:
+   1. **plan** (one process): find the binary files of every HDF5 file (by the `<FileKey>` in their headers: the
+      numbers `<stub>.<n>` say nothing about the content), read their record maps, count the missing records, skip
+      the files that are up to date, and create each other HDF5 file under a temporary name next to its final
+      place, with all its metadata and its big data set allocated but not yet written. Then cut the work into
+      tasks: each task fills one contiguous slice of one data set (a range of sink times, of (insertion time,
+      gamma) pairs, or of (time slice, eigenvector) pairs).
+   2. **fill** (`h5_tasks_per_node` processes on every node): each process takes its share of the tasks, reads the
+      records it needs with large positioned reads, reorders them in memory (numpy), and writes its slice with one
+      positioned write at the slice's place in the HDF5 file. Tasks that failed are tried once more.
+   3. **finalize** (one process): for every HDF5 file whose tasks all succeeded, compare a few random records with
+      the binary files (through h5py), add the eigenvalues, flush the file to disk and give it its final name.
+4. The script's exit status is quda_laph's if quda_laph failed, else the conversion's (see
+   [Exit status](#exit-status)).
+
+Why it is built this way:
+
+- **Python, not C++.** The work is reading, reordering and writing large arrays: the time goes into the file
+  system and memory bandwidth, not into the language. numpy does the reordering at memory speed, h5py writes the
+  metadata, and the format knowledge stays in one readable place, next to the analysis tools that read the files.
+- **Parallel over all nodes, without MPI.** The data set of an HDF5 file is created *contiguous* (one block of the
+  file, at a known offset) and *allocated early*, so every process can write its slice with a plain positioned
+  write (`os.pwrite`), at the same time as the others, on any node. h5py alone allows only one writer per file;
+  parallel HDF5 would need mpi4py and an MPI-enabled h5py. The processes do not communicate: each computes the
+  same task schedule from the task list (largest tasks first, each to the least loaded process) and takes its
+  share.
+- **Atomic.** A file appears under its final name only once it is complete and checked. A conversion that fails or
+  is killed leaves no half-written file behind, and an existing older file stays as it was until the new one
+  replaces it.
+- **Memory bound.** A task holds at most `--max-task-bytes` (1 GiB) of output in memory, plus about as much while
+  reading, so 16 processes per node use at most about 32 GB.
+
+The work directory keeps `manifest.json`, `tasks.json` (the plan), `phases.json` (the timings), `reports/` (one line
+per task: worker, node, bytes, seconds, error) and `summary.txt`.
+
+## Timings in the run log
+
+The conversion appends its summary to the job's [run log](Run-logs.md) (and prints it into the `.out` file):
+
+```text
+--- H5 conversion (docs/H5-conversion.md) ---
+Started    : 2026-11-17 10:25:20
+Manifest   : /p/scratch/.../run_folders/A653/cfg2000/h5_conversion/gen_perams_cfg2000/manifest.json
+Launcher   : srun - 4 node(s) x 16 worker(s) = 64 fill worker(s)
+Timings    : plan 2.1s, fill 40.3s, finalize 1.2s, total 43.6s
+Data       : 12.34 GB read, 12.30 GB written, 0.31 GB/s
+  kind               converted up to date absent failed    written worker time
+  eigenvectors               0          1      0      0     0.0 MB        0.0s
+  perambulators              2          0      1      0    1.27 GB       12.1s
+  gen_perambulators          1          0      0      0    11.0 GB      221.0s
+Files      :
+  up to date /p/scratch/.../h5_data/eigenvectors/A653/2000/eigenvector_ensA653_cfg2000.h5  (same inputs as when it was converted)
+  converted  /p/scratch/.../h5_data/perambulators/tsrc0/A653/2000/perambulator_tsrc0_ensA653_cfg2000.h5  (636.5 MB, complete)
+  ...
+Status     : ok
+```
+
+"worker time" is the time the workers spent on each kind, added up over all workers. The Result block at the end
+of the run log then splits the job's duration:
+
+```text
+--- Result ---
+Duration  : 3712s (self-measured, epoch-diff; independent of sacct)
+  quda_laph     : 3664s (srun exit code 0)
+  H5 conversion : 46s (ok)
+Status    : success (exit code 0)
+```
+
+## Exit status
+
+| quda_laph | Conversion | Job exit status | `H5 conversion :` in the run log |
+| --- | --- | --- | --- |
+| success | every file written, up to date, or (optional) absent | 0 | `<n>s (ok)` |
+| success | some files failed, or the conversion could not run | non-zero (1: some files failed, 2: the conversion could not run, 3: no usable Python) | `<n>s (FAILED, exit code <code> …)` |
+| failed | skipped | quda_laph's | `skipped (quda_laph failed)` |
+| success | killed by the walltime | 143 | `interrupted after <n>s` |
+
+A failed conversion fails the job, so that it cannot go unnoticed (`sacct`, e-mails, the run log); the binary files
+are untouched either way, and the HDF5 files that did succeed are kept.
+
+## Converting again by hand
+
+The summary ends with the command that converts again, e.g. after the walltime cut the conversion short:
+
+```bash
+module load Python SciPy-bundle h5py      # cluster.h5_modules, or any Python with numpy and h5py
+python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<job name>/manifest.json
+```
+
+- Inside an allocation (`salloc`, or a batch job), the phases run as srun steps on its nodes, like in the job.
+- Elsewhere they run as local processes; `--workers N` sets how many (default: the number of CPUs, at most 8). Keep
+  large conversions off the login nodes.
+- Files that are up to date are skipped; `--force` converts them again (and also overwrites a file converted from
+  another stub, which is otherwise refused).
+- `--run-log <file>` appends the summary to a run log; `--tasks-per-node` and `--max-task-bytes` tune the parallel
+  run; `--launcher srun|local` overrides the choice.
+
+## Walltime, disk space and performance
+
+- **Walltime.** The conversion runs inside the job's walltime: allow for it in `slurm.time`. It reads every binary
+  file once and writes about as much; compared with the inversions that produced the data, this is short. If the
+  walltime ends during the conversion, nothing is broken: convert again by hand.
+- **Disk space.** The HDF5 files hold the same numbers as the binary files (complex128; the eigenvectors in their
+  own precision), so the conversion about doubles the space of the data. The temporary files of a conversion that
+  was killed are removed by the next conversion of the same file.
+- **Measured** on a workstation (local disk, data in the page cache, so this shows the converter's own speed,
+  not a parallel file system's): 3.2 GB of eigenvectors (32³×64, Nev 32) in 2.5 s with 1 process and 1.5 s with
+  16; 0.7 GB of perambulators and generalized perambulators (Nev 64, T 64, 4 source times and 2 pairs) in 1.6 s
+  with 1 process and 0.9 s with 8. That is the speed of the stand-alone reference converters on one process. On the
+  cluster, the gain comes from running on every node of the job at once, each with its own share of the
+  file-system bandwidth.
+
+## Troubleshooting
+
+| Message | Cause and fix |
+| --- | --- |
+| `H5 conversion FAILED: could not load the modules '…'` | A module of `cluster.h5_modules` does not exist in the job's environment (Stage, toolchain). Check with `module spider h5py`, then set `cluster.h5_modules` in the yaml, generate the jobs again, and convert the finished jobs by hand. |
+| `python3 (…) cannot import numpy and h5py` | The modules load but provide no h5py: fix `cluster.h5_modules`. |
+| `… the record map is missing (map start 0)` | A binary file was not closed: quda_laph was killed while writing it. Run the job again (quda_laph keeps the records already on file). |
+| `… exists and was converted from another stub …; it is not overwritten` | Another binary file set was converted to the same HDF5 file earlier (e.g. by a yaml with other stubs). Move the old file away, or convert by hand with `--force`. |
+| `… the file's Dirac matrices … differ from the job's` | The generalized perambulator files hold another list of Dirac matrices than the job asked for (an earlier testing-mode job). Use another file list. |
+| `… HDF5 file(s) would be written from different binary files` (from `generate_jobs.py`) | Two jobs (or two tasks) compute the same source time (or pair) into different file lists, and the HDF5 path cannot tell them apart. Use one file list, or put `{job}` into the HDF5 path. |
+| the Result block says `interrupted after …` | The walltime ended during the conversion: convert again by hand, and give the next jobs more time. |
+
+The conversion has been tested on synthetic files and on real quda_laph output (see [Testing](Testing.md)), but
+not yet on JURECA itself: the first jobs there should be checked for the module names, and for the srun steps of
+the conversion in jobs of one and of several nodes.

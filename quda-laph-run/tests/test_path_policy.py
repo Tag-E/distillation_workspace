@@ -210,7 +210,7 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
             ("sq_{cfg!r}", "without '!r'"),  # conversion
             ("sq_{cfg:{w}}", "nested placeholders"),
             ("sq_{cfg:s}", "invalid format spec 's'"),  # not a spec an integer accepts
-            ("sq_{date:>9}", "only {cfg} may have a format spec"),
+            ("sq_{date:>9}", "only {cfg}, {tsrc}, {tsnk} may have a format spec"),
             ("sq{{x}}", "literal curly braces"),
             ("sq_{cfg", "unbalanced curly braces"),
             ("sq_}cfg", "unbalanced curly braces"),
@@ -226,12 +226,18 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
                 self.assert_refused(config, label, fragment)
 
     def test_every_placeholder_is_accepted_in_a_written_path(self):
-        # {job} is only for the job files (see JobFilesTest); every other placeholder is fine in a written stub.
-        every = "/".join("{" + name + "}" for name in path_policy.PLACEHOLDERS if name != "job")
+        # {job} is only for the job files and the HDF5 paths (see JobFilesTest), {tsrc} and {tsnk} only for the HDF5
+        # paths (see H5PathsTest); every other placeholder is fine in a written stub.
+        job_level = [name for name in path_policy.PLACEHOLDERS if name not in path_policy.UNIT_PLACEHOLDERS]
+        every = "/".join("{" + name + "}" for name in job_level if name != "job")
         self.assert_valid(set_at(load_fixture("full"), FULL_PERAMS_EIGVECS, every + "/eigenvector"))
-        # In a job file, every placeholder is accepted, {job} included ({homefolder} first: the path is absolute).
-        others = "/".join("{" + name + "}" for name in path_policy.PLACEHOLDERS if name != "homefolder")
+        # In a job file, every job-level placeholder is accepted, {job} included ({homefolder} first: absolute).
+        others = "/".join("{" + name + "}" for name in job_level if name != "homefolder")
         self.assert_valid(set_at(load_fixture("full"), ("paths", "input_xml_file"), f"{{homefolder}}/{others}/in.xml"))
+        # In the generalized perambulators' HDF5 path, every placeholder is accepted.
+        everything = "/".join("{" + name + "}" for name in path_policy.PLACEHOLDERS if name != "homefolder")
+        config = set_at(load_fixture("full"), ("paths", "h5_gen_perambulators_file"), f"{{homefolder}}/{everything}.h5")
+        self.assert_valid(config)
 
     def test_cfg_format_spec_still_works(self):
         # {cfg:05d} worked in stubs before these rules (str.format()), and still does.
@@ -280,7 +286,11 @@ class ComponentValuesTest(unittest.TestCase, CheckMixin):
     def test_ensemble_name_used_in_a_path_must_be_a_folder_name(self):
         config = load_fixture("full")  # its six job files are given, without {ensemble_name}
         set_at(config, ("ensemble", "name"), "ens/one")
-        self.assert_valid(config)  # no path uses {ensemble_name}: the name only goes into the XML
+        # Its HDF5 paths use {ensemble_name} (the defaults, and h5_perambulators_file), so with them it is refused ...
+        self.assert_refused(config, "ensemble.name 'ens/one' is used in a path ({ensemble_name}, e.g. by paths.h5_")
+        # ... and without the conversion, no path uses {ensemble_name}: the name only goes into the XML.
+        set_at(config, ("h5_conversion",), False)
+        self.assert_valid(config)
         set_at(config, FULL_PERAMS_EIGVECS, "/eig/{ensemble_name}/{cfg}/eigenvector")
         self.assert_refused(
             config,
@@ -314,9 +324,11 @@ class ComponentValuesTest(unittest.TestCase, CheckMixin):
             "jobs[1]: the job's name 'my perams' is used in a path ({job}, e.g. by paths.input_xml_file), so it must "
             "be a plain folder name",
         )
-        # Without {job} in any path (all six job files given without it), the name is free again.
+        # Without {job} in any path (all six job files given without it, and full.yaml's perambulator HDF5 path),
+        # the name is free again.
         for spec in path_policy.JOB_FILE_FIELDS:
             set_at(config, ("paths", spec.key), f"/jobfiles/{spec.key}_{{cfg}}")
+        set_at(config, ("paths", "h5_perambulators_file"), "/h5/perambulator_t{tsrc}_cfg{cfg}.h5")
         self.assert_valid(config)
 
 
@@ -809,7 +821,14 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "cfg_{cfg}.lime"))
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
+        # The gen_perams job shares the eigenvectors (as real yamls do): both jobs convert them into one HDF5 file.
+        set_at(config, ("jobs", 3, "smeared_quark_file_stub"), "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
         set_at(config, FULL_PERAMS_STUB, "{homefolder}/perambs/{cfg}/perambs_{timestamp}")
+        # The perams job's second task computes the same source times (8, 12): it must write the same file list,
+        # or the HDF5 conversion would have to write one HDF5 file per source time from two file lists, which
+        # generate_jobs.py refuses (see H5ConversionGenerateTest).
+        set_at(config, ("jobs", 1, "perambulator_tasks", 1, "file_list", "file_name_stub"),
+               "{homefolder}/perambs/{cfg}/perambs_{timestamp}")  # fmt: skip
         set_at(config, ("jobs", 1, "smeared_gauge_file_name"), "smeared gauge/{cfg}/sg")  # relative, with a folder
         set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))  # read, missing
         return config
@@ -991,6 +1010,23 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn(f"{self.home / 'in_2000.xml'}, used by: paths.input_xml_file of jobs[0] for cfg 2000", stderr)
         self.assertFalse(self.home.exists())
 
+    def test_colliding_h5_files_stop_before_anything(self):
+        # The default perambulator HDF5 path (without full.yaml's {job}): the perams job and the gen_perams job both
+        # compute source time 12, into different file lists - their conversions would write the same HDF5 file.
+        config = self.config()
+        del config["paths"]["h5_perambulators_file"]
+        _, stderr, status = self.run_main(self.write_yaml(config), "--overwrite")
+        self.assertEqual(status, 1)
+        self.assertIn("2 HDF5 file(s) would be written from different binary files:", stderr)
+        self.assertIn(f"{self.home}/h5_data/perambulators/tsrc12/ens-name/2000/perambulator_tsrc12_ensens-name_cfg2000.h5"
+                      ", from: perambulators tsrc 12 of ", stderr)  # fmt: skip
+        self.assertFalse(self.home.exists())
+        # With h5_conversion false, nothing is converted and nothing collides.
+        set_at(config, ("h5_conversion",), False)
+        stdout, stderr, status = self.run_main(self.write_yaml(config), "--dry-run")
+        self.assertIsNone(status, stderr)
+        self.assertIn("H5 conversion: off", stdout)
+
     def test_missing_gauge_configuration_stops_before_anything(self):
         (self.tmp / "cfgs" / "cfg_2004.lime").unlink()
         for options in ((), ("--dry-run",)):
@@ -1021,7 +1057,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         for location, content in ((("jobs", 1, "smeared_gauge_file_name"), "smeared_gauge"),
                                   (("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
                                   (PROD_GEN_ORDINARY_STUB, "perambulators"),
-                                  (("paths", "input_xml_file"), "input_xml")):  # fmt: skip
+                                  (("paths", "input_xml_file"), "input_xml"),
+                                  (("paths", "h5_perambulators_file"), "h5_perambulators")):  # fmt: skip
             set_at(config, location, path_policy.PRODUCTION_LAYOUT[content])
         for cfg in (100, 104):
             (self.tmp / "cfgs" / f"A653_{cfg}.lime").touch()
@@ -1043,6 +1080,16 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             self.assertTrue((home / path).is_file(), path)
         for folder in ("slurm_out/A653", "quda_laph_log/A653", "run_logs/A653"):
             self.assertTrue((home / folder).is_dir(), folder)
+        # Production converts to HDF5: the job script embeds the manifest, whose files follow the layout. Their
+        # folders are not created now: the converter creates them when the job runs.
+        script = (home / "slurm_job/A653/cfg100_gen_perams_slurm_job.sh").read_text()
+        self.assertIn("run_h5_conversion", script)
+        self.assertIn(f'"output": "{home}/h5_data/gen_perambulators/tsrc20/tsnk12/A653/100/'
+                      'gen_perambulator_tsrc20_tsnk12_ensA653_cfg100.h5"', script)  # fmt: skip
+        self.assertIn(f'"output": "{home}/h5_data/perambulators/tsrc12/A653/100/perambulator_tsrc12_ensA653_cfg100.h5"',
+                      script)  # fmt: skip
+        self.assertFalse((home / "h5_data").exists())
+        self.assertIn("H5 conversion: on - ", stdout)
 
 
 # ---------------------------------------------------------------------------
@@ -1084,7 +1131,7 @@ class GuardTest(unittest.TestCase):
         # on) has its place in PRODUCTION_LAYOUT; only the inputs, which a job READs, are free - today that is
         # paths.gauge_config_file alone. A new path key added to PATHS_FIELDS, or to the fields of a production job
         # type in JOB_PATH_FIELDS, must therefore come with a layout entry for its content, or this test fails.
-        specs = list(path_policy.PATHS_FIELDS)
+        specs = list(path_policy.PATHS_FIELDS) + list(path_policy.H5_FIELDS)
         for job_type in path_policy.PRODUCTION_JOB_TYPES:
             specs.extend(path_policy.JOB_PATH_FIELDS[job_type])
         free = []
