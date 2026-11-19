@@ -90,6 +90,7 @@ three [HDF5 output files](#hdf5-output-files) of `paths`, and the file names and
 | `{account}` | `cluster.account` |
 | `{userid}` | `cluster.userid` |
 | `{ensemble_name}` | `ensemble.name` |
+| `{flavor}` | `ensemble.action.flavor`, the quark flavor (e.g. `ud`). The (generalized) perambulators of the [production layout](#production-mode) carry it in their names: another flavor means other inversions. |
 | `{job}` | the job's name: its `name`, or its `type` when it has none (e.g. `perams`). Only in the [job files](#job-files) and the [HDF5 output files](#hdf5-output-files). |
 | `{tsrc}` | the source time of one HDF5 file of perambulators or generalized perambulators, unpadded. Only in the [HDF5 output files](#hdf5-output-files). |
 | `{tsnk}` | the sink time of one HDF5 file of generalized perambulators, unpadded. Only in `paths.h5_gen_perambulators_file`. |
@@ -114,11 +115,11 @@ Where they may be used:
   the three [HDF5 output files](#hdf5-output-files).
 - `{tsrc}` and `{tsnk}` may only be used in the [HDF5 output files](#hdf5-output-files) that are written once per
   source time (`{tsrc}`) or per pair of source and sink time (`{tsrc}` and `{tsnk}`), and there they are required.
-- `{account}`, `{userid}`, `{ensemble_name}` and `{job}` each stand for one folder name. When a path uses one of
-  them, its value may only contain letters, digits, `_`, `.` and `-`. A value that no path uses is not restricted.
-  Note that the default job files use `{ensemble_name}` and `{job}`, and the default HDF5 output files
-  `{ensemble_name}`: the ensemble name and the job names are only free if all of these are given without them (or,
-  for the HDF5 files, with `h5_conversion: false`).
+- `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}` and `{job}` each stand for one folder name (or a part of
+  a file name). When a path uses one of them, its value may only contain letters, digits, `_`, `.` and `-`. A value
+  that no path uses is not restricted. Note that the default job files use `{ensemble_name}` and `{job}`, and the
+  default HDF5 output files `{ensemble_name}` and `{flavor}`: the ensemble name, the flavor and the job names are
+  only free if all of these are given without them (or, for the HDF5 files, with `h5_conversion: false`).
 - Everything else is accepted everywhere.
 
 The paths are checked with the rest of the yaml, before anything is written. Curly braces may only enclose one of
@@ -191,7 +192,7 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
+| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
 | `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). |
 | `gauge_config_file` | yes | Path of the gauge configuration, with the `{cfg}` placeholder, e.g. `"/data/ens/cfg_{cfg}.lime"`. Written as `<FileName>` of `<GaugeConfigurationInfo>`. If absolute, the file must exist for every config number. |
 | `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where the jobs run (their working directory) and the relative paths of the jobs point. Put it on scratch storage, e.g. `"{homefolder}/run_folders/{ensemble_name}"`, the value of the [production layout](#production-mode) (in production mode, the only one allowed). A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](Submitting-jobs.md#the-run-directory). |
@@ -249,9 +250,9 @@ Left out, a key gets its default, which is also the only value allowed in [produ
 
 | Key | One HDF5 file per | Default |
 | --- | --- | --- |
-| `h5_eigenvectors_file` | config: the LapH eigenvectors | `{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
-| `h5_perambulators_file` | config and source time `{tsrc}`: the perambulators | `{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
-| `h5_gen_perambulators_file` | config, source time `{tsrc}` and sink time `{tsnk}`: the generalized perambulators | `{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
+| `h5_eigenvectors_file` | config: the LapH eigenvectors | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
+| `h5_perambulators_file` | config and source time `{tsrc}`: the perambulators | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
+| `h5_gen_perambulators_file` | config, source time `{tsrc}` and sink time `{tsnk}`: the generalized perambulators | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
 
 The rules:
 
@@ -288,7 +289,7 @@ Without an override, the yaml must have exactly one of `cfg` and `cfg_range`. Wi
 
 With `paths.production: true`, everything a run writes must go to the fixed places of the production layout, so
 that every production run is organized the same way. The layout is one structured file system under the home
-folder, in which every file is found by its kind, then its ensemble, then its config number. **Every path is
+folder, in which the data is found by its ensemble, then its kind, then its config number. **Every path is
 fixed, except `paths.gauge_config_file`**: the gauge configuration is the input of the jobs, read where it already
 is.
 
@@ -296,13 +297,13 @@ is.
 | --- | --- |
 | `paths.homefolder` | `/p/scratch/{account}/{userid}/production` |
 | `paths.output_dir` (the run directories `<output_dir>/cfg<NNNN>/`) | `{homefolder}/run_folders/{ensemble_name}` |
-| `smeared_gauge_file_name` (the smeared gauge field) | `{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` |
-| `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` |
-| `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}` |
-| `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulator_ens{ensemble_name}_cfg{cfg}` |
-| `paths.h5_eigenvectors_file` (the eigenvectors in HDF5) | `{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
-| `paths.h5_perambulators_file` (the perambulators in HDF5) | `{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
-| `paths.h5_gen_perambulators_file` (the generalized perambulators in HDF5) | `{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
+| `smeared_gauge_file_name` (the smeared gauge field) | `{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` |
+| `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` |
+| `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}` |
+| `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}` |
+| `paths.h5_eigenvectors_file` (the eigenvectors in HDF5) | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
+| `paths.h5_perambulators_file` (the perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
+| `paths.h5_gen_perambulators_file` (the generalized perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
 | `paths.submit_script_file` (the submit script) | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
 | `paths.slurm_job_file` (the SLURM job script) | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
@@ -318,15 +319,15 @@ comment at the top of `run_details/example.yaml`. Together, a production home fo
 
 ```text
 /p/scratch/<account>/<userid>/production/
-├── binary_data/                         quda_laph's binary data: <kind>/<ensemble>/<cfg>/<name>_ens<ensemble>_cfg<cfg>
-│   ├── smeared_gauge_field/A653/2000/smeared_gauge_field_ensA653_cfg2000
-│   ├── eigenvectors/A653/2000/eigenvector_ensA653_cfg2000…
-│   ├── perambulators/A653/2000/perambulator_ensA653_cfg2000.<n>
-│   └── gen_perambulators/A653/2000/gen_perambulator_ensA653_cfg2000.<n>
-├── h5_data/                             the same data in HDF5 (docs/H5-conversion.md)
-│   ├── eigenvectors/A653/2000/eigenvector_ensA653_cfg2000.h5
-│   ├── perambulators/tsrc12/A653/2000/perambulator_tsrc12_ensA653_cfg2000.h5
-│   └── gen_perambulators/tsrc0/tsnk12/A653/2000/gen_perambulator_tsrc0_tsnk12_ensA653_cfg2000.h5
+├── binary_data/A653/                    quda_laph's binary data: <ensemble>/<kind>/cfg<cfg>/<name>_ens<ensemble>_cfg<cfg>
+│   ├── smeared_gauge_field/cfg2000/smeared_gauge_field_ensA653_cfg2000
+│   ├── eigenvectors/cfg2000/eigenvector_ensA653_cfg2000…
+│   ├── perambulators/cfg2000/perambulator_ud_ensA653_cfg2000.<n>
+│   └── gen_perambulators/cfg2000/gen_perambulator_ud_ensA653_cfg2000.<n>
+├── h5_data/A653/                        the same data in HDF5 (docs/H5-conversion.md)
+│   ├── eigenvectors/cfg2000/eigenvector_ensA653_cfg2000.h5
+│   ├── perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
+│   └── gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5
 ├── run_folders/A653/cfg2000/            the run directory: the jobs' working directory
 ├── input_xml/A653/cfg2000_perams_input_xml.xml
 ├── submit_script/A653/cfg2000_perams_submit_script.sh
@@ -336,10 +337,19 @@ comment at the top of `run_details/example.yaml`. Together, a production home fo
 └── run_logs/A653/cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
 ```
 
-The binary data repeats the ensemble and the config number in its file names, so that a file still says what it
-holds once it is copied out of its folder. Note that the folders of the binary data use the config number as it is
-(`…/A653/42/`), while the run directories always have the zero-padded name of
-[Generating jobs](Generating-jobs.md#names-of-the-generated-files) (`run_folders/A653/cfg0042/`).
+Where the parameters go follows one rule: the **path** names every parameter that needs inversions of its own,
+the **file** holds everything one such batch of inversions yields. The path has the ensemble, the config number,
+the quark flavor (`{flavor}`, from `ensemble.action.flavor`: another flavor is another Dirac operator) and, for the
+HDF5 files, the source time (and the sink time) as folders `tsrc<t>/` (`tsnk<t>/`). Inside a file are the sink or
+insertion times, the eigenvector and spin indices and the Dirac matrices, and every (generalized) perambulator data
+set ends in the axes (times, Nev, Nev, 4, 4): see [HDF5 conversion](H5-conversion.md#paths-and-axes). The smeared
+gauge field and the LapH eigenvectors do not depend on the quark action, so their names have no flavor.
+
+The data repeats the ensemble, the config number (and the flavor, source and sink time) in its file names, so that
+a file still says what it holds once it is copied out of its folder. Note that the config folders of the data use
+the config number as it is (`…/A653/eigenvectors/cfg42/`), like the job files, while the run directories always
+have the zero-padded name of [Generating jobs](Generating-jobs.md#names-of-the-generated-files)
+(`run_folders/A653/cfg0042/`).
 
 Only `perams` and `gen_perams` jobs are allowed: `checks` and `merge` jobs are refused. (All production
 perambulators of a config go to one file list, so there is nothing to merge.)
@@ -351,19 +361,24 @@ perambulators of a config go to one file list, so there is nothing to merge.)
 ([HDF5 conversion](H5-conversion.md)). `h5_conversion: false` together with `production: true` is refused.
 
 A path matches when it names the same file. It may be written with the placeholders, as in the table, or spelled
-out (`/p/scratch/my_project/doe1/production/binary_data/…`), and a doubled or trailing `/` makes no difference.
+out (`/p/scratch/my_project/doe1/production/binary_data/A653/…`, `perambulator_ud_…`), and a doubled or trailing
+`/` makes no difference.
 `{cfg}` must be written exactly as in the table, though, not e.g. `{cfg:04d}`. Only `gauge_config_file` is free.
 A path that does not match stops the scripts with a message that shows the expected path, spelled out for this
 yaml:
 
 ```text
-paths.production is true, so jobs[0].smeared_quark_file_stub must be '{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}' (here '/p/scratch/my_project/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg{cfg}'), got 'eigvecs_{cfg}' - see docs/The-run_details-yaml.md#production-mode
+paths.production is true, so jobs[0].smeared_quark_file_stub must be '{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}' (here '/p/scratch/my_project/doe1/production/binary_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg{cfg}'), got 'eigvecs_{cfg}' - see docs/The-run_details-yaml.md#production-mode
 ```
 
-Production yamls written for the earlier layout (with the file names `eigenvector`, `perambulators` and
-`gen_perambulators`, and a free `output_dir` and `smeared_gauge_file_name`) are refused with this message. Since
-the data of a production run is found through these paths, files already written under the earlier names are not
-reused: rename them to the new names, or compute them again.
+Production yamls written for an earlier layout are refused with this message: those with the data sorted by
+kind first (`binary_data/<kind>/<ensemble>/<cfg>/`, `h5_data/<kind>/tsrc<t>/<ensemble>/<cfg>/`) and without the
+flavor in the perambulators' names, and the even older ones (with the file names `eigenvector`, `perambulators` and
+`gen_perambulators`, and a free `output_dir` and `smeared_gauge_file_name`). Since the data of a production run is
+found through these paths, files already written under earlier paths are not reused: move them to the new paths
+(the HDF5 files are converted again anyway, since the generalized perambulators changed their axis order), or
+compute them again. Note that a `gen_perams` job reuses the smeared gauge field and the eigenvectors of a `perams`
+job only when it finds them at its own paths.
 
 ### The same layout outside production
 
@@ -373,7 +388,7 @@ and `merge` jobs, which production refuses, follow the same pattern:
 
 | Path in `example.yaml` | Value |
 | --- | --- |
-| `log_file_stub` of a `checks` task (the check logs) | `{homefolder}/check_logs/{ensemble_name}/{cfg}/check_log_ens{ensemble_name}_cfg{cfg}` |
+| `log_file_stub` of a `checks` task (the check logs) | `{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}` |
 | `file_list` of a `checks` task, `output_file_list` of a `merge` task | the ordinary perambulators of the layout |
 | `input_file_lists` of a `merge` task (partial file lists) | the ordinary perambulators of the layout, with `_part1`, `_part2`, … appended |
 

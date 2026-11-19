@@ -94,10 +94,13 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(summary(perams), [("eigenvectors", None, None, True), ("perambulators", 0, None, True),
                                            ("perambulators", 24, None, True)])  # fmt: skip
         home = "/p/scratch/testproj/doe1/production"
-        self.assertEqual(perams["units"][0]["stub"], f"{home}/binary_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100")
-        self.assertEqual(perams["units"][0]["output"], f"{home}/h5_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100.h5")
+        self.assertEqual(perams["units"][0]["stub"], f"{home}/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100")
+        self.assertEqual(perams["units"][0]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5")
+        # The flavor (ensemble.action.flavor, ud) is part of the perambulators' names.
+        self.assertEqual(perams["units"][1]["stub"],
+                         f"{home}/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100")  # fmt: skip
         self.assertEqual(perams["units"][2]["output"],
-                         f"{home}/h5_data/perambulators/tsrc24/A653/100/perambulator_tsrc24_ensA653_cfg100.h5")  # fmt: skip
+                         f"{home}/h5_data/A653/perambulators/cfg100/tsrc24/perambulator_ud_tsrc24_ensA653_cfg100.h5")  # fmt: skip
         self.assertEqual((perams["ensemble"], perams["cfg"], perams["nev"], perams["lattice_extents"]),
                          ("A653", 100, 16, [24, 24, 24, 48]))  # fmt: skip
         self.assertEqual(perams["quda_laph_log"], f"{home}/quda_laph_log/A653/cfg100_perams_quda_laph_log.log")
@@ -116,8 +119,8 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(pairs[0]["ins_times"], list(range(0, 13)))  # 13 = |12 - 0| + 1
         self.assertEqual(pairs[1]["ins_times"], list(range(12, 21)))  # backward: 9 = |12 - 20| + 1
         self.assertEqual(pairs[0]["gammas"], list(schema.DEFAULT_INSERTION_GAMMAS))
-        self.assertEqual(pairs[1]["output"], f"{home}/h5_data/gen_perambulators/tsrc20/tsnk12/A653/100/"
-                                             "gen_perambulator_tsrc20_tsnk12_ensA653_cfg100.h5")  # fmt: skip
+        self.assertEqual(pairs[1]["output"], f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/"
+                                             "gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5")  # fmt: skip
         # Both jobs share the eigenvectors and source time 0: the same source, so no collision.
         self.assertEqual(h5_manifest.colliding_outputs([perams, gen]), [])
 
@@ -171,7 +174,7 @@ class ManifestTest(unittest.TestCase):
         collisions = h5_manifest.colliding_outputs([perams, None, gen])
         self.assertEqual(len(collisions), 1)
         output, users = collisions[0]
-        self.assertIn("/perambulators/tsrc12/", output)
+        self.assertIn("/perambulators/cfg2000/tsrc12/", output)
         self.assertEqual(len(users), 2)
         self.assertIn("quark_perambs_2000 (perams_cfg2000)", users[0])
         self.assertIn("quark_perambs_from_gen_2000 (gen_perams_cfg2000)", users[1])
@@ -180,7 +183,8 @@ class ManifestTest(unittest.TestCase):
         manifest = manifest_for(load_fixture("production"), 1, 100)
         eigvecs, gen = manifest["units"][0], manifest["units"][4]
         self.assertEqual(h5_manifest.output_shape(eigvecs, manifest), (48, 16, 24, 24, 24, 3))
-        self.assertEqual(h5_manifest.output_shape(gen, manifest), (13, 16, 16, 16, 4, 4))
+        # (n_gamma, n_t, Nev, Nev, 4, 4): the 16 Dirac matrices first, then the 13 insertion times 0..12.
+        self.assertEqual(h5_manifest.output_shape(gen, manifest), (16, 13, 16, 16, 4, 4))
         self.assertEqual(h5_manifest.output_bytes(gen, manifest), 13 * 16 * 16 * 16 * 16 * 16)
         single = dict(manifest, cpu_precision="single")
         self.assertEqual(h5_manifest.output_bytes(eigvecs, single), 48 * 16 * 24**3 * 3 * 8)
@@ -235,7 +239,7 @@ class H5ConfigRulesTest(unittest.TestCase):
     def test_production_layout_of_the_h5_paths(self):
         config = set_at(load_fixture("production"), ("paths", "h5_eigenvectors_file"), "{homefolder}/e_{cfg}.h5")
         self.assert_refused(config, "paths.production is true, so paths.h5_eigenvectors_file must be "
-                                    "'{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/"
+                                    "'{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/"
                                     "eigenvector_ens{ensemble_name}_cfg{cfg}.h5'")  # fmt: skip
 
     def test_h5_paths_are_ignored_while_nothing_converts(self):
@@ -272,11 +276,11 @@ class H5ConfigRulesTest(unittest.TestCase):
         resolved = path_policy.resolve_job(config, config["jobs"][0], 100, GENERATED_AT)
         home = "/p/scratch/testproj/doe1/production"
         self.assertEqual(resolved.h5_paths, {
-            "h5_eigenvectors_file": f"{home}/h5_data/eigenvectors/A653/100/eigenvector_ensA653_cfg100.h5",
-            "h5_perambulators_file": f"{home}/h5_data/perambulators/tsrc{{tsrc}}/A653/100/"
-                                     "perambulator_tsrc{tsrc}_ensA653_cfg100.h5",
-            "h5_gen_perambulators_file": f"{home}/h5_data/gen_perambulators/tsrc{{tsrc}}/tsnk{{tsnk}}/A653/100/"
-                                         "gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5",
+            "h5_eigenvectors_file": f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
+            "h5_perambulators_file": f"{home}/h5_data/A653/perambulators/cfg100/tsrc{{tsrc}}/"
+                                     "perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5",
+            "h5_gen_perambulators_file": f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc{{tsrc}}/tsnk{{tsnk}}/"
+                                         "gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5",
         })  # fmt: skip
 
 

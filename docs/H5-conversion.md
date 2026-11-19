@@ -14,9 +14,9 @@ them again (a `gen_perams` job reuses a `perams` job's eigenvectors, `checks` an
 
 | quda_laph's binary files | HDF5 file (default path, see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files)) | One per |
 | --- | --- | --- |
-| eigenvectors, `<smeared_quark_file_stub>_level.<n>` | `{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` | config |
-| perambulators, `<stub>.<n>` (one file per source time and source spin) | `{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` | config and source time |
-| generalized perambulators, `<stub>.<n>` (one per source time, sink time and source spin) | `{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` | config and (source, sink) pair |
+| eigenvectors, `<smeared_quark_file_stub>_level.<n>` | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` | config |
+| perambulators, `<stub>.<n>` (one file per source time and source spin) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` | config and source time |
+| generalized perambulators, `<stub>.<n>` (one per source time, sink time and source spin) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` | config and (source, sink) pair |
 
 What each job converts is decided by `generate_jobs.py`, from the job's own computations (its *manifest*, see
 [How it works](#how-it-works)):
@@ -35,6 +35,48 @@ An HDF5 file that is already up to date is skipped: same binary files (path, siz
 converter version. So the eigenvectors that the `perams` and the `gen_perams` job of a config share are converted by
 whichever job ends first, and the other job only reports them "up to date". When quda_laph adds records to a file
 set (a later job computes more source eigenvectors into it), its HDF5 file is converted again.
+
+## Paths and axes
+
+Where each parameter goes, in the path of a file or inside it, follows one rule:
+
+- **The path names what costs inversions.** Every parameter that needs inversions of its own is part of the path:
+  the ensemble, the config number, the quark flavor (`{flavor}`, from `ensemble.action.flavor`: another flavor is
+  another Dirac operator), the source time (folder `tsrc<t>/`) and, for generalized perambulators, the sink time
+  (folder `tsnk<t>/`). So one HDF5 file holds one batch of inversions: those of one source time (4·Nev of them, one
+  per source eigenvector and source spin) or, for a generalized perambulator, those of one source and one sink time.
+- **The file holds what is cheap.** Everything that a batch yields at no extra inversion cost is an axis inside the
+  file: the sink times, the insertion times, the Dirac matrices, the eigenvector indices and the spins. (The source
+  eigenvectors and spins cost one inversion each too, but a job always computes all of them for its source times,
+  and production allows nothing else, so they belong to the batch.)
+
+Every (generalized) perambulator data set therefore ends in the same axes, (times, Nev, Nev, 4, 4), that is
+`[t, n_snk, k_src, s_snk, s_src]`:
+
+| Data set | Shape | Its times |
+| --- | --- | --- |
+| `/peram` | (T, Nev, Nev, 4, 4) | the sink times 0 … T-1 |
+| `/genperamb` | (n_gamma, n_t, Nev, Nev, 4, 4) | the n_t insertion times of `/ins_times` |
+
+The Dirac matrix of a generalized perambulator comes first, so `genperamb[g]` has the shape of a perambulator, with
+the insertion times in place of the sink times. (HDF5 files of converter version 1, the attribute
+`converter_version`, had the Dirac matrix second; a job with the current converter converts them again.)
+
+**Planned: merged files.** The files of one config are kept in the folders `tsrc<t>/` (and `tsnk<t>/`) right next
+to the place of a future file that merges them, which will have the source (and sink) times as further leading
+axes, in front of the same (times, Nev, Nev, 4, 4):
+
+```text
+h5_data/A653/perambulators/cfg2000/perambulator_ud_ensA653_cfg2000.h5                           (planned)
+h5_data/A653/perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
+h5_data/A653/gen_perambulators/cfg2000/gen_perambulator_ud_ensA653_cfg2000.h5                   (planned)
+h5_data/A653/gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5
+```
+
+The merged files are not written yet. For the generalized perambulators, note that the number of insertion times
+differs from pair to pair ($`{n_t = |t_f - t_i| + 1}`$ by default), so their merged data cannot be one plain array
+over all pairs: it needs e.g. the insertion times padded to all T time slices (NaN outside each pair's range), or
+one data set per pair.
 
 ## The HDF5 files
 
@@ -65,7 +107,7 @@ The spatial axes come in the order quda_laph stores them (x runs fastest), so th
 
 | Data set | Shape | Content |
 | --- | --- | --- |
-| `/genperamb` | (n_t, n_gamma, Nev, Nev, 4, 4) | `genperamb[i, g, n, k, a, b]` = $`{J_{\Gamma_g}(t_f, t, t_i)^{nk}_{ab}}`$ at the insertion time `t = ins_times[i]`, with $`{t_i}`$ = `src_time` and $`{t_f}`$ = `snk_time` |
+| `/genperamb` | (n_gamma, n_t, Nev, Nev, 4, 4) | `genperamb[g, i, n, k, a, b]` = $`{J_{\Gamma_g}(t_f, t, t_i)^{nk}_{ab}}`$ at the insertion time `t = ins_times[i]`, with $`{t_i}`$ = `src_time` and $`{t_f}`$ = `snk_time`: Dirac matrix `g`, insertion time `i`, then the axes of a perambulator |
 | `/ins_times` | (n_t,) | the insertion times, sorted |
 | `/gamma_names` | (n_gamma,) | the inserted Dirac matrices, e.g. `gamma1 gamma2` |
 | `/gamma_matrices` | (n_gamma, 4, 4) | their matrices, as quda_laph wrote them into the file headers (row: sink-side spin) |
@@ -111,7 +153,7 @@ Every file has these attributes, besides those named above:
 
 The data set and attribute names are those of the earlier stand-alone converters of the `quda_laph_conversion`
 repository (`--h5-dir` output), so analysis code written for those files keeps working (but `/eigvecs` is now
-time-first, and the gamma_4 is removed).
+time-first, `/genperamb` has the Dirac matrix first, and the gamma_4 is removed).
 
 ### Reading the files
 
@@ -119,10 +161,14 @@ time-first, and the gamma_4 is removed).
 import h5py
 import numpy as np
 
-with h5py.File("perambulator_tsrc12_ensA653_cfg2000.h5", "r") as f:
+with h5py.File("perambulator_ud_tsrc12_ensA653_cfg2000.h5", "r") as f:
     tau = f["peram"][...]            # (T, Nev, Nev, 4, 4), all of it
     tau_t5 = f["peram"][5]           # one sink time: reads only that part of the file
     print(f.attrs["src_time"], f.attrs["complete"])
+
+with h5py.File("gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5", "r") as f:
+    J_g3 = f["genperamb"][3]         # one Dirac matrix: (n_t, Nev, Nev, 4, 4), like a perambulator
+    times = f["ins_times"][()]       # the insertion time of each J_g3[i]
 
 # A contiguous data set can also be memory-mapped: numpy then reads only what is used.
 with h5py.File("eigenvector_ensA653_cfg2000.h5", "r") as f:
@@ -159,11 +205,15 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
       numbers `<stub>.<n>` say nothing about the content), read their record maps, count the missing records, skip
       the files that are up to date, and create each other HDF5 file under a temporary name next to its final
       place, with all its metadata and its big data set allocated but not yet written. Then cut the work into
-      tasks: each task fills one contiguous slice of one data set (a range of sink times, of (insertion time,
-      gamma) pairs, or of (time slice, eigenvector) pairs).
+      tasks: each task fills one range of the time axis of one data set (a range of sink times, of insertion
+      times for every Dirac matrix, or of (time slice, eigenvector) pairs).
    2. **fill** (`h5_tasks_per_node` processes on every node): each process takes its share of the tasks, reads the
-      records it needs with large positioned reads, reorders them in memory (numpy), and writes its slice with one
-      positioned write at the slice's place in the HDF5 file. Tasks that failed are tried once more.
+      records it needs with large positioned reads, reorders them in memory (numpy), and writes its slice with
+      positioned writes at the slice's place in the HDF5 file: one write, or one per Dirac matrix for a generalized
+      perambulator (the Dirac matrix is the first axis of its data set, so the task's insertion times are one block
+      per matrix). A task takes every Dirac matrix of its insertion times because quda_laph writes the records in
+      that order (per source eigenvector: insertion time, then Dirac matrix), so the reads stay long and
+      contiguous. Tasks that failed are tried once more.
    3. **finalize** (one process): for every HDF5 file whose tasks all succeeded, compare a few random records with
       the binary files (through h5py), add the eigenvalues, flush the file to disk and give it its final name.
 4. The script's exit status is quda_laph's if quda_laph failed, else the conversion's (see
@@ -205,8 +255,8 @@ Data       : 12.34 GB read, 12.30 GB written, 0.31 GB/s
   perambulators              2          0      1      0    1.27 GB       12.1s
   gen_perambulators          1          0      0      0    11.0 GB      221.0s
 Files      :
-  up to date /p/scratch/.../h5_data/eigenvectors/A653/2000/eigenvector_ensA653_cfg2000.h5  (same inputs as when it was converted)
-  converted  /p/scratch/.../h5_data/perambulators/tsrc0/A653/2000/perambulator_tsrc0_ensA653_cfg2000.h5  (636.5 MB, complete)
+  up to date /p/scratch/.../h5_data/A653/eigenvectors/cfg2000/eigenvector_ensA653_cfg2000.h5  (same inputs as when it was converted)
+  converted  /p/scratch/.../h5_data/A653/perambulators/cfg2000/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5  (636.5 MB, complete)
   ...
 Status     : ok
 ```

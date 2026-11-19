@@ -2,8 +2,9 @@
 # PRODUCTION run_details yaml (paths.production: true), exercising the placeholders and folder rules of
 # scripts/path_policy.py:
 #   - the production layout (path_policy.PRODUCTION_LAYOUT), which fixes every path except the gauge
-#     configuration: written with placeholders ({homefolder}, {ensemble_name}, {cfg}) in the perams job, and
-#     partly spelled out in full in the gen_perams job (both must be accepted);
+#     configuration: written with placeholders ({homefolder}, {ensemble_name}, {flavor}, {cfg}) in the perams
+#     job, and partly spelled out in full in the gen_perams job, with the ensemble A653 and the flavor ud written
+#     out (both must be accepted);
 #   - output_dir, also fixed in production, with a trailing "/" (the same folder, so accepted);
 #   - a home folder built from {account} and {userid};
 #   - {ensemble_name} in the gauge configuration path, the only path production leaves free;
@@ -42,8 +43,9 @@ paths:
   slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
   # The HDF5 output paths (no h5_conversion key: it is on, as production requires): two left out (defaults), one
-  # spelled out in full - accepted, since it is the production layout's path.
-  h5_perambulators_file: "/p/scratch/testproj/doe1/production/h5_data/perambulators/tsrc{tsrc}/A653/{cfg}/perambulator_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
+  # spelled out in full (also the ensemble A653 and the flavor ud) - accepted, since it is the production layout's
+  # path.
+  h5_perambulators_file: "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
 
 ensemble:
   name: A653
@@ -79,11 +81,11 @@ jobs:
       nodes: 1
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
-    smeared_gauge_file_name: "{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
-    smeared_quark_file_stub: "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
+    smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
     perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}"
+          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         inverter:
@@ -102,15 +104,15 @@ jobs:
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
     # The production paths spelled out in full instead of through {homefolder}/{ensemble_name}: also accepted.
-    smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/binary_data/smeared_gauge_field/A653/{cfg}/smeared_gauge_field_ensA653_cfg{cfg}"
-    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg{cfg}"
+    smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ensA653_cfg{cfg}"
+    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg{cfg}"
     gen_perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/gen_perambulator_ens{ensemble_name}_cfg{cfg}"
+          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         perambulator_file_list:
-          file_name_stub: "/p/scratch/{account}/{userid}/production/binary_data/perambulators/A653/{cfg}/perambulator_ensA653_cfg{cfg}"
+          file_name_stub: "/p/scratch/{account}/{userid}/production/binary_data/A653/perambulators/cfg{cfg}/perambulator_ud_ensA653_cfg{cfg}"
           min_file_number: 0
           max_file_number: 100
         inverter:

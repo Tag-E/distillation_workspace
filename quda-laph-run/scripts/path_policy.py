@@ -12,6 +12,8 @@ and everything the tools do with paths goes through it:
         {account}        cluster.account
         {userid}         cluster.userid
         {ensemble_name}  ensemble.name
+        {flavor}         ensemble.action.flavor, the quark flavor of the action (e.g. "ud"): a different flavor
+                         means other inversions, so the (generalized) perambulators carry it in their names
         {job}            the job's name: its `name` key, or its `type` (only in the job-file paths and the HDF5
                          output paths, see below)
         {tsrc}, {tsnk}   the source and sink time of one HDF5 output file (only in the HDF5 output paths)
@@ -72,16 +74,27 @@ from pathlib import Path
 # The production layout - EDIT HERE to change where production data goes
 # =================================================================================================================
 #
-# The production layout is one structured file system under the home folder, in which every file is found by its
-# kind, then its ensemble, then its config number:
+# The production layout is one structured file system under the home folder. The data is found by its ensemble,
+# then its kind, then its config number:
 #
-#   {homefolder}/binary_data/<kind>/<ensemble>/<cfg>/<name>_ens<ensemble>_cfg<cfg>...   quda_laph's binary data
-#   {homefolder}/h5_data/<kind>/[tsrc<t>/[tsnk<t>/]]<ensemble>/<cfg>/<name>_...h5       its HDF5 conversion
-#   {homefolder}/run_folders/<ensemble>/cfg<NNNN>/                                       the run directories
-#   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_<kind>...                              the files of each job
+#   {homefolder}/binary_data/<ensemble>/<kind>/cfg<cfg>/<name>[_<flavor>]_ens<ensemble>_cfg<cfg>...  binary data
+#   {homefolder}/h5_data/<ensemble>/<kind>/cfg<cfg>/[tsrc<t>/[tsnk<t>/]]<name>_...h5      its HDF5 conversion
+#   {homefolder}/run_folders/<ensemble>/cfg<NNNN>/                                        the run directories
+#   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_<kind>...                               the files of each job
 #
-# The binary data repeats the ensemble and the config number in the file names, so that a file still says what it
-# holds once it is copied out of its folder; the HDF5 files repeat the source (and sink) time too.
+# The rule that decides what goes into a path and what into a file: the PATH names every parameter that needs
+# inversions of its own - the ensemble, the config number, the quark flavor (another flavor is another Dirac
+# operator) and, for the HDF5 files, the source time (and the sink time) - and the FILE holds everything one such
+# batch of inversions yields: the sink (or insertion) times, the eigenvector and spin indices and the Dirac
+# matrices. So every HDF5 data set of (generalized) perambulators ends in the axes (times, Nev, Nev, 4, 4), and the
+# per-source-time files of a config sit in tsrc<t>/ folders next to the place of a future file that merges them
+# (cfg<cfg>/perambulator_<flavor>_ens<ensemble>_cfg<cfg>.h5; not written yet). The source eigenvectors and spins
+# cost one inversion each too, but a job always computes all of them, so they are axes of the file.
+#
+# The smeared gauge field and the LapH eigenvectors do not depend on the quark action, so their names carry no
+# flavor. The file names repeat the ensemble, the config number (and the flavor, source and sink time), so that a
+# file still says what it holds once it is copied out of its folder. The config folders are named cfg<cfg> with
+# the config number as it is (cfg42), like the job files; only the run directories are zero-padded (cfg0042).
 #
 # With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
 # key of this table must resolve to the same path as the template given here. Every path a production job writes
@@ -90,9 +103,9 @@ from pathlib import Path
 # here too.
 #
 # The templates use the placeholders listed in PLACEHOLDERS. The comparison is made after filling in {homefolder},
-# {account}, {userid} and {ensemble_name} and normalizing both sides (os.path.normpath: no doubled or trailing
-# "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same path
-# spelled out in full, but must keep {cfg} exactly where the template has it.
+# {account}, {userid}, {ensemble_name} and {flavor} and normalizing both sides (os.path.normpath: no doubled or
+# trailing "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same
+# path spelled out in full, but must keep {cfg} exactly where the template has it.
 #
 # The entries of the six job files (input_xml ... run_log) and of the three HDF5 outputs (h5_eigenvectors ...
 # h5_gen_perambulators) are also their DEFAULTS, in production or not: a yaml that leaves out e.g.
@@ -113,38 +126,39 @@ PRODUCTION_LAYOUT = {
     "run_dirs": "{homefolder}/run_folders/{ensemble_name}",
     # smeared_gauge_file_name of perams and gen_perams jobs: the stout-smeared gauge field (one file).
     "smeared_gauge": (
-        "{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/"
+        "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/"
         "smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
     ),
     # smeared_quark_file_stub of perams and gen_perams jobs: the stub of the LapH eigenvectors' files.
     "eigenvectors": (
-        "{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+        "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
     ),
     # Ordinary perambulators: file_list of perams tasks, perambulator_file_list of gen_perams tasks (a stub: the
     # files are <stub>.<n>).
     "perambulators": (
-        "{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}"
+        "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/"
+        "perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
     ),
     # Generalized perambulators: file_list of gen_perams tasks (a stub, as above).
     "gen_perambulators": (
-        "{homefolder}/binary_data/gen_perambulators/{ensemble_name}/{cfg}/"
-        "gen_perambulator_ens{ensemble_name}_cfg{cfg}"
+        "{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/"
+        "gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
     ),
     # The HDF5 files the conversion at the end of each perams and gen_perams job writes (scripts/h5_convert.py,
     # docs/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_perambulators_file and
     # h5_gen_perambulators_file. One file per eigenvector set (config), per perambulator source time {tsrc} and per
-    # generalized-perambulator pair of source time {tsrc} and sink time {tsnk}; the folders are sorted by the
-    # source (and sink) time first, so that one source time of every ensemble and config is found in one place.
+    # generalized-perambulator pair of source time {tsrc} and sink time {tsnk}: each source (and sink) time needs
+    # inversions of its own, so it is a folder of the path, below the config (see the rule above).
     "h5_eigenvectors": (
-        "{homefolder}/h5_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+        "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     ),
     "h5_perambulators": (
-        "{homefolder}/h5_data/perambulators/tsrc{tsrc}/{ensemble_name}/{cfg}/"
-        "perambulator_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+        "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/"
+        "perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
     ),
     "h5_gen_perambulators": (
-        "{homefolder}/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/{ensemble_name}/{cfg}/"
-        "gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
+        "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/"
+        "gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
     ),
     # The files of each job (one per config number and job, told apart by {cfg} and {job}), each kind in a folder
     # of its own and one sub-folder per ensemble. Keys of `paths`: input_xml_file, submit_script_file,
@@ -212,6 +226,7 @@ PLACEHOLDERS = {
     "account": "cluster.account",
     "userid": "cluster.userid",
     "ensemble_name": "ensemble.name",
+    "flavor": "ensemble.action.flavor",
     "job": "the job's name (its `name`, or its `type`)",
     "tsrc": "the source time of one HDF5 output file",
     "tsnk": "the sink time of one HDF5 output file",
@@ -230,11 +245,13 @@ INTEGER_PLACEHOLDERS = ("cfg",) + UNIT_PLACEHOLDERS
 # generate_jobs.py that wrote the files had another time, so such a path could never find them.
 CLOCK_PLACEHOLDERS = ("date", "timestamp")
 
-# The placeholders whose value is a single folder or file name taken from the yaml. They must be a "safe path
-# component" (see is_safe_path_component()) whenever a path uses them: e.g. an ensemble name "a/b" would silently
-# add a folder level.
+# The placeholders whose value is a single folder or file name taken from the yaml, mapped to where the yaml holds
+# the value (the keys to follow from the top of the yaml, e.g. ("ensemble", "action", "flavor") for
+# config["ensemble"]["action"]["flavor"]). They must be a "safe path component" (see is_safe_path_component())
+# whenever a path uses them: e.g. an ensemble name "a/b" would silently add a folder level.
 COMPONENT_PLACEHOLDERS = {"account": ("cluster", "account"), "userid": ("cluster", "userid"),
-                          "ensemble_name": ("ensemble", "name")}  # fmt: skip
+                          "ensemble_name": ("ensemble", "name"),
+                          "flavor": ("ensemble", "action", "flavor")}  # fmt: skip
 
 # string.Formatter().parse() splits a str.format()-style template into its pieces: for "a_{cfg:04d}.x" it yields
 # ("a_", "cfg", "04d", None) and (".x", None, None, None) - (literal text, field name, format spec, conversion).
@@ -252,6 +269,16 @@ def is_safe_path_component(value) -> bool:
     """Return True if `value` can be used as one folder name: a non-empty string of letters, digits, "_", "." and
     "-", other than "." and ".." (which would mean "this folder" and "the parent folder")."""
     return isinstance(value, str) and bool(_COMPONENT_RE.fullmatch(value)) and value not in (".", "..")
+
+
+def config_value(config: dict, location: tuple):
+    """Return the value of the yaml at `location`, a tuple of keys followed from the top of the yaml (a location of
+    COMPONENT_PLACEHOLDERS): e.g. config_value(config, ("ensemble", "action", "flavor")) is
+    config["ensemble"]["action"]["flavor"]. Only for a validated yaml, in which every such key exists."""
+    value = config
+    for key in location:
+        value = value[key]
+    return value
 
 
 def job_key(job: dict) -> str:
@@ -315,10 +342,11 @@ def placeholder_values(config: dict, generated_at: datetime = None) -> dict:
     what the yaml checks use, since they run before (and without) a generation time.
 
     {homefolder} is resolved first, because paths.homefolder may itself contain {account}, {userid},
-    {ensemble_name}, {date} and {timestamp}; it is then normalized (os.path.normpath drops a trailing "/"), so
-    that "{homefolder}/x" never gives a doubled "/".
+    {ensemble_name}, {flavor}, {date} and {timestamp}; it is then normalized (os.path.normpath drops a trailing "/"),
+    so that "{homefolder}/x" never gives a doubled "/".
     """
-    values = {name: str(config[section][key]) for name, (section, key) in COMPONENT_PLACEHOLDERS.items()}
+    # str(): yaml may read a value such as `flavor: 1` as a number; in a path it is text.
+    values = {name: str(config_value(config, location)) for name, location in COMPONENT_PLACEHOLDERS.items()}
     if generated_at is not None:
         values.update(clock_values(generated_at))
     values["homefolder"] = os.path.normpath(substitute(config["paths"]["homefolder"], values))
@@ -695,21 +723,21 @@ _FOLDER_NAME_RULE = "only letters, digits, '_', '.' and '-' (not '.' or '..')"
 def check_component_values(config: dict) -> None:
     """Raise PathPolicyError if a placeholder in use has a value that is not a safe folder name.
 
-    {account}, {userid}, {ensemble_name} and {job} each stand for one folder (or file name) inside a path. A "/" in
-    the value would add a folder level, ".." would climb out of one, and quotes or spaces would end up in the shell
-    scripts. So whenever a path uses one of them (see placeholder_users()), its value must pass
-    is_safe_path_component(). A placeholder no path uses is not checked, so e.g. an ensemble name with special
+    {account}, {userid}, {ensemble_name}, {flavor} and {job} each stand for one folder (or a part of a file name)
+    inside a path. A "/" in the value would add a folder level, ".." would climb out of one, and quotes or spaces
+    would end up in the shell scripts. So whenever a path uses one of them (see placeholder_users()), its value must
+    pass is_safe_path_component(). A placeholder no path uses is not checked, so e.g. an ensemble name with special
     characters stays allowed as long as it only goes into the XML. Note that the default job files use
-    {ensemble_name} and {job}, and the default HDF5 output paths {ensemble_name}: those two are only free when all
-    six job-file keys (and, while a job converts to HDF5, the three HDF5 keys) are given without them.
+    {ensemble_name} and {job}, and the default HDF5 output paths {ensemble_name} and {flavor}: those are only free
+    when all six job-file keys (and, while a job converts to HDF5, the three HDF5 keys) are given without them.
     """
     users = placeholder_users(config)
-    for name, (section, key) in COMPONENT_PLACEHOLDERS.items():
-        value = config[section][key]
+    for name, location in COMPONENT_PLACEHOLDERS.items():
+        value = config_value(config, location)
         if name in users and not is_safe_path_component(str(value)):
             raise PathPolicyError(
-                f"{section}.{key} {value!r} is used in a path ({{{name}}}, e.g. by {users[name]}), so it must be a "
-                f"plain folder name: {_FOLDER_NAME_RULE}"
+                f"{'.'.join(location)} {value!r} is used in a path ({{{name}}}, e.g. by {users[name]}), so it must "
+                f"be a plain folder name: {_FOLDER_NAME_RULE}"
             )
     if "job" in users:
         for index, job in enumerate(config["jobs"]):
@@ -729,8 +757,8 @@ _SLURM_OUTPUT_FORBIDDEN = "%\\"
 def check_job_files(config: dict) -> None:
     """Raise PathPolicyError if paths.slurm_out_file (or its default) cannot be written into #SBATCH --output.
 
-    The path is checked as it will be written: with {homefolder}, {account}, {userid} and {ensemble_name} filled
-    in from the yaml, and {cfg}, {job}, {date} and {timestamp} with sample values (their real values are digits,
+    The path is checked as it will be written: with {homefolder}, {account}, {userid}, {ensemble_name} and {flavor}
+    filled in from the yaml, and {cfg}, {job}, {date} and {timestamp} with sample values (their real values are digits,
     plain folder names and "_", which are always fine; {cfg} with the sample 1 shows the padding of a format spec
     such as {cfg:>8}). It may not contain whitespace, '%' or '\\'. Assumes check_field() and
     check_component_values() have passed.
@@ -752,8 +780,8 @@ def check_production(config: dict) -> None:
     """Raise PathPolicyError unless a yaml with paths.production true follows the production rules.
 
     The rules: every job's type is in PRODUCTION_JOB_TYPES, and every path field whose content is a key of
-    PRODUCTION_LAYOUT resolves to the layout's path (compared with comparable(): {homefolder}, {account}, {userid}
-    and {ensemble_name} filled in, {cfg} kept, normalized). Assumes check_field() and check_component_values()
+    PRODUCTION_LAYOUT resolves to the layout's path (compared with comparable(): {homefolder}, {account}, {userid},
+    {ensemble_name} and {flavor} filled in, {cfg} kept, normalized). Assumes check_field() and check_component_values()
     have passed. Stops at the first violation, like the other yaml checks.
     """
     for index, job in enumerate(config["jobs"]):

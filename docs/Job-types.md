@@ -25,8 +25,8 @@ an absolute one can point anywhere; the folders a job writes into are created fo
 [Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). The short relative names in
 the snippets of this page keep them readable. `run_details/example.yaml` puts every file into the structured file
 system of the [production layout](The-run_details-yaml.md#production-mode) instead, e.g.
-`{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/perambulator_ens{ensemble_name}_cfg{cfg}`, and
-production mode requires it.
+`{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}`,
+and production mode requires it.
 
 **File lists.** quda_laph stores perambulators in numbered files `<stub>.<n>`. A `file_list` (or
 `output_file_list`, `input_file_lists[]`, `perambulator_file_list`) names such a set:
@@ -78,8 +78,8 @@ files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry 
 
 | Key | Required | XML | Meaning |
 | --- | --- | --- | --- |
-| `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | File of the smeared gauge field (with `{cfg}`), e.g. `smeared_gauge_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/smeared_gauge_field/{ensemble_name}/{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
-| `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`), e.g. `smeared_quark_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/eigenvectors/{ensemble_name}/{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
+| `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | File of the smeared gauge field (with `{cfg}`), e.g. `smeared_gauge_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
+| `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`), e.g. `smeared_quark_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
 | `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | `develop` builds only; ignored, with a warning, on others. |
 | `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | `develop` builds only; ignored, with a warning, on others. |
 | `perambulator_tasks` | yes | | A non-empty list of tasks (below). |
@@ -227,7 +227,7 @@ again, it continues in the same file list.) It is not allowed in
 All jobs of one config share its run directory, `<output_dir>/cfg<NNNN>/` (see
 [Submitting jobs](Submitting-jobs.md#the-run-directory)), and with the
 [production layout](The-run_details-yaml.md#production-mode) also one folder per kind of data, e.g.
-`{homefolder}/binary_data/perambulators/{ensemble_name}/{cfg}/`. This is what lets jobs build on each other: a
+`{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/`. This is what lets jobs build on each other: a
 `checks` job reads the perambulators that a `perams` job of the same config wrote, and a `merge` job reads the
 parts.
 

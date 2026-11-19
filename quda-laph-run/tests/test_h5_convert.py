@@ -311,7 +311,8 @@ class ConversionResultTest(ConversionTestCase):
         self.assertEqual(self.convert(manifest_of(units), workers=3, max_task_bytes=1), 0, self.summary())
         with h5py.File(self.out("g14.h5"), "r") as handle:
             data = handle["genperamb"]
-            self.assertEqual(data.shape, (4, 3, NEV, NEV, 4, 4))
+            self.assertEqual(data.shape, (3, 4, NEV, NEV, 4, 4))  # (n_gamma, n_t, ...): the Dirac matrix first
+            self.assertEqual(handle.attrs["axes"], "g, i_t, n_snk, k_src, s_snk, s_src")
             self.assertTrue(np.array_equal(data[()], fake_iomap.expected_without_gamma4(raw_fwd)))
             self.assertEqual(handle["ins_times"][()].tolist(), [1, 2, 3, 4])
             self.assertEqual([name.decode() for name in handle["gamma_names"][()]], GAMMAS3)
@@ -325,6 +326,7 @@ class ConversionResultTest(ConversionTestCase):
             self.assertTrue(np.array_equal(handle["genperamb"][()], expected, equal_nan=True))
             self.assertFalse(handle.attrs["default_ins_times"])  # 2, 4 instead of 2, 3, 4
             self.assertEqual(handle.attrs["n_missing_records"], 2 * NEV * 4)  # g = 2, b = 0: (i_t, k, a)
+            self.assertTrue(np.isnan(handle["genperamb"][2, :, :, :, :, 0]).all())  # Dirac matrix 2, source spin 0
 
     def test_wrong_dirac_matrices_fail_the_unit_only(self):
         stub = self.stub("gen")
@@ -418,8 +420,9 @@ class ParallelTest(ConversionTestCase):
                 with h5py.File(self.out(f"{kind}{workers}.h5"), "r") as handle:
                     datasets[workers].append(handle[name][()])
             if workers == 7:
-                # Tiny tasks: one task per lead (one time slice of one eigenvector, one sink time, one (t, gamma)).
-                self.assertEqual(len(plan["tasks"]), NT * NEV + NT + 4 * len(GAMMAS3))
+                # Tiny tasks: one task per lead (one time slice of one eigenvector, one sink time, one insertion time
+                # for all Dirac matrices at once - see h5_convert.plan_unit()).
+                self.assertEqual(len(plan["tasks"]), NT * NEV + NT + 4)
         for one, many in zip(datasets[1], datasets[7]):
             self.assertEqual(one.tobytes(), many.tobytes())
 
@@ -724,7 +727,9 @@ class RealDataTest(ConversionTestCase):
                                               len(gscan["gamma_names"]), remove_gamma4=True, verbose=False,
                                               time_first=True)  # fmt: skip
         with h5py.File(self.out("g.h5"), "r") as handle:
-            self.assertTrue(np.array_equal(handle["genperamb"][()], block["genperamb"]))
+            # The reference gives (i_t, g, ...) with time_first=True; the HDF5 files are (g, i_t, ...) since
+            # converter version 2: np.swapaxes exchanges the first two axes.
+            self.assertTrue(np.array_equal(handle["genperamb"][()], np.swapaxes(block["genperamb"], 0, 1)))
             self.assertTrue(np.array_equal(handle["gamma_matrices"][()], gscan["gamma_matrices"]))
 
     @unittest.skipUnless(os.environ.get("H5_TEST_REAL_EIGENVECTORS"), "set H5_TEST_REAL_EIGENVECTORS=1 (1.3 GB)")

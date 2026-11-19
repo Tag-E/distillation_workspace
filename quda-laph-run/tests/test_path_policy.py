@@ -281,7 +281,8 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
 
 
 class ComponentValuesTest(unittest.TestCase, CheckMixin):
-    """{account}, {userid}, {ensemble_name} and {job} must be plain folder names - but only if a path uses them."""
+    """{account}, {userid}, {ensemble_name}, {flavor} and {job} must be plain folder names - but only if a path uses
+    them."""
 
     def test_ensemble_name_used_in_a_path_must_be_a_folder_name(self):
         config = load_fixture("full")  # its six job files are given, without {ensemble_name}
@@ -296,6 +297,19 @@ class ComponentValuesTest(unittest.TestCase, CheckMixin):
             config,
             f"ensemble.name 'ens/one' is used in a path ({{ensemble_name}}, e.g. by {label_of(FULL_PERAMS_EIGVECS)})",
         )
+
+    def test_flavor_used_in_a_path_must_be_a_folder_name(self):
+        # {flavor} is ensemble.action.flavor. full.yaml leaves h5_gen_perambulators_file out, and its default uses
+        # {flavor} (in the file name): a flavor "u/d" would add a folder level there, so it is refused ...
+        config = set_at(load_fixture("full"), ("ensemble", "action", "flavor"), "u/d")
+        self.assert_refused(
+            config,
+            "ensemble.action.flavor 'u/d' is used in a path ({flavor}, e.g. by paths.h5_gen_perambulators_file (its "
+            "default))",
+        )
+        # ... and without the conversion, no path of full.yaml uses {flavor}: it only goes into the XML's <Flavor>.
+        set_at(config, ("h5_conversion",), False)
+        self.assert_valid(config)
 
     def test_the_default_job_files_use_the_ensemble_name(self):
         # Left out, the job files take their defaults, {homefolder}/<kind>/{ensemble_name}/...: the message says so.
@@ -336,7 +350,7 @@ class ProductionTest(unittest.TestCase, CheckMixin):
     """With paths.production true, the layout of path_policy.PRODUCTION_LAYOUT and its job types are enforced."""
 
     def test_each_constrained_path_must_follow_the_layout(self):
-        data = "{homefolder}/binary_data"  # the folder of the binary data in the layout
+        data = "{homefolder}/binary_data/{ensemble_name}"  # the folder of an ensemble's binary data in the layout
         tag = "_ens{ensemble_name}_cfg{cfg}"  # the end of each binary data file name in the layout
         cases = [
             (("paths", "homefolder"), "/p/scratch/{account}/{userid}/prod", "homefolder"),
@@ -345,15 +359,20 @@ class ProductionTest(unittest.TestCase, CheckMixin):
             (("paths", "output_dir"), "{homefolder}/runs", "run_dirs"),
             (("paths", "output_dir"), "run_folders/{ensemble_name}", "run_dirs"),
             (PROD_SMEARED_GAUGE, "sg_{cfg}", "smeared_gauge"),  # relative: into the run directory
-            (PROD_SMEARED_GAUGE, f"{data}/smeared_gauge_field/{{ensemble_name}}/{{cfg}}/sg", "smeared_gauge"),
-            (PROD_EIGVECS, f"{data}/eigvecs/{{ensemble_name}}/{{cfg}}/eigenvector{tag}", "eigenvectors"),
-            # The folder of the layout, with the file name the layout had before it held the ensemble and config.
-            (PROD_EIGVECS, f"{data}/eigenvectors/{{ensemble_name}}/{{cfg}}/eigenvector", "eigenvectors"),
-            (PROD_PERAMS_STUB, f"{data}/perambulators/{{cfg}}/perambulator{tag}", "perambulators"),
-            (PROD_GEN_STUB, f"{data}/gen/{{ensemble_name}}/{{cfg}}/gen_perambulator{tag}", "gen_perambulators"),
+            (PROD_SMEARED_GAUGE, f"{data}/smeared_gauge_field/cfg{{cfg}}/sg", "smeared_gauge"),
+            (PROD_EIGVECS, f"{data}/eigvecs/cfg{{cfg}}/eigenvector{tag}", "eigenvectors"),
+            # The folder of the layout, with a file name that does not hold the ensemble and config.
+            (PROD_EIGVECS, f"{data}/eigenvectors/cfg{{cfg}}/eigenvector", "eigenvectors"),
+            # The earlier layout: the kind before the ensemble, and the config folder without "cfg".
+            (PROD_EIGVECS, f"{{homefolder}}/binary_data/eigenvectors/{{ensemble_name}}/{{cfg}}/eigenvector{tag}",
+             "eigenvectors"),
+            (PROD_PERAMS_STUB, f"{data}/perambulators/{{cfg}}/perambulator_{{flavor}}{tag}", "perambulators"),
+            # The perambulators without the flavor in their name.
+            (PROD_PERAMS_STUB, f"{data}/perambulators/cfg{{cfg}}/perambulator{tag}", "perambulators"),
+            (PROD_GEN_STUB, f"{data}/gen/cfg{{cfg}}/gen_perambulator_{{flavor}}{tag}", "gen_perambulators"),
             (PROD_GEN_ORDINARY_STUB, "perambs_{cfg}", "perambulators"),
             # Same path, but {cfg} written with a format spec: production wants {cfg} exactly as in the layout.
-            (PROD_EIGVECS, f"{data}/eigenvectors/{{ensemble_name}}/{{cfg:04d}}/eigenvector{tag}", "eigenvectors"),
+            (PROD_EIGVECS, f"{data}/eigenvectors/cfg{{cfg:04d}}/eigenvector{tag}", "eigenvectors"),
         ]  # fmt: skip
         for location, value, content in cases:
             with self.subTest(location=label_of(location), value=value):
@@ -370,17 +389,30 @@ class ProductionTest(unittest.TestCase, CheckMixin):
         config = set_at(load_fixture("production"), PROD_EIGVECS, "{homefolder}/eig/{cfg}/e")
         message = validation_error(config)
         home = "/p/scratch/testproj/doe1/production"
-        self.assertIn(f"(here '{home}/binary_data/eigenvectors/A653/{{cfg}}/eigenvector_ensA653_cfg{{cfg}}')", message)
+        self.assertIn(f"(here '{home}/binary_data/A653/eigenvectors/cfg{{cfg}}/eigenvector_ensA653_cfg{{cfg}}')", message)
         self.assertIn(f"(= '{home}/eig/{{cfg}}/e')", message)
 
     def test_equivalent_spellings_are_accepted(self):
         config = load_fixture("production")
         # Written out in full, with a trailing "/" on the home folder and a doubled "/" in a stub: same paths.
         set_at(config, ("paths", "homefolder"), "/p/scratch/testproj/doe1/production/")
-        doubled = "/p/scratch/testproj/doe1/production//binary_data/eigenvectors/A653/{cfg}/eigenvector_ensA653_cfg"
+        doubled = "/p/scratch/testproj/doe1/production//binary_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg"
         set_at(config, PROD_EIGVECS, doubled + "{cfg}")
         set_at(config, ("paths", "output_dir"), "/p/scratch/testproj/doe1/production/run_folders/A653")
         self.assert_valid(config)
+
+    def test_the_flavor_is_filled_in_before_comparing(self):
+        # production.yaml spells out some perambulator paths in full, with the flavor "ud" written out (e.g.
+        # paths.h5_perambulators_file): accepted while ensemble.action.flavor is ud, as {flavor} is filled in before
+        # the paths are compared - and refused for another flavor, whose perambulators have other names.
+        config = load_fixture("production")
+        self.assert_valid(config)
+        set_at(config, ("ensemble", "action", "flavor"), "s")
+        self.assert_refused(
+            config,
+            "paths.production is true, so paths.h5_perambulators_file must be",
+            "/perambulator_s_tsrc{tsrc}_ensA653_cfg{cfg}.h5')",
+        )
 
     def test_only_the_gauge_config_is_free(self):
         # The gauge configuration is the one input of a production job (it only reads it), so it may be anywhere.
@@ -577,6 +609,7 @@ class ResolveTest(unittest.TestCase):
                 "account": "testproj",
                 "userid": "doe1",
                 "ensemble_name": "A653",
+                "flavor": "ud",  # ensemble.action.flavor
                 "date": "20260101",
                 "timestamp": "20260101_123045",
                 "homefolder": "/h/doe1/20260101",  # filled in first, trailing "/" dropped
@@ -1018,8 +1051,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         _, stderr, status = self.run_main(self.write_yaml(config), "--overwrite")
         self.assertEqual(status, 1)
         self.assertIn("2 HDF5 file(s) would be written from different binary files:", stderr)
-        self.assertIn(f"{self.home}/h5_data/perambulators/tsrc12/ens-name/2000/perambulator_tsrc12_ensens-name_cfg2000.h5"
-                      ", from: perambulators tsrc 12 of ", stderr)  # fmt: skip
+        self.assertIn(f"{self.home}/h5_data/ens-name/perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensens-name_"
+                      "cfg2000.h5, from: perambulators tsrc 12 of ", stderr)  # fmt: skip
         self.assertFalse(self.home.exists())
         # With h5_conversion false, nothing is converted and nothing collides.
         set_at(config, ("h5_conversion",), False)
@@ -1069,10 +1102,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         home = self.tmp / "scratch" / "testproj" / "doe1" / "production"
         # Every folder of the layout that the jobs write into exists before any job runs: the folder of the run
         # directories (the run directories themselves are made by the submit scripts) and the folders of the
-        # binary data, one per kind, ensemble and config number.
-        for folder in ("run_folders/A653", "binary_data/smeared_gauge_field/A653/100",
-                       "binary_data/eigenvectors/A653/100", "binary_data/perambulators/A653/104",
-                       "binary_data/gen_perambulators/A653/100"):  # fmt: skip
+        # binary data, one per ensemble, kind and config number.
+        for folder in ("run_folders/A653", "binary_data/A653/smeared_gauge_field/cfg100",
+                       "binary_data/A653/eigenvectors/cfg100", "binary_data/A653/perambulators/cfg104",
+                       "binary_data/A653/gen_perambulators/cfg100"):  # fmt: skip
             self.assertTrue((home / folder).is_dir(), folder)
         for path in ("input_xml/A653/cfg100_perams_input_xml.xml",
                      "submit_script/A653/cfg104_gen_perams_submit_script.sh",
@@ -1084,10 +1117,13 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # folders are not created now: the converter creates them when the job runs.
         script = (home / "slurm_job/A653/cfg100_gen_perams_slurm_job.sh").read_text()
         self.assertIn("run_h5_conversion", script)
-        self.assertIn(f'"output": "{home}/h5_data/gen_perambulators/tsrc20/tsnk12/A653/100/'
-                      'gen_perambulator_tsrc20_tsnk12_ensA653_cfg100.h5"', script)  # fmt: skip
-        self.assertIn(f'"output": "{home}/h5_data/perambulators/tsrc12/A653/100/perambulator_tsrc12_ensA653_cfg100.h5"',
-                      script)  # fmt: skip
+        self.assertIn(f'"output": "{home}/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/'
+                      'gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5"', script)  # fmt: skip
+        self.assertIn(f'"output": "{home}/h5_data/A653/perambulators/cfg100/tsrc12/'
+                      'perambulator_ud_tsrc12_ensA653_cfg100.h5"', script)  # fmt: skip
+        # The binary stubs in the input XML carry the flavor too.
+        xml = (home / "input_xml/A653/cfg100_gen_perams_input_xml.xml").read_text()
+        self.assertIn(f"{home}/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100", xml)
         self.assertFalse((home / "h5_data").exists())
         self.assertIn("H5 conversion: on - ", stdout)
 

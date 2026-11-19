@@ -27,7 +27,8 @@ and every unit is an object with
                leg (its sink_time): a missing input is then "absent", not an error
     tsrc       perambulators and gen_perambulators: the source time
     tsnk       gen_perambulators: the sink time
-    ins_times  gen_perambulators: the insertion times, sorted - the first axis of the HDF5 data set
+    ins_times  gen_perambulators: the insertion times, sorted - the second axis of the HDF5 data set (after the
+               Dirac matrices)
     gammas     gen_perambulators: the canonical names of the inserted Dirac matrices, in gamma-index order
 
 The units of a job:
@@ -88,7 +89,11 @@ def output_shape(unit: dict, manifest: dict) -> tuple:
 
     eigenvectors       (T, Nev, Z, Y, X, 3)               [t, n, z, y, x, color]
     perambulators      (T, Nev, Nev, 4, 4)                [t_snk, n_snk, k_src, s_snk, s_src]
-    gen_perambulators  (n_t, n_gamma, Nev, Nev, 4, 4)     [i_t, g, n_snk, k_src, s_snk, s_src]
+    gen_perambulators  (n_gamma, n_t, Nev, Nev, 4, 4)     [g, i_t, n_snk, k_src, s_snk, s_src]
+
+    Both kinds of perambulator end in the same axes (times, Nev, Nev, 4, 4): the Dirac matrix of a generalized
+    perambulator comes first, so that gen[g] has the shape of a perambulator (with the n_t insertion times in place
+    of the T sink times) - see docs/H5-conversion.md#paths-and-axes.
     """
     nx, ny, nz, nt = manifest["lattice_extents"]
     nev = manifest["nev"]
@@ -96,7 +101,7 @@ def output_shape(unit: dict, manifest: dict) -> tuple:
         return (nt, nev, nz, ny, nx, 3)
     if unit["kind"] == KIND_PERAMBULATORS:
         return (nt, nev, nev, NSPIN, NSPIN)
-    return (len(unit["ins_times"]), len(unit["gammas"]), nev, nev, NSPIN, NSPIN)
+    return (len(unit["gammas"]), len(unit["ins_times"]), nev, nev, NSPIN, NSPIN)
 
 
 def output_bytes(unit: dict, manifest: dict) -> int:

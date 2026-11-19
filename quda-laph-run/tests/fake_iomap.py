@@ -142,11 +142,13 @@ def write_gen_perambulators(stub, tsrc, tsnk, ins_times, gammas, nev, rng, first
                             extra_times=(), ensemble="test", cfg=1, **options):  # fmt: skip
     """Write the 4 files of the generalized perambulators of the pair (tsrc, tsnk), <stub>.<n>.
 
-    ins_times are the insertion times of the output (its first axis); extra_times are written too but are not part
-    of the output (records of another job's selection, which the converter must ignore). keep(a, t, k, g, b)
-    selects records. Returns (raw, next number): raw[i_t, g, n, k, a, b], NaN where nothing was written.
+    ins_times are the insertion times of the output (its second axis, after the Dirac matrices); extra_times are
+    written too but are not part of the output (records of another job's selection, which the converter must
+    ignore). keep(a, t, k, g, b) selects records. The records are written in quda_laph's order (per source
+    eigenvector: insertion time, Dirac matrix, sink spin). Returns (raw, next number): raw[g, i_t, n, k, a, b], in
+    the axis order of the HDF5 data set, NaN where nothing was written.
     """
-    raw = np.full((len(ins_times), len(gammas), nev, nev, 4, 4), complex(np.nan, np.nan))
+    raw = np.full((len(gammas), len(ins_times), nev, nev, 4, 4), complex(np.nan, np.nan))
     number = first_number
     for b in range(4):
         records = []
@@ -158,7 +160,7 @@ def write_gen_perambulators(stub, tsrc, tsnk, ins_times, gammas, nev, rng, first
                             continue
                         values = random_complex(rng, nev)
                         if t in ins_times:
-                            raw[list(ins_times).index(t), g, :, k, a, b] = values
+                            raw[g, list(ins_times).index(t), :, k, a, b] = values
                         records.append(((key_word(a, t, k), g), vector_value(values)))
         header = (
             f"<GenPerambulatorHandlerDataFile>{_info_blocks(ensemble, cfg, nev)}<FileKey><SourceTime>{tsrc}"

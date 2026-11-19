@@ -1183,8 +1183,8 @@ def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
     can write its ordinary perambulators into the same file list as a perams job, and
     checks/merge jobs can read it (same file format).
 
-    Stubs are compared in path_policy.comparable() form: {homefolder}, {account}, {userid} and
-    {ensemble_name} filled in and the path normalized, but {cfg} (the same for every job of a
+    Stubs are compared in path_policy.comparable() form: {homefolder}, {account}, {userid},
+    {ensemble_name} and {flavor} filled in and the path normalized, but {cfg} (the same for every job of a
     config), {date} and {timestamp} kept as written. So "{homefolder}/p_{cfg}" and the same path
     written out in full are recognized as one stub.
     """

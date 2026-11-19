@@ -129,7 +129,7 @@ defaults (`{job}` is the job's `name`, or its type):
 
 | What | Where (default) |
 | --- | --- |
-| quda_laph's output files (smeared fields, perambulators, …) | where the yaml's paths point: with the paths of `example.yaml` (and in [production](The-run_details-yaml.md#production-mode)), `{homefolder}/binary_data/<kind>/{ensemble_name}/{cfg}/…`; a relative path is inside the run directory of the config, `<output_dir>/cfg<NNNN>/` |
+| quda_laph's output files (smeared fields, perambulators, …) | where the yaml's paths point: with the paths of `example.yaml` (and in [production](The-run_details-yaml.md#production-mode)), `{homefolder}/binary_data/{ensemble_name}/<kind>/cfg{cfg}/…`; a relative path is inside the run directory of the config, `<output_dir>/cfg<NNNN>/` |
 | the input XML the job read | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
 | the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_submit_script.sh` |
 | SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |

@@ -13,13 +13,18 @@ How it works: three phases, run by the orchestrator orchestrate() ("convert_to_h
     next to its final place - with h5py: all metadata, and the big data set allocated at its full size but not yet
     written. The data set is CONTIGUOUS (stored as one block of bytes, in C order) and uncompressed, so its
     position in the file (its "offset") is known right away. Then cut the work into tasks: each task fills one
-    contiguous slice of one data set (a range of its first index). Everything goes to <work dir>/tasks.json.
+    range of the time axis of one data set - sink times of a perambulator, insertion times of a generalized
+    perambulator (for every Dirac matrix at once, see split_tasks()), (time slice, eigenvector) pairs of the
+    eigenvectors. Everything goes to <work dir>/tasks.json.
  2. fill (many processes, possibly on many nodes): each worker takes its share of the tasks (a deterministic
     schedule, schedule(), computed by every worker from the same tasks.json - no MPI, no communication), reads the
     records it needs from the binary files with large positioned reads (os.pread), reorders them in memory with
-    numpy and writes the slice into the HDF5 file with ONE positioned write (os.pwrite) at its offset. Bypassing h5py
-    for the bulk data is what lets many processes write one HDF5 file at the same time (h5py alone allows one writer
-    per file). The workers never import h5py. Each worker appends one JSON line per task to its report file.
+    numpy and writes them into the HDF5 file with positioned writes (os.pwrite) at their offset: one write for a
+    perambulator or eigenvector task, one per Dirac matrix for a generalized perambulator (whose data set has the
+    Dirac matrix as its first axis, so each matrix's range of insertion times is its own block of the file).
+    Bypassing h5py for the bulk data is what lets many processes write one HDF5 file at the same time (h5py alone
+    allows one writer per file). The workers never import h5py. Each worker appends one JSON line per task to its
+    report file.
     Tasks that failed (or never ran) are retried once, in a single process.
  3. finalize (one process): for every unit whose tasks all succeeded, compare a few random records of the HDF5
     file with the binary files (through h5py, an end-to-end check of the offsets and the byte layout), add the
@@ -58,7 +63,10 @@ from .h5_manifest import KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBU
 # The version of the HDF5 files this module writes (their layout and conventions). It is stored in every file and
 # is part of unit_signature(): raising it makes every existing file count as out of date, so the next job converts
 # again with the new conventions.
-CONVERTER_VERSION = 1
+#   1  the first version: generalized perambulators (n_t, n_gamma, Nev, Nev, 4, 4)
+#   2  generalized perambulators (n_gamma, n_t, Nev, Nev, 4, 4): the Dirac matrix first, so that every
+#      (generalized) perambulator data set ends in (times, Nev, Nev, 4, 4) (docs/H5-conversion.md#paths-and-axes)
+CONVERTER_VERSION = 2
 
 # The name of the main data set of each kind, and its axes (written as the attribute "axes"). The names are those of
 # the earlier stand-alone converters of quda_laph_conversion (peramb_reader, genperamb_reader, eigvec_reader), so
@@ -67,7 +75,7 @@ DATASET_NAME = {KIND_EIGENVECTORS: "eigvecs", KIND_PERAMBULATORS: "peram", KIND_
 AXES = {
     KIND_EIGENVECTORS: "t, n, z, y, x, color",
     KIND_PERAMBULATORS: "t_snk, n_snk, k_src, s_snk, s_src",
-    KIND_GEN_PERAMBULATORS: "i_t, g, n_snk, k_src, s_snk, s_src",
+    KIND_GEN_PERAMBULATORS: "g, i_t, n_snk, k_src, s_snk, s_src",
 }
 # The quda_laph file ID of each kind's binary files.
 FILE_ID = {
@@ -242,27 +250,32 @@ class Scanner:
 def record_coordinates(unit: dict, keys: np.ndarray):
     """Map the record keys of one (generalized) perambulator file of `unit` to their place in the output.
 
-    Returns three int64 arrays, one entry per record: `lead`, the index along the output's first axis (the sink time
-    t for perambulators; i_t * n_gamma + g for generalized perambulators, with i_t the position of the insertion
-    time in unit["ins_times"]), and the source eigenvector k and sink spin a. `lead` is -1 for records outside the
-    output: an insertion time or a Dirac matrix the job did not ask for (e.g. written by another job), or an index
-    out of range. The output's place of a record is then [lead, :, k, a, b] (b = the file's source spin), with the
-    record's vector over the sink eigenvector n on the ':' axis.
+    Returns four int64 arrays, one entry per record:
+      lead   the index along the output's TIME axis: the sink time t for perambulators; for generalized
+             perambulators the position i_t of the insertion time in unit["ins_times"];
+      plane  the index along the axis in front of it: always 0 for perambulators (whose data set has no such axis:
+             a single "plane"), the Dirac-matrix index g for generalized perambulators;
+      k, a   the source eigenvector and the sink spin.
+    `lead` is -1 for records outside the output: an insertion time or a Dirac matrix the job did not ask for (e.g.
+    written by another job), or an index out of range. The output's place of a record is then [lead, :, k, a, b] for
+    a perambulator and [plane, lead, :, k, a, b] for a generalized perambulator (b = the file's source spin), with
+    the record's vector over the sink eigenvector n on the ':' axis.
     """
     a, t, k = iomap.decode_spin_time_ev(keys[:, 0])
     valid = (a < NSPIN) & (k < unit["nev"])
     if unit["kind"] == KIND_PERAMBULATORS:
         valid &= t < unit["nt"]
         lead = t
+        plane = np.zeros_like(t)
     else:
-        gamma = keys[:, 1].astype(np.int64)
+        plane = keys[:, 1].astype(np.int64)  # the Dirac-matrix index g of each record
         # lookup[t] = position of insertion time t in ins_times, or -1 (the time is 15 bits, so < 2**15).
         lookup = np.full(1 << 15, -1, dtype=np.int64)
         lookup[np.asarray(unit["ins_times"], dtype=np.int64)] = np.arange(len(unit["ins_times"]))
-        position = lookup[t]
-        valid &= (position >= 0) & (gamma < unit["n_gamma"])
-        lead = position * unit["n_gamma"] + gamma
-    return np.where(valid, lead, -1), k, a
+        lead = lookup[t]
+        valid &= (lead >= 0) & (plane < unit["n_gamma"])
+    # np.where(valid, lead, -1) keeps `lead` where the record belongs to the output and puts -1 everywhere else.
+    return np.where(valid, lead, -1), plane, k, a
 
 
 # =================================================================================================================
@@ -378,10 +391,12 @@ def scan_vector_inputs(unit: dict, manifest: dict, scanner: Scanner) -> dict:
             raise ConversionError(f"{path}: key size {info.keysize}, expected 8 for generalized perambulators")
         if kind == KIND_PERAMBULATORS and info.keysize != 4:
             raise ConversionError(f"{path}: key size {info.keysize}, expected 4 for perambulators")
-        lead, k, a = record_coordinates(unit, keys)
+        lead, plane, k, a = record_coordinates(unit, keys)
         valid = lead >= 0
-        # The place of each record in the output, as one number; two equal numbers would be a damaged map.
-        place = (lead[valid] * manifest["nev"] + k[valid]) * NSPIN + a[valid]
+        # The place of each record in the output, as one number; two equal numbers would be a damaged map. (Any
+        # one-to-one numbering of (lead, plane, k, a) does: plane < n_planes, k < nev and a < NSPIN.)
+        n_planes = unit.get("n_gamma", 1)
+        place = ((lead[valid] * n_planes + plane[valid]) * manifest["nev"] + k[valid]) * NSPIN + a[valid]
         if np.unique(place).size != place.size:
             raise ConversionError(f"{path}: the record map lists the same record twice - the file is damaged")
         n_present += int(valid.sum())
@@ -641,18 +656,30 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
                 return planned
             raise ConversionError(f"no binary files of the {planned['label']} found for the stub {unit['stub']}")
         shape = h5_manifest.output_shape(unit, manifest)
+        # How the data set is cut into tasks (split_tasks()) and written (FillWorker._write()). The data set is seen
+        # as n_planes "planes" of lead_count "leads" of piece_bytes bytes each, plane after plane in the file; a
+        # task fills a range of leads in every plane. lead_bytes is the size of one lead in all planes together.
         if kind == KIND_EIGENVECTORS:
             layout = scanned["layout"]
             planned.update(dtype=layout.dtype, slice_bytes=layout.slice_bytes, n_expected=manifest["nev"])
+            planned["n_planes"] = 1
             planned["lead_count"] = nt * manifest["nev"]  # one lead per (t, n): one time slice of one eigenvector
-            planned["lead_bytes"] = layout.slice_bytes
+            planned["piece_bytes"] = layout.slice_bytes
         else:
             planned["dtype"] = "<c16"
-            planned["lead_count"] = shape[0] if kind == KIND_PERAMBULATORS else shape[0] * shape[1]
-            planned["lead_bytes"] = manifest["nev"] * manifest["nev"] * NSPIN * NSPIN * 16
-            planned["n_expected"] = planned["lead_count"] * manifest["nev"] * NSPIN * NSPIN
+            # Perambulators (T, Nev, Nev, 4, 4): one plane, one lead per sink time. Generalized perambulators
+            # (n_gamma, n_t, Nev, Nev, 4, 4): one plane per Dirac matrix, one lead per insertion time - so a task
+            # takes a range of insertion times for EVERY Dirac matrix. That is the order in which quda_laph writes
+            # the records (per source eigenvector: insertion time, then Dirac matrix, then sink spin), so each task
+            # reads long contiguous runs of its files; a task of one Dirac matrix would read short runs scattered
+            # over the whole file instead.
+            planned["n_planes"] = 1 if kind == KIND_PERAMBULATORS else shape[0]
+            planned["lead_count"] = shape[0] if kind == KIND_PERAMBULATORS else shape[1]
+            planned["piece_bytes"] = manifest["nev"] * manifest["nev"] * NSPIN * NSPIN * 16  # complex128: 16 bytes
+            planned["n_expected"] = planned["n_planes"] * planned["lead_count"] * manifest["nev"] * NSPIN * NSPIN
             planned["n_missing"] = planned["n_expected"] - scanned["n_present"]
             planned["n_ignored"] = scanned["n_ignored"]
+        planned["lead_bytes"] = planned["n_planes"] * planned["piece_bytes"]
         planned["shape"] = list(shape)
         planned["bytes_out"] = planned["lead_count"] * planned["lead_bytes"]
         planned["signature"] = unit_signature(unit, manifest, scanned["inputs"])
@@ -680,11 +707,13 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
 def split_tasks(units: list, nworkers: int, max_task_bytes: int) -> list:
     """Cut the units to convert into tasks; return them as dicts {id, unit, lead_start, lead_stop, bytes}.
 
-    A task fills the leads [lead_start, lead_stop) of its unit's data set: the slice data[lead_start:lead_stop] of
-    the flattened leading axes, one contiguous block of the file. The task size aims at TASKS_PER_WORKER tasks per
-    worker, but at least MIN_TASK_BYTES, and never more than max_task_bytes (the memory bound, which wins) - except
-    that a task holds at least one lead (one time slice of one eigenvector, or all Nev x Nev x 4 x 4 numbers of one
-    sink time or one (insertion time, gamma) pair).
+    A task fills the leads [lead_start, lead_stop) of its unit's data set in every plane (see plan_unit()): the
+    slice data[lead_start:lead_stop] of a perambulator (sink times) or of the flattened (t, n) axes of the
+    eigenvectors - one contiguous block of the file -, and data[:, lead_start:lead_stop] of a generalized
+    perambulator (insertion times, for every Dirac matrix) - one contiguous block per Dirac matrix. The task size
+    aims at TASKS_PER_WORKER tasks per worker, but at least MIN_TASK_BYTES, and never more than max_task_bytes (the
+    memory bound, which wins) - except that a task holds at least one lead (one time slice of one eigenvector, all
+    Nev x Nev x 4 x 4 numbers of one sink time, or those of one insertion time for every Dirac matrix).
     """
     to_convert = [unit for unit in units if unit["status"] == "convert"]
     total = sum(unit["bytes_out"] for unit in to_convert)
@@ -776,7 +805,7 @@ class FillWorker:
     def __init__(self, plan_data: dict):
         self.units = {unit["id"]: unit for unit in plan_data["units"]}
         self._inputs = {}  # path -> (fd, IOMapFile)
-        self._coordinates = {}  # (unit id, path) -> (lead, k, a, positions)
+        self._coordinates = {}  # (unit id, path) -> (lead, plane, k, a, positions)
         self._outputs = {}  # temp path -> fd
 
     def close(self) -> None:
@@ -806,13 +835,14 @@ class FillWorker:
         return self._outputs[path]
 
     def _record_places(self, unit: dict, path: str):
-        """Return (lead, k, a, positions) for the records of one input file of a unit (cached)."""
+        """Return (lead, plane, k, a, positions) for the records of one input file of a unit (cached); see
+        record_coordinates()."""
         key = (unit["id"], path)
         if key not in self._coordinates:
             fd, info = self._input(path, FILE_ID[unit["kind"]])
             keys, positions = iomap.read_map(fd, info)
-            lead, k, a = record_coordinates(unit, keys)
-            self._coordinates[key] = (lead, k, a, positions)
+            lead, plane, k, a = record_coordinates(unit, keys)
+            self._coordinates[key] = (lead, plane, k, a, positions)
         return self._coordinates[key]
 
     def run(self, task: dict) -> dict:
@@ -823,26 +853,40 @@ class FillWorker:
         return self._run_vectors(unit, task["lead_start"], task["lead_stop"])
 
     def _write(self, unit: dict, start: int, block: np.ndarray) -> int:
-        """Write the filled block of leads [start, ...) at its place in the data set, then flush it to disk."""
+        """Write the filled block of leads [start, ...) at its place in the data set, then flush it to disk.
+
+        `block` (C-contiguous) holds the task's leads in every plane, plane after plane: shape (n_planes, leads, ...)
+        from _run_vectors() (n_planes = 1 for perambulators), (leads, slice_bytes) from _run_eigenvectors() (one
+        plane). In the file, plane p of the data set
+        starts lead_count * piece_bytes bytes after plane p - 1, so the task's leads of plane p are one contiguous
+        block at dataset_offset + (p * lead_count + start) * piece_bytes: one positioned write per plane (just one
+        for perambulators and eigenvectors).
+        """
         fd = self._output(unit["temp"])
-        written = iomap.pwrite_all(fd, block, unit["dataset_offset"] + start * unit["lead_bytes"], unit["temp"])
+        # reshape gives a view (no copy) with one row per plane, each row the plane's bytes of this task.
+        planes = block.reshape(unit["n_planes"], -1)
+        written = 0
+        for p in range(unit["n_planes"]):
+            offset = unit["dataset_offset"] + (p * unit["lead_count"] + start) * unit["piece_bytes"]
+            written += iomap.pwrite_all(fd, planes[p], offset, unit["temp"])
         os.fsync(fd)  # on disk before the task is reported "ok"
         return written
 
     def _run_vectors(self, unit: dict, start: int, stop: int) -> dict:
-        """Fill leads [start, stop) of a perambulator or generalized-perambulator data set.
+        """Fill leads [start, stop) of a perambulator or generalized-perambulator data set, in every plane.
 
-        block[lead - start, n, k, a, b] = record (a, t, k[, g]) of the file of source spin b, element n - minus
-        that for b = 2, 3 when gamma_4 is removed (quda_laph stores [tau gamma_4], and gamma_4 = diag(1, 1, -1, -1)
-        in the Dirac-Pauli basis, so tau = [tau gamma_4] on source spins 0, 1 and -[tau gamma_4] on 2, 3). Records
-        that are not on file stay NaN.
+        block[plane, lead - start, n, k, a, b] = record (a, t, k[, g]) of the file of source spin b, element n (see
+        record_coordinates() for lead and plane) - minus that for b = 2, 3 when gamma_4 is removed (quda_laph stores
+        [tau gamma_4], and gamma_4 = diag(1, 1, -1, -1) in the Dirac-Pauli basis, so tau = [tau gamma_4] on source
+        spins 0, 1 and -[tau gamma_4] on 2, 3). Records that are not on file stay NaN. For perambulators the plane
+        axis has length 1, and the block is exactly data[start:stop].
         """
-        nev = unit["nev"]
-        block = np.empty((stop - start, nev, nev, NSPIN, NSPIN), dtype=np.complex128)
+        nev, n_planes = unit["nev"], unit["n_planes"]
+        block = np.empty((n_planes, stop - start, nev, nev, NSPIN, NSPIN), dtype=np.complex128)
         block.fill(complex(np.nan, np.nan))
         bytes_read = 0
         for item in unit["inputs"]:
-            lead, k, a, positions = self._record_places(unit, item["path"])
+            lead, plane, k, a, positions = self._record_places(unit, item["path"])
             # np.flatnonzero gives the indices of the records whose lead lies in this task's range.
             chosen = np.flatnonzero((lead >= start) & (lead < stop))
             if chosen.size == 0:
@@ -853,9 +897,10 @@ class FillWorker:
             spin = item["spin"]
             if unit["remove_gamma4"] and spin >= 2:
                 np.negative(values, out=values)  # exact: only the sign bits change
-            # Advanced indexing: the index arrays (lead, k, a) and the integer spin select one entry per record, and
-            # the ':' takes the whole sink-eigenvector axis, so the target has the shape of `values`, (records, nev).
-            block[lead[chosen] - start, :, k[chosen], a[chosen], spin] = values
+            # Advanced indexing: the index arrays (plane, lead, k, a) and the integer spin select one entry per record,
+            # and the ':' takes the whole sink-eigenvector axis. Since the ':' separates the index arrays, numpy puts
+            # the records' axis first, so the target has the shape of `values`, (records, nev).
+            block[plane[chosen], lead[chosen] - start, :, k[chosen], a[chosen], spin] = values
         return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
 
     def _run_eigenvectors(self, unit: dict, start: int, stop: int) -> dict:
@@ -1025,7 +1070,7 @@ def spot_check(unit: dict, dataset, rng) -> int:
         try:
             info = iomap.open_iomap(fd, item["path"], FILE_ID[unit["kind"]])
             keys, positions = iomap.read_map(fd, info)
-            lead, k, a = record_coordinates(unit, keys)
+            lead, plane, k, a = record_coordinates(unit, keys)
             inside = np.flatnonzero(lead >= 0)
             if inside.size == 0:
                 continue
@@ -1037,9 +1082,8 @@ def spot_check(unit: dict, dataset, rng) -> int:
         spin, sink_spin, source_ev = item["spin"], int(a[pick]), int(k[pick])
         if unit["kind"] == KIND_PERAMBULATORS:
             stored = dataset[int(lead[pick]), :, source_ev, sink_spin, spin]
-        else:
-            position, gamma = divmod(int(lead[pick]), unit["n_gamma"])
-            stored = dataset[position, gamma, :, source_ev, sink_spin, spin]
+        else:  # [Dirac matrix g, insertion-time position i_t, ...]
+            stored = dataset[int(plane[pick]), int(lead[pick]), :, source_ev, sink_spin, spin]
         if not np.array_equal(stored, expected, equal_nan=True):
             raise ConversionError(f"spot check: a record of {item['path']} differs in the HDF5 file")
         checked += 1

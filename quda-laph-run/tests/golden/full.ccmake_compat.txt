@@ -244,7 +244,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "units": [
   {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/eigenvectors/ens-name/2000/eigenvector_ensens-name_cfg2000.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2000/smeared_quark_field_2000"
   },
@@ -367,9 +367,9 @@ H5 conversion (work dir)           : /fake/scratch/full/cfg2000/h5_conversion/pe
 paths.homefolder                                       : /fake/scratch/home
 paths.gauge_config_file                                : /fake/cfgs/cfg_2000.lime
 paths.output_dir                                       : /fake/scratch/full
-paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/eigenvectors/ens-name/2000/eigenvector_ensens-name_cfg2000.h5
+paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5
 paths.h5_perambulators_file                            : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2000/perams/perambulator_tsrc{tsrc}_cfg2000.h5
-paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/ens-name/2000/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
+paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
 jobs[1].smeared_gauge_file_name                        : /fake/scratch/full/cfg2000/smeared_gauge_field_2000
 jobs[1].smeared_quark_file_stub                        : /fake/scratch/full/cfg2000/smeared_quark_field_2000
 jobs[1].perambulator_tasks[0].file_list.file_name_stub : /fake/scratch/full/cfg2000/quark_perambs_2000
@@ -614,7 +614,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "units": [
   {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/eigenvectors/ens-name/2000/eigenvector_ensens-name_cfg2000.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2000/smeared_quark_field_2000"
   },
@@ -636,7 +636,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
-   "output": "/fake/scratch/home/h5_data/gen_perambulators/tsrc0/tsnk12/ens-name/2000/gen_perambulator_tsrc0_tsnk12_ensens-name_cfg2000.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2000.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2000/quark_gen_perambs_2000",
    "tsnk": 12,
@@ -747,9 +747,9 @@ H5 conversion (work dir)           : /fake/scratch/full/cfg2000/h5_conversion/ge
 paths.homefolder                                                        : /fake/scratch/home
 paths.gauge_config_file                                                 : /fake/cfgs/cfg_2000.lime
 paths.output_dir                                                        : /fake/scratch/full
-paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/eigenvectors/ens-name/2000/eigenvector_ensens-name_cfg2000.h5
+paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5
 paths.h5_perambulators_file                                             : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2000/gen_perams/perambulator_tsrc{tsrc}_cfg2000.h5
-paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/ens-name/2000/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
+paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
 jobs[3].smeared_gauge_file_name                                         : /fake/scratch/full/cfg2000/smeared_gauge_field_2000
 jobs[3].smeared_quark_file_stub                                         : /fake/scratch/full/cfg2000/smeared_quark_field_2000
 jobs[3].gen_perambulator_tasks[0].file_list.file_name_stub              : /fake/scratch/full/cfg2000/quark_gen_perambs_2000
@@ -1033,7 +1033,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "units": [
   {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/eigenvectors/ens-name/2004/eigenvector_ensens-name_cfg2004.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2004/smeared_quark_field_2004"
   },
@@ -1156,9 +1156,9 @@ H5 conversion (work dir)           : /fake/scratch/full/cfg2004/h5_conversion/pe
 paths.homefolder                                       : /fake/scratch/home
 paths.gauge_config_file                                : /fake/cfgs/cfg_2004.lime
 paths.output_dir                                       : /fake/scratch/full
-paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/eigenvectors/ens-name/2004/eigenvector_ensens-name_cfg2004.h5
+paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5
 paths.h5_perambulators_file                            : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2004/perams/perambulator_tsrc{tsrc}_cfg2004.h5
-paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/ens-name/2004/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
+paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
 jobs[1].smeared_gauge_file_name                        : /fake/scratch/full/cfg2004/smeared_gauge_field_2004
 jobs[1].smeared_quark_file_stub                        : /fake/scratch/full/cfg2004/smeared_quark_field_2004
 jobs[1].perambulator_tasks[0].file_list.file_name_stub : /fake/scratch/full/cfg2004/quark_perambs_2004
@@ -1403,7 +1403,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "units": [
   {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/eigenvectors/ens-name/2004/eigenvector_ensens-name_cfg2004.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2004/smeared_quark_field_2004"
   },
@@ -1425,7 +1425,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
-   "output": "/fake/scratch/home/h5_data/gen_perambulators/tsrc0/tsnk12/ens-name/2004/gen_perambulator_tsrc0_tsnk12_ensens-name_cfg2004.h5",
+   "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2004.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2004/quark_gen_perambs_2004",
    "tsnk": 12,
@@ -1536,9 +1536,9 @@ H5 conversion (work dir)           : /fake/scratch/full/cfg2004/h5_conversion/ge
 paths.homefolder                                                        : /fake/scratch/home
 paths.gauge_config_file                                                 : /fake/cfgs/cfg_2004.lime
 paths.output_dir                                                        : /fake/scratch/full
-paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/eigenvectors/ens-name/2004/eigenvector_ensens-name_cfg2004.h5
+paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5
 paths.h5_perambulators_file                                             : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2004/gen_perams/perambulator_tsrc{tsrc}_cfg2004.h5
-paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/gen_perambulators/tsrc{tsrc}/tsnk{tsnk}/ens-name/2004/gen_perambulator_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
+paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
 jobs[3].smeared_gauge_file_name                                         : /fake/scratch/full/cfg2004/smeared_gauge_field_2004
 jobs[3].smeared_quark_file_stub                                         : /fake/scratch/full/cfg2004/smeared_quark_field_2004
 jobs[3].gen_perambulator_tasks[0].file_list.file_name_stub              : /fake/scratch/full/cfg2004/quark_gen_perambs_2004
