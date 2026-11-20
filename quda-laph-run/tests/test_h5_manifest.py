@@ -19,7 +19,9 @@ What is tested
   - the yaml rules (schema.validate_config()): h5_conversion a boolean and true in production; the HDF5 paths:
     required placeholders, {tsrc}/{tsnk} nowhere else, absolute, ".h5", the production layout, ignored while no
     job converts; the cluster keys h5_modules and h5_tasks_per_node;
-  - the manifest's JSON text, and every rendered SLURM script is valid bash (bash -n).
+  - the manifest's JSON text, and every rendered SLURM script is valid bash (bash -n);
+  - the converter's own list of the 16 default Dirac matrices (h5_convert.default_gamma_names()) equals
+    schema.DEFAULT_INSERTION_GAMMAS - skipped without numpy, which h5_convert.py needs.
 
 Usage (from quda-laph-run/):
     python3 -m unittest discover tests        # run every test
@@ -40,6 +42,14 @@ TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS_DIR.parent))  # quda-laph-run/, for `from scripts import ...`
 
 from scripts import h5_manifest, path_policy, render, repo_paths, schema  # noqa: E402
+
+# scripts/h5_convert.py, the converter, imports numpy, which nothing else in this file needs (the conversion runs on
+# the compute nodes, with numpy and h5py). So it is imported only if numpy is there; otherwise the one test that uses
+# it is skipped, and this file still runs with just pyyaml and jinja2.
+try:
+    from scripts import h5_convert  # noqa: E402
+except ImportError:
+    h5_convert = None
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 YAML_PATH = Path("test.yaml")
@@ -123,6 +133,14 @@ class ManifestTest(unittest.TestCase):
                                              "gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5")  # fmt: skip
         # Both jobs share the eigenvectors and source time 0: the same source, so no collision.
         self.assertEqual(h5_manifest.colliding_outputs([perams, gen]), [])
+
+    @unittest.skipUnless(h5_convert, "needs numpy (scripts/h5_convert.py imports it)")
+    def test_the_converter_has_the_same_default_dirac_matrices(self):
+        # The manifest of a gen_perams job without insertion_gammas lists schema.DEFAULT_INSERTION_GAMMAS (see
+        # test_production_jobs). The converter marks such an HDF5 file with default_gammas = True by comparing that
+        # list with its own copy, h5_convert.default_gamma_names(), rebuilt there because schema.py needs pyyaml.
+        # The two must stay equal, in the same order (DIS-Q34).
+        self.assertEqual(h5_convert.default_gamma_names(), list(schema.DEFAULT_INSERTION_GAMMAS))
 
     def test_merged_computations_subsets_and_canonical_gammas(self):
         gen = manifest_for(load_fixture("edge"), 1, 7)

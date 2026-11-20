@@ -22,7 +22,8 @@ fyn run tests/test_render.py            # the same, with fyn providing pyyaml an
 They need `pyyaml` and `jinja2`, like the scripts (see
 [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing else: no quda_laph build, no
 SLURM. The tests of the [HDF5 conversion](H5-conversion.md), `test_h5_convert.py`, also need numpy and h5py (like
-the conversion itself); without them they are skipped. `fyn run tests/test_h5_convert.py` provides them.
+the conversion itself); without them they are skipped, except the check of the rerun command, which needs only bash.
+`fyn run tests/test_h5_convert.py` provides them.
 
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
 `scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the conversion: `convert_to_h5.py`,
@@ -127,6 +128,10 @@ The [run logs](Run-logs.md), with the real bash code, in a temporary folder whos
 - `scripts/run_log.sh`, sourced by a stand-in for the SLURM job script with a fake `sacct`: it continues the run log
   of the submit script, builds a header and the links when there is none, records the exit status, and keeps the
   old behaviour for jobs generated before `RUN_LOG_STUB` existed;
+- the SLURM job script itself, rendered from the template and run with bash, with a stand-in for `config.sh` in a
+  fake repository and fake `srun` and `sacct`: quda_laph gets its executable and input XML as one argument each
+  (their paths have spaces), runs in the environment of `config.sh` with the yaml's thread settings, and a module
+  set-up that fails (`exit 1`) still ends the run log with its result section;
 - `run_jobs.py`: it only reports the run log of a current submit script, writes the header for a `submit_job.sh` of
   older code, and names dangling links in `jobs/`.
 
@@ -136,8 +141,9 @@ The generation side of the [HDF5 conversion](H5-conversion.md): the manifest of 
 which binary file sets, required or optional, merged computations, insertion times of forward, backward and
 testing-mode pairs, canonical Dirac-matrix names, relative stubs made absolute); collisions within a job and across
 a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
-`cluster.h5_tasks_per_node`; and that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
-manifest's JSON.
+`cluster.h5_tasks_per_node`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
+manifest's JSON; and, where numpy is installed, that the converter's own list of the 16 default Dirac matrices
+equals the one of `scripts/schema.py`.
 
 ### `test_h5_convert.py`
 
@@ -150,9 +156,15 @@ under test):
   and 3 negated, NaN for missing records, and the documented attributes; the eigenvalues of the log;
 - one worker and many workers with tiny tasks give byte-identical files; the task split tiles every data set;
 - up-to-date files are skipped, changed inputs and `--force` convert again, a file of another stub is kept;
-- a failing task fails only its file (no half-written file, an older one untouched), and is retried once;
+- a failing task fails only its file (no half-written file, an older one untouched), and is retried once; a file
+  that fails while it is being created in the plan phase leaves no temporary file behind;
+- the spot check at the end of the conversion reads the record map of each input file only once, checks the same
+  records for the same seed, and finds data that differ from the binary files;
 - `scripts/h5_conversion.sh` and `scripts/run_log.sh` with a fake `module` and a fake `srun` that starts the
   requested number of processes: the run log's conversion block and Result lines, and the job's exit status;
+- the command `scripts/h5_conversion.sh` prints to convert again by hand, pasted into a new bash: python3 gets the
+  converter and the manifest as single arguments, even with spaces, quotes, `$` or `&` in their paths, and
+  `module load` comes only with modules;
 - if the sibling repository `quda_laph_conversion` is there (or `QUDA_LAPH_CONVERSION_DIR` points to it): its real
   quda_laph output, compared with its reference converters; the 1.3 GB eigenvector set only with
   `H5_TEST_REAL_EIGENVECTORS=1`.

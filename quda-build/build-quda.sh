@@ -18,6 +18,7 @@ Usage: $(basename "$0") [options]
   --branch <name>          Branch to build (default: $QUDA_DEFAULT_BRANCH).
   --commit latest|known-good|<sha>
                             Which point on that branch to build (default: $QUDA_DEFAULT_COMMIT).
+                            A <sha> must be the full 40-character commit SHA.
   --repo-url <url>          Override the remote entirely (e.g. a personal fork).
                             Pairs with --branch (default: $QUDA_DEFAULT_BRANCH); disables the
                             branch allow-list check.
@@ -211,10 +212,14 @@ if [[ -z "$repo_path" ]]; then
             git_ref="${QUDA_KNOWN_GOOD[$branch]}"
             ;;
         *)
-            if [[ "$commit_choice" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            # A commit SHA must be given in full: exactly 40 hex digits (=~ is bash's regular-expression match, and
+            # ^...$ makes the pattern cover the whole value). clone_ref (common/lib.sh) fetches the commit with
+            # `git fetch --depth 1 origin <ref>`, and git fetches a commit only by its full object name: an
+            # abbreviation is looked up as a branch or tag name instead, and the fetch fails.
+            if [[ "$commit_choice" =~ ^[0-9a-fA-F]{40}$ ]]; then
                 git_ref="$commit_choice"
             else
-                echo "Invalid --commit value '$commit_choice' (expected latest, known-good, or a commit SHA)" >&2
+                echo "Invalid --commit value '$commit_choice' (expected latest, known-good, or a full 40-character commit SHA)" >&2
                 exit 1
             fi
             ;;

@@ -93,8 +93,11 @@ id and appends a runtime block:
 | `Running as` | the user on the compute node |
 | `quda_laph build` | the build layout the job's input XML was written for: `develop`, `ccmake_compat` or `unknown`, as detected (or given with `--variant`) when the job was generated (see [Build variant detection](Build-variant-detection.md)) |
 
-The module set-up of the job (`config.sh`) runs before this. If it fails, for instance because the CUDA or
-FlexiBLAS module cannot be loaded, the job stops before the runtime block is written.
+The module set-up of the job (`config.sh`) runs right after this, once the `EXIT` trap of stage 3 is in place. If
+it fails, for instance because the CUDA or FlexiBLAS module cannot be loaded, the job stops there, and the run log
+still gets its result section: `Status` `failed (exit code 1)`, with no `quda_laph` line, since quda_laph never
+started. The reason is in SLURM's output file (`paths.slurm_out_file`). Jobs generated before this order still
+run the set-up before the runtime block, and such a failure leaves their run log at the header.
 
 ### Stage 3: job end (compute node)
 
@@ -103,7 +106,7 @@ An `EXIT` trap, installed by `init_run_log`, appends a result section when the s
 | Line | Content |
 | --- | --- |
 | `Run ended` | the end time |
-| `Duration` | measured by the script itself, independent of `sacct` |
+| `Duration` | measured by the script itself, independent of `sacct`, from `Dispatched` on (so it includes the module set-up) |
 | `quda_laph` | quda_laph's own time and `srun` exit status (jobs generated since these lines exist) |
 | `H5 conversion` | `perams` and `gen_perams` jobs: the time and outcome of the [HDF5 conversion](H5-conversion.md#exit-status) (`ok`, `FAILED`, `skipped`, `interrupted`); its detailed summary is the `--- H5 conversion ---` block just before |
 | `Status` | `success` if the exit status is 0, otherwise `failed`, with the exit status |

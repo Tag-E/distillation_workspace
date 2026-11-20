@@ -22,6 +22,11 @@
 #   source ".../scripts/run_log.sh"
 #   init_run_log "$RUN_LOGS_DIR"   # installs the EXIT/TERM traps - no explicit finalize call
 #                                    needed, finalize_run_log runs automatically at script exit
+#   source ".../quda-laph-build/aux_scripts/config.sh"
+#                                  # the modules: AFTER init_run_log, so that a failing module set-up
+#                                    (setup_env.sh's `exit 1`) still gets the Result block. Nothing in
+#                                    this file needs that environment: only commands of the system PATH
+#                                    (coreutils, id, hostname, sacct).
 #   QUDA_LAPH_START_EPOCH=...      # quda_laph's own time, shown in the Result block
 #   ... srun ...
 #   SRUN_EXIT=$?

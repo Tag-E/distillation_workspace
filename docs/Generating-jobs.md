@@ -95,8 +95,9 @@ well-formed XML. Every path in it has its placeholders filled in.
 - `#SBATCH` lines for the job name, time limit, partition, account, nodes, GPUs per node, the run directory as
   working directory (`--chdir`) and SLURM's output file (`--output`, `paths.slurm_out_file`), plus the mail lines
   if `cluster.mail_user` is set;
-- `source quda-laph-build/aux_scripts/config.sh` (the modules and environment of the build);
 - the set-up of the [run log](Run-logs.md);
+- `source quda-laph-build/aux_scripts/config.sh` (the modules and environment of the build), after the run log, so
+  that a failing module set-up is recorded there too;
 - the exported `QUDA_ENABLE_*`, `CUDA_VISIBLE_DEVICES` and thread-count variables;
 - optionally, the [GPU monitor](Run-logs.md#gpu-monitor);
 - `srun -n <nodes × gpus_per_node> quda_laph -i <input XML> -npartitions X Y Z T`, with quda_laph's output in

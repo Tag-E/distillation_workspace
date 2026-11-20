@@ -18,6 +18,10 @@ What is tested
   - scripts/run_log.sh, sourced by a small stand-in for the SLURM job script: it appends to the run log the submit
     script started, builds a header (and the two links) when there is none, and keeps working for jobs generated
     before RUN_LOG_STUB existed (run log as a plain file in run_logs/);
+  - the SLURM job script itself (jinja_templates/slurm_job.sh.jinja), rendered and run with bash, with a stand-in
+    for config.sh in a fake repository and fake srun and sacct: quda_laph gets its executable and input XML as one
+    argument each (paths with spaces), runs in config.sh's environment with the yaml's thread settings, and a module
+    set-up that fails with `exit 1` still ends the run log with its runtime block, Result section and sacct footer;
   - run_jobs.py: the run log of a current submit script is only reported; a submit script of the old layout (no
     RUN_LOG_STUB= line) still gets its header from scripts/run_log.py; dangling links in jobs/ are named.
 
@@ -46,7 +50,7 @@ RUN_PACKAGE_DIR = TESTS_DIR.parent
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
 import run_jobs  # noqa: E402  (imports after the sys.path change above)
-from scripts import path_policy, render, schema  # noqa: E402
+from scripts import path_policy, render, repo_paths, schema  # noqa: E402
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
@@ -288,6 +292,129 @@ class RunLogShTest(TempFolderTest):
         (fallback,) = self.run_logs_dir.glob("time_*_jobid_777.log")
         self.assertFalse(fallback.is_symlink())
         self.assertIn("no submission-time header found", fallback.read_text())
+
+
+# ---------------------------------------------------------------------------
+# The generated SLURM job script
+# ---------------------------------------------------------------------------
+
+
+class SlurmJobScriptTest(TempFolderTest):
+    """The SLURM job script rendered from jinja_templates/slurm_job.sh.jinja, run with bash on a fake compute node.
+
+    The script sources quda-laph-build/aux_scripts/config.sh and quda-laph-run/scripts/run_log.sh from the
+    repository root it was generated for. Here that root is a fake one in the temporary folder: its config.sh is a
+    stand-in (the real one loads modules and creates folders in the build tree), its run_log.sh a link to the real
+    one. srun and sacct are fakes on PATH; srun records its arguments, one per line, and two variables of the
+    environment quda_laph would run in.
+    """
+
+    FAKE_SRUN = """#!/bin/bash
+printf '%s\\n' "$@" > "$(dirname "$0")/srun_args"
+printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_THREADS:-}" > "$(dirname "$0")/srun_env"
+"""
+
+    def setUp(self):
+        super().setUp()
+        for name, text in (("srun", self.FAKE_SRUN), ("sacct", "#!/bin/bash\necho 'fake sacct output'\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        # The fake repository root, with the two files the job script sources from it.
+        self.repo = self.tmp / "repo"
+        (self.repo / "quda-laph-run" / "scripts").mkdir(parents=True)
+        (self.repo / "quda-laph-run" / "scripts" / "run_log.sh").symlink_to(RUN_LOG_SH)
+        self.config_sh = self.repo / "quda-laph-build" / "aux_scripts" / "config.sh"
+        self.config_sh.parent.mkdir(parents=True)
+        # A stand-in for a successful environment set-up: it exports a variable of its own, and a thread count that
+        # the yaml's settings must override (the script exports those after sourcing config.sh).
+        self.config_sh.write_text("export FAKE_BUILD_ENV=loaded OMP_NUM_THREADS=99\n")
+        # full.yaml's perams job (4 nodes x 4 GPUs, npartitions 2 2 2 2, no GPU monitor), with its job files in the
+        # temporary folder, whose name has spaces.
+        config = schema.load_yaml(FIXTURES_DIR / "full.yaml")
+        files = self.tmp / "job files"
+        config["paths"]["output_dir"] = str(self.tmp / "runs")
+        for key, name in (("input_xml_file", "in_{job}_{cfg}.xml"), ("submit_script_file", "submit_{job}_{cfg}.sh"),
+                          ("slurm_job_file", "job_{job}_{cfg}.sh"), ("slurm_out_file", "out/{job}_{cfg}.out"),
+                          ("quda_laph_log_file", "log/{job}_{cfg}.log"), ("run_log_stub", "run logs/cfg{cfg}")):  # fmt: skip
+            config["paths"][key] = f"{files}/{name}"
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.job_files = resolved.job_files
+        self.exec_path = repo_paths.quda_laph_exec_path(self.repo)  # need not exist: srun is a fake
+        self.script = Path(self.job_files["slurm_job_file"])
+        self.script.parent.mkdir(parents=True)
+        # Rendered as generate_jobs.py does it (render_job_files()); h5_manifest=None: a job without HDF5 conversion.
+        self.script.write_text(
+            render.render_slurm_script(
+                resolved.job,
+                resolved.config["cluster"],
+                "perams_cfg2000",
+                2000,
+                "develop",
+                self.repo,
+                self.exec_path,
+                self.tmp / "runs" / "cfg2000",
+                self.tmp / "run.yaml",
+                job_files=self.job_files,
+                run_package_dir=self.package,
+                h5_manifest=None,
+            )
+        )
+        # The folders the submit script makes before sbatch: the job script writes quda_laph's log into the first.
+        Path(self.job_files["quda_laph_log_file"]).parent.mkdir(parents=True)
+        Path(self.job_files["run_log_stub"]).parent.mkdir(parents=True)
+
+    def run_script(self) -> subprocess.CompletedProcess:
+        """Run the job script with bash, as SLURM would run job 777 (minus #SBATCH, which bash reads as comments)."""
+        return subprocess.run(["bash", str(self.script)], capture_output=True, text=True, cwd=self.tmp,
+                              env=self.env(SLURM_JOB_ID="777", SLURM_JOB_NODELIST="node[01-04]"))  # fmt: skip
+
+    def run_log(self) -> Path:
+        """The run log of job 777 under the job's run_log_stub (exactly one)."""
+        stub = Path(self.job_files["run_log_stub"])
+        (run_log,) = stub.parent.glob(f"{stub.name}_time_*_jobid_777.log")
+        return run_log
+
+    def test_quda_laph_gets_its_executable_and_input_as_single_arguments(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # srun -n <nodes x gpus_per_node> <quda_laph> -i <input XML> -npartitions X Y Z T. The executable and the
+        # input XML have spaces in their paths, and must still arrive as one argument each (DIS-Q21).
+        self.assertEqual(
+            (self.bin / "srun_args").read_text().splitlines(),
+            ["-n", "16", str(self.exec_path), "-i", self.job_files["input_xml_file"], "-npartitions", "2", "2", "2", "2"],
+        )  # fmt: skip
+        self.assertIn("Status    : success (exit code 0)\n", self.run_log().read_text())
+
+    def test_quda_laph_runs_in_the_build_environment_with_the_yaml_settings(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        # srun ran in the environment config.sh set up, and with the yaml's thread count (full.yaml: omp_threads 16)
+        # instead of config.sh's 99: the script exports its own settings after sourcing config.sh.
+        self.assertEqual((self.bin / "srun_env").read_text().splitlines(),
+                         ["FAKE_BUILD_ENV=loaded", "OMP_NUM_THREADS=16"])  # fmt: skip
+
+    def test_a_failed_environment_set_up_still_ends_the_run_log(self):
+        # setup_env.sh, sourced by config.sh, ends the job with `exit 1` when the CUDA or FlexiBLAS module did not
+        # load. The run log must still get its runtime block, Result section and sacct footer: config.sh is
+        # sourced after init_run_log has installed the EXIT trap that writes them (DIS-D15).
+        self.config_sh.write_text(
+            "echo 'setup_env.sh: could not determine CUDA toolkit root (CUDA_HOME/CUDA_ROOT/EBROOTCUDA all unset); "
+            "is the CUDA module loaded?' >&2\n"
+            "exit 1\n"
+        )
+        # The header the submit script wrote at submission, as in every job submitted with its submit script.
+        stub = Path(self.job_files["run_log_stub"])
+        header = Path(f"{stub}_time_20260102_030405_jobid_777.log")
+        header.write_text("header written at submission\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)  # setup_env.sh's exit status is the job's
+        self.assertIn("could not determine CUDA toolkit root", result.stderr)  # the reason: in SLURM's output file
+        self.assertEqual(self.run_log(), header)  # continued, not a second run log
+        content = header.read_text()
+        self.assertTrue(content.startswith("header written at submission\n\n--- Runtime (compute node) ---\n"))
+        self.assertIn("Status    : failed (exit code 1)\n", content)
+        self.assertIn("fake sacct output\n", content)
+        self.assertNotIn("quda_laph     :", content)  # quda_laph never started ...
+        self.assertFalse((self.bin / "srun_args").exists())  # ... and srun was never called
 
 
 # ---------------------------------------------------------------------------

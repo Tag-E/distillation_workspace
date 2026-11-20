@@ -154,7 +154,8 @@ def _size(nbytes: float) -> str:
 def default_gamma_names() -> list:
     """The 16 Dirac matrices quda_laph inserts by default, in gamma-index order: Gamma_g = gamma1^i gamma2^j gamma3^k
     gamma4^l with g = i + 2j + 4k + 8l ("1", "gamma1", "gamma2", "gamma1 gamma2", ...). The same list as
-    scripts/schema.py:DEFAULT_INSERTION_GAMMAS, rebuilt here because schema.py needs pyyaml."""
+    scripts/schema.py:DEFAULT_INSERTION_GAMMAS, rebuilt here because schema.py needs pyyaml; tests/test_h5_manifest.py
+    (test_the_converter_has_the_same_default_dirac_matrices) checks that the two stay equal."""
     return [" ".join(f"gamma{mu}" for mu in range(1, 5) if (g >> (mu - 1)) & 1) or "1" for g in range(16)]
 
 
@@ -361,8 +362,10 @@ def scan_vector_inputs(unit: dict, manifest: dict, scanner: Scanner) -> dict:
             raise ConversionError(f"{where}: two files hold source spin {spin}: {by_spin[spin - 1][0]} and {path}")
         by_spin[spin - 1] = (path, root, header)
     if not by_spin and scan.unreadable and unit["required"]:
-        # The files we could not even read might be the ones we are looking for: say so.
-        path, message = scan.unreadable[0]
+        # The files we could not even read might be the ones we are looking for: say so. Only the message of the
+        # first one is used; it already names its file (HeaderScan stores the IOMapError's text, which starts with
+        # the path).
+        _, message = scan.unreadable[0]
         raise ConversionError(f"{where}: no readable input file; {len(scan.unreadable)} unreadable, e.g. {message}")
     inputs, n_present, n_ignored = [], 0, 0
     gamma_matrices = None
@@ -545,7 +548,9 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
 
     The temporary file is ".<final name>.tmp-<job tag>" in the final file's folder (created if needed): the final
     rename then stays within one file system, which makes it atomic. Temporary files of earlier, interrupted runs
-    of the same output are removed first. Records `temp` and `dataset_offset` in `planned`.
+    of the same output are removed first. Records in `planned`: `temp` (the temporary file's path) BEFORE the file is
+    created, so that plan_unit() can remove it if anything below fails; `dataset_offset` only at the end, once the
+    read-back check has confirmed it.
     """
     output = planned["output"]
     directory, base = os.path.split(output)
@@ -554,6 +559,10 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
         if name.startswith(f".{base}.tmp-"):
             os.remove(os.path.join(directory, name))
     temp = os.path.join(directory, f".{base}.tmp-{job_tag}")
+    # Recorded right away, before _open_h5_for_writing() creates the file: plan_unit()'s cleanup of a failed unit
+    # finds the temporary file only through planned["temp"]. Recorded at the end instead, a failure in between (the
+    # data set, an attribute, the read-back check) would leave a file the size of the whole output on scratch.
+    planned["temp"] = temp
     kind = planned["kind"]
     attributes = _common_attributes(planned, manifest, scanned.get("header_xml", ""))
     with _open_h5_for_writing(temp, h5py) as handle:
@@ -604,7 +613,7 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
         dataset_id = handle[planned["dataset"]].id
         if dataset_id.get_offset() != offset or handle[planned["dataset"]].compression is not None:
             raise ConversionError(f"{temp}: the data set moved or is compressed after closing the file")
-    planned["temp"] = temp
+    # The byte offset of the data set in the file, where the fill workers write: only valid after the check above.
     planned["dataset_offset"] = int(offset)
 
 
@@ -699,8 +708,10 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
     except Exception as err:  # noqa: BLE001 - an unexpected error (a bug): this unit fails, the others go on
         traceback.print_exc(file=sys.stderr)
         planned.update(status="failed", message=f"internal error {type(err).__name__}: {err}")
+    # A temporary file that create_output() made before the failure is of no use: remove it. planned["temp"] is set
+    # as soon as create_output() has chosen the name, so this also covers a failure halfway through creating it.
     if planned["status"] == "failed" and planned.get("temp") and os.path.exists(planned["temp"]):
-        os.remove(planned["temp"])  # created before the failure: of no use
+        os.remove(planned["temp"])
     return planned
 
 
@@ -1042,11 +1053,34 @@ def parse_eigenvalues(log_path: str, nt: int, nev: int):
     return values, None
 
 
+def _spot_check_places(unit: dict, path: str):
+    """Read the record map of one input file of the (generalized) perambulator `unit`, for spot_check().
+
+    Returns (info, positions, lead, plane, k, a) of the file's records that belong to the output (lead >= 0, see
+    record_coordinates()), in the order of the file's map: info is the file's IOMapFile (what its prefix and map
+    header say), positions the absolute position of each record in the file, and lead, plane, k, a its place in the
+    output. The whole map is read - up to ~10^6 records for generalized perambulators -, which is why spot_check()
+    calls this only once per file.
+    """
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        info = iomap.open_iomap(fd, path, FILE_ID[unit["kind"]])
+        keys, positions = iomap.read_map(fd, info)
+    finally:
+        os.close(fd)
+    lead, plane, k, a = record_coordinates(unit, keys)
+    # np.flatnonzero(lead >= 0): the indices of the records inside the output. Indexing each array with them keeps
+    # those records only, in the same order; the keys and the records outside the output are not kept.
+    inside = np.flatnonzero(lead >= 0)
+    return info, positions[inside], lead[inside], plane[inside], k[inside], a[inside]
+
+
 def spot_check(unit: dict, dataset, rng) -> int:
     """Compare a few randomly chosen records of the HDF5 data set (read through h5py) with the binary files.
 
     This checks the whole chain end to end - offsets, byte order, axis order, the gamma_4 signs - on the real
-    output. Returns the number of records compared; raises ConversionError at the first difference.
+    output. Returns the number of records compared; raises ConversionError at the first difference. The record map
+    of a (generalized) perambulator input file is read at most once per call, when the file is first drawn.
     """
     checked = 0
     if unit["kind"] == KIND_EIGENVECTORS:
@@ -1064,17 +1098,26 @@ def spot_check(unit: dict, dataset, rng) -> int:
                 raise ConversionError(f"spot check: eigenvector {n}, time slice {t} differs from {item['path']}")
             checked += 1
         return checked
+    # The record map of each input file is read when that file is first drawn, and kept for the later checks of
+    # this call: at most one map read per input file (<= 4, one per source spin) instead of one per check
+    # (DIS-Q33). It is filled lazily, inside the loop, for two reasons: filling it draws nothing from `rng`, so the
+    # same records are checked as before; and a file that is never drawn is never read, as before. The cache only
+    # lives during this call: five int64 arrays, ~40 MB per file of 10^6 records.
+    places = {}  # input path -> _spot_check_places(unit, path)
     for _ in range(SPOT_CHECKS):
         item = unit["inputs"][int(rng.integers(len(unit["inputs"])))]
+        if item["path"] not in places:
+            places[item["path"]] = _spot_check_places(unit, item["path"])
+        info, positions, lead, plane, k, a = places[item["path"]]
+        if positions.size == 0:
+            continue  # no record of this file belongs to the output: this check is skipped
+        # One of the file's records inside the output, drawn uniformly. The arrays hold those records only, so this
+        # is the same draw, and the same record, as drawing among their indices in the whole map.
+        pick = int(rng.integers(positions.size))
+        # info holds no file descriptor (only what the file's prefix and map header say), so it can be used with
+        # this newly opened one. Only the one record is read.
         fd = os.open(item["path"], os.O_RDONLY)
         try:
-            info = iomap.open_iomap(fd, item["path"], FILE_ID[unit["kind"]])
-            keys, positions = iomap.read_map(fd, info)
-            lead, plane, k, a = record_coordinates(unit, keys)
-            inside = np.flatnonzero(lead >= 0)
-            if inside.size == 0:
-                continue
-            pick = int(inside[rng.integers(inside.size)])
             values, _ = iomap.read_vector_records(fd, info, positions[pick : pick + 1], unit["nev"])
         finally:
             os.close(fd)

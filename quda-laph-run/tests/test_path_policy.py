@@ -949,7 +949,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertNotIn("{", xml_text)
         slurm_text = slurm_job.read_text()
         self.assertIn(f"#SBATCH --output={self.home}/slurm_out/ens-name/cfg2000_perams_slurm_out.out\n", slurm_text)
-        self.assertIn(f"in={xml}\n", slurm_text)
+        self.assertIn(f"INPUT_XML={xml}\n", slurm_text)
         self.assertIn(f">& {self.home}/quda_laph_log/ens-name/cfg2000_perams_quda_laph_log.log\n", slurm_text)
 
         # Run the generated submit script for real, through its link, with a fake sbatch that prints a job id.

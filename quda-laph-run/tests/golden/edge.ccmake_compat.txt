@@ -207,8 +207,6 @@
 #SBATCH --chdir=/fake/scratch/edge/20260101/cfg0007
 #SBATCH --output=/fake/scratch/edge/out/peramsMG-7.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB='/fake/scratch/edge home/run logs/peramsMG_7'
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -229,6 +227,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -238,7 +238,7 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in='/fake/scratch/edge home/in & out/cfg7_peramsMG_it'"'"'s.xml'
+INPUT_XML='/fake/scratch/edge home/in & out/cfg7_peramsMG_it'"'"'s.xml'
 NPARTITIONS="1 2 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
@@ -246,7 +246,7 @@ GPU_CSV=/fake/scratch/edge/20260101/cfg0007"/gpu_usage_${SLURM_JOB_ID}.csv"
 nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw --format=csv -l 5 > "$GPU_CSV" &
 NVIDIA_SMI_PID=$!
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 8 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& '/fake/scratch/edge/log "q"/peramsMG-7.log'
+srun -n 8 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& '/fake/scratch/edge/log "q"/peramsMG-7.log'
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
@@ -660,8 +660,6 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
 #SBATCH --chdir=/fake/scratch/edge/20260101/cfg0007
 #SBATCH --output=/fake/scratch/edge/out/gen_perams-7.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB='/fake/scratch/edge home/run logs/gen_perams_7'
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -682,6 +680,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -691,12 +691,12 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in='/fake/scratch/edge home/in & out/cfg7_gen_perams_it'"'"'s.xml'
+INPUT_XML='/fake/scratch/edge home/in & out/cfg7_gen_perams_it'"'"'s.xml'
 NPARTITIONS="1 1 1 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 2 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& '/fake/scratch/edge/log "q"/gen_perams-7.log'
+srun -n 2 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& '/fake/scratch/edge/log "q"/gen_perams-7.log'
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")

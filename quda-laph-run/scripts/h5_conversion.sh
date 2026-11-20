@@ -34,8 +34,19 @@ run_h5_conversion() {
     H5_STATUS=running
     H5_START_EPOCH="$(date +%s)"
     echo "H5 CONVERSION START $(date "+%Y-%m-%dT%H:%M:%S")"
-    # The command that converts again by hand, printed whenever something goes wrong.
-    H5_RERUN="module load $* && python3 $converter run --manifest $manifest"
+    # The command that converts again by hand, printed whenever something goes wrong (in SLURM's output file, and in
+    # the run log when the conversion cannot even start). It must work when pasted into bash as it is:
+    #   - printf %q writes each word quoted for bash, so that bash reads it back as the same single word: a path
+    #     with spaces, quotes, $ or & stays one argument, and plain words such as module names stay as they are;
+    #   - printf -v NAME stores the result in the variable NAME instead of printing it (no subshell needed);
+    #   - "module load ... && " only comes with modules (they are optional, see the usage above). The $# test is
+    #     needed: with no arguments, printf ' %q' would still print one empty word ('').
+    local rerun_modules=""
+    if [[ $# -gt 0 ]]; then
+        printf -v rerun_modules ' %q' "$@"
+        rerun_modules="module load${rerun_modules} && "
+    fi
+    printf -v H5_RERUN '%spython3 %q run --manifest %q' "$rerun_modules" "$converter" "$manifest"
 
     # `module load` (Lmod) returns a non-zero status when a module does not exist; the import check below also
     # catches modules that load but do not provide what is needed.
@@ -62,7 +73,9 @@ run_h5_conversion() {
         # The converter has already written its own summary (which HDF5 files failed, and why) into the run log.
         H5_STATUS=failed
         echo "H5 conversion FAILED (exit code $H5_EXIT) - the binary files are untouched. Convert again with:" >&2
-        echo "  $H5_RERUN" >&2
+        # printf '%s', not echo: H5_RERUN holds the backslashes of printf %q, which must come out exactly as they
+        # are (echo would turn them into escapes in a shell with xpg_echo set).
+        printf '  %s\n' "$H5_RERUN" >&2
     fi
     echo "H5 CONVERSION END $(date "+%Y-%m-%dT%H:%M:%S") ($H5_STATUS, ${H5_SECONDS}s)"
     return 0
@@ -84,13 +97,13 @@ _h5_conversion_failed() {
     H5_EXIT=$1
     H5_SECONDS=$(( $(date +%s) - H5_START_EPOCH ))
     echo "H5 conversion FAILED: $2. Convert again with:" >&2
-    echo "  $H5_RERUN" >&2
+    printf '  %s\n' "$H5_RERUN" >&2  # printf, not echo: see run_h5_conversion
     if [[ -n "${RUN_LOG_FILE:-}" ]]; then
         {
             echo ""
             echo "--- H5 conversion (docs/H5-conversion.md) ---"
             echo "Status     : FAILED - $2; the binary files are untouched"
-            echo "Rerun      : $H5_RERUN"
+            printf 'Rerun      : %s\n' "$H5_RERUN"
         } >> "$RUN_LOG_FILE" 2>/dev/null
     fi
     echo "H5 CONVERSION END $(date "+%Y-%m-%dT%H:%M:%S") ($H5_STATUS, ${H5_SECONDS}s)"

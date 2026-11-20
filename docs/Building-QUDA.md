@@ -43,7 +43,7 @@ and its exit code.
 | Option | Argument | Default | Effect |
 | --- | --- | --- | --- |
 | `--branch` | branch name | `develop` | The branch to build. It must be allow-listed in `versions.sh` (only `develop` for QUDA), unless `--repo-url` is given. Ignored with `--repo-path`. |
-| `--commit` | `known-good`, `latest` or a commit SHA | `known-good` | `known-good`: the commit pinned for the branch in `versions.sh`. `latest`: the tip of the branch. A SHA (7 to 40 hex digits accepted; give all 40): that commit. Ignored with `--repo-path`. |
+| `--commit` | `known-good`, `latest` or a commit SHA | `known-good` | `known-good`: the commit pinned for the branch in `versions.sh`. `latest`: the tip of the branch. A full 40-character SHA: that commit (an abbreviated SHA is refused). Ignored with `--repo-path`. |
 | `--repo-url` | URL | the `upstream` remote | Fetch from this repository (a fork) instead. Skips the branch allow-list. |
 | `--repo-path` | directory | none | Copy this local directory instead of fetching. Cannot be combined with `--repo-url`. |
 | `-i`, `--interactive` | none | off | Choose what to build from a menu. |

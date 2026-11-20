@@ -22,15 +22,22 @@ What is tested
   - an up-to-date file is skipped, a changed input converts again, --force converts anyway, and a file converted
     from another stub is never overwritten;
   - a failing task: the unit fails (no final file, the old one untouched, exit status 1), and a task that fails
-    only once is retried and the unit succeeds;
+    only once is retried and the unit succeeds; a unit whose HDF5 file fails while the plan phase creates it leaves
+    no temporary file behind;
+  - finalize's spot check: each input file's record map is read only once, the same seed checks the same records,
+    and data that differ from the binary files are found;
   - the eigenvalue table of the quda_laph log;
   - the job-script side: scripts/h5_conversion.sh with a fake `module` and a fake `srun` (which starts the
     requested number of processes with SLURM_PROCID/SLURM_NTASKS, like the real one), the run log's
     "--- H5 conversion ---" block and its Result lines, and the job's exit status;
+  - the command scripts/h5_conversion.sh prints to convert again by hand, pasted into a new bash: python3 gets the
+    converter and the manifest as single arguments (paths with spaces, quotes, $ and &), `module load` comes only
+    with modules;
   - optionally, the real quda_laph files of ../quda_laph_conversion (when that folder is there), compared with the
     reference converters of that repository.
 
-The tests need numpy and h5py; without them they are skipped (the rest of the suite needs neither).
+The tests need numpy and h5py; without them they are skipped (the rest of the suite needs neither) - except
+RerunCommandTest, which needs only bash.
 
 Usage (from quda-laph-run/):
     python3 -m unittest discover tests        # run every test
@@ -494,7 +501,8 @@ class SkipAndForceTest(ConversionTestCase):
 
 
 class FailureTest(ConversionTestCase):
-    """A failing task never leaves a broken HDF5 file; a task that fails once is retried."""
+    """A failing task never leaves a broken HDF5 file; a task that fails once is retried; a unit that fails while its
+    temporary file is created leaves no temporary file."""
 
     def setUp(self):
         super().setUp()
@@ -521,6 +529,22 @@ class FailureTest(ConversionTestCase):
         self.assertIn("retry", summary)  # the timings show the retry
         self.assertIn("Rerun      : ", summary)
 
+    def test_failure_after_the_temporary_file_exists_removes_it(self):
+        # create_output() first creates the unit's temporary HDF5 file, then its data set, attributes and the
+        # read-back check. A failure in between must not leave that file behind: in production it is already as big
+        # as a whole perambulator, and it would stay on scratch (DIS-Q30). plan_unit() is called directly, in this
+        # process, because convert() runs the plan phase as a subprocess, which mock.patch cannot reach.
+        injected = h5_convert.ConversionError("injected failure: the data set cannot be created")
+        # mock.patch.object() replaces h5_convert.create_contiguous_dataset for the duration of the `with` block;
+        # side_effect makes every call raise `injected` instead of returning. The temporary file exists by then.
+        with mock.patch.object(h5_convert, "create_contiguous_dataset", side_effect=injected):
+            planned = h5_convert.plan_unit(0, self.units[0], manifest_of(self.units), h5_convert.Scanner(), h5py,
+                                           force=False, job_tag="test")  # fmt: skip
+        self.assertEqual(planned["status"], "failed")
+        self.assertIn("injected failure", planned["message"])
+        # create_output() made the output folder h5/; the temporary file ".p1.h5.tmp-test" must be gone from it.
+        self.assertEqual(os.listdir(self.tmp / "h5"), [])
+
     def test_task_failing_once_is_retried(self):
         with mock.patch.dict(os.environ, {h5_convert.FAIL_TASKS_ENV: "0,1", h5_convert.FAIL_TASKS_ONCE_ENV: "1"}):
             status = self.convert(manifest_of(self.units), max_task_bytes=1)
@@ -533,6 +557,58 @@ class FailureTest(ConversionTestCase):
         run_log = self.tmp / "run.log"
         self.assertEqual(self.convert(manifest, run_log=str(run_log)), h5_convert.EXIT_ERROR)
         self.assertIn("FAILED - the plan phase failed", run_log.read_text())
+
+
+class SpotCheckTest(ConversionTestCase):
+    """finalize's spot check, h5_convert.spot_check(), called directly on a converted generalized perambulator."""
+
+    def setUp(self):
+        super().setUp()
+        stub = self.stub("gen")
+        # The pair 1 -> 4 with its default insertion times 1..4 and 3 Dirac matrices: 4 files, one per source spin.
+        # The records of time 5 belong to no output: record_coordinates() marks them as outside.
+        fake_iomap.write_gen_perambulators(stub, 1, 4, [1, 2, 3, 4], GAMMAS3, NEV, self.rng, extra_times=(5,))
+        units = [{"kind": "gen_perambulators", "stub": stub, "tsrc": 1, "tsnk": 4, "ins_times": [1, 2, 3, 4],
+                  "gammas": GAMMAS3, "output": self.out("g.h5"), "required": True}]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        # The unit's plan, as the plan phase wrote it into <work dir>/tasks.json: its input files, sizes, the
+        # gamma_4 convention - everything spot_check() reads.
+        (self.unit,) = h5_convert.load_plan(str(self.tmp / "work"))["units"]
+
+    def spot_check(self, seed: int):
+        """Run spot_check() on the converted file with the random generator seeded with `seed`, watching two readers.
+
+        Returns (records checked, the files whose record map was read - one entry per read, the (file, position)
+        of every record compared). mock.patch.object(..., wraps=f) replaces f by a mock that calls f and records
+        each call: call.args are the arguments it was given (here fd, info, ...; info.path is the file).
+        """
+        with h5py.File(self.out("g.h5"), "r") as handle, \
+                mock.patch.object(iomap, "read_map", wraps=iomap.read_map) as read_map, \
+                mock.patch.object(iomap, "read_vector_records", wraps=iomap.read_vector_records) as read_records:  # fmt: skip
+            checked = h5_convert.spot_check(self.unit, handle[self.unit["dataset"]], np.random.default_rng(seed))
+        maps_read = [call.args[1].path for call in read_map.call_args_list]
+        records = [(call.args[1].path, int(call.args[2][0])) for call in read_records.call_args_list]
+        return checked, maps_read, records
+
+    def test_each_record_map_is_read_once(self):
+        # SPOT_CHECKS (6) draws from the 4 input files must draw some file more than once; its record map (up to
+        # 10^6 records in production) is read the first time only (DIS-Q33).
+        self.assertLess(len(self.unit["inputs"]), h5_convert.SPOT_CHECKS)
+        checked, maps_read, records = self.spot_check(seed=1000)
+        self.assertEqual(checked, h5_convert.SPOT_CHECKS)  # every file has records of the output: none is skipped
+        self.assertEqual(len(records), h5_convert.SPOT_CHECKS)
+        self.assertEqual(len(maps_read), len(set(maps_read)), maps_read)  # no file's map read twice
+
+    def test_the_same_seed_checks_the_same_records(self):
+        # finalize_unit() seeds the generator with the unit's id, so that every run checks the same records.
+        self.assertEqual(self.spot_check(seed=7)[2], self.spot_check(seed=7)[2])
+
+    def test_a_wrong_value_is_found(self):
+        # The comparison still works: data that differ from the binary files (here all zero) fail the first check.
+        with h5py.File(self.out("g.h5"), "r") as handle:
+            wrong = np.zeros_like(handle[self.unit["dataset"]][()])  # [()] reads the whole data set into numpy
+        with self.assertRaisesRegex(h5_convert.ConversionError, "spot check"):
+            h5_convert.spot_check(self.unit, wrong, np.random.default_rng(1000))
 
 
 class EigenvalueParserTest(ConversionTestCase):
@@ -553,6 +629,85 @@ class EigenvalueParserTest(ConversionTestCase):
 # ---------------------------------------------------------------------------------------------------------------
 # The job script's side: scripts/h5_conversion.sh and scripts/run_log.sh
 # ---------------------------------------------------------------------------------------------------------------
+
+
+class RerunCommandTest(unittest.TestCase):
+    """The command that scripts/h5_conversion.sh prints to convert again by hand ("Convert again with:"), pasted into
+    a new bash: it must run python3 with exactly the converter and the manifest as single arguments, however odd
+    their paths, and load modules only when there are some (DIS-Q32).
+
+    Needs only bash (not numpy or h5py), so unlike the rest of this file it also runs without them.
+    """
+
+    # Stand-ins for Lmod's `module` and for python3, as bash functions: a function wins over a program of the same
+    # name on PATH, and over a `module` function exported by Lmod into the environment (it is defined later). Each
+    # call is recorded in the file $CALLS: the command name, its arguments one per line, then a "--" line. python3
+    # fails for `python3 -c ...`, so the helper's import check of numpy and h5py fails and it prints the command.
+    FAKES = """\
+module() { printf '%s\\n' module "$@" -- >> "$CALLS"; }
+python3() {
+    if [[ $1 == -c ]]; then return 1; fi
+    printf '%s\\n' python3 "$@" -- >> "$CALLS"
+}
+"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="h5 rerun ")
+        self.tmp = Path(self._tmp.name).resolve()
+        # Paths that break an unquoted command: a space, single and double quotes, $ and &. Neither file has to
+        # exist: python3 is a stand-in.
+        self.converter = str(self.tmp / "repo 'q'" / "convert_to_h5.py")
+        self.manifest = str(self.tmp / 'run dir "d" $HOME & x' / "manifest.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def calls(self, path: Path) -> list:
+        """The calls recorded in `path`: one list [command, argument, ...] per call."""
+        calls, current = [], []
+        for line in path.read_text().splitlines():
+            if line == "--":
+                calls.append(current)
+                current = []
+            else:
+                current.append(line)
+        return calls
+
+    def printed_rerun_command(self, modules: list) -> str:
+        """Run run_h5_conversion with `modules` (the import check fails) and return the command it printed."""
+        script = self.FAKES + 'source "$1"; shift; run_h5_conversion "$@"\n'
+        result = subprocess.run(
+            ["bash", "-c", script, "bash", str(H5_CONVERSION_SH), self.converter, self.manifest, "2", *modules],
+            capture_output=True, text=True, env=dict(os.environ, CALLS=str(self.tmp / "calls_job")),
+        )  # fmt: skip
+        lines = result.stderr.splitlines()
+        # The command is the line after "... Convert again with:", indented by two spaces.
+        index = next(i for i, line in enumerate(lines) if line.endswith("Convert again with:"))
+        self.assertTrue(lines[index + 1].startswith("  "), lines)
+        return lines[index + 1][2:]
+
+    def replay(self, command: str) -> list:
+        """Paste `command` into a new bash (with the stand-ins defined) and return the calls it made."""
+        calls_file = self.tmp / "calls_rerun"
+        result = subprocess.run(["bash", "-c", self.FAKES + command + "\n"], capture_output=True, text=True,
+                                env=dict(os.environ, CALLS=str(calls_file)))  # fmt: skip
+        self.assertEqual(result.returncode, 0, f"{command!r}: {result.stderr}")
+        return self.calls(calls_file)
+
+    def test_with_modules(self):
+        command = self.printed_rerun_command(["Python", "SciPy-bundle", "h5py"])
+        # Plain module names are written as they are (also what JobScriptTest checks in the run log).
+        self.assertTrue(command.startswith("module load Python SciPy-bundle h5py && python3 "), command)
+        self.assertEqual(self.replay(command), [
+            ["module", "load", "Python", "SciPy-bundle", "h5py"],
+            ["python3", self.converter, "run", "--manifest", self.manifest],
+        ])  # fmt: skip
+
+    def test_without_modules(self):
+        # run_h5_conversion's modules are optional: then there is no `module load` at all (not "module load  && ").
+        command = self.printed_rerun_command([])
+        self.assertTrue(command.startswith("python3 "), command)
+        self.assertEqual(self.replay(command), [["python3", self.converter, "run", "--manifest", self.manifest]])
 
 
 class JobScriptTest(ConversionTestCase):

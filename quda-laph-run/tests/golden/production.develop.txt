@@ -120,8 +120,6 @@
 #SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_perams_slurm_out.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg100
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -142,6 +140,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -151,12 +151,12 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_input_xml.xml
+INPUT_XML=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_input_xml.xml
 NPARTITIONS="1 1 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 4 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_quda_laph_log.log
+srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_quda_laph_log.log
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
@@ -474,8 +474,6 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
 #SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_gen_perams_slurm_out.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg100
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -496,6 +494,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -505,12 +505,12 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_input_xml.xml
+INPUT_XML=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_input_xml.xml
 NPARTITIONS="1 1 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 4 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_quda_laph_log.log
+srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_quda_laph_log.log
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
@@ -845,8 +845,6 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
 #SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_perams_slurm_out.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg104
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -867,6 +865,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -876,12 +876,12 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_input_xml.xml
+INPUT_XML=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_input_xml.xml
 NPARTITIONS="1 1 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 4 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_quda_laph_log.log
+srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_quda_laph_log.log
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
@@ -1199,8 +1199,6 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
 #SBATCH --chdir=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104
 #SBATCH --output=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_gen_perams_slurm_out.out
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
-
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 RUN_LOG_STUB=/p/scratch/testproj/doe1/production/run_logs/A653/cfg104
 RUN_LOG_MOST_RECENT=/fake/repo/quda-laph-run/most_recent_run_log.log
@@ -1221,6 +1219,8 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
+source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
 export QUDA_ENABLE_DSLASH_POLICY="0,1,6,7"
@@ -1230,12 +1230,12 @@ export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
 EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
-in=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_input_xml.xml
+INPUT_XML=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_input_xml.xml
 NPARTITIONS="1 1 2 2"
 
 echo "START  "$(date "+%Y-%m-%dT%H:%M")
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n 4 ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_quda_laph_log.log
+srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_quda_laph_log.log
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")

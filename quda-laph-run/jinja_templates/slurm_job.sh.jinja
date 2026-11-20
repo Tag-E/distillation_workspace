@@ -75,8 +75,6 @@
 #SBATCH --mail-user={{ mail_user }}
 {% endif %}
 
-source "{{ repo_root }}/quda-laph-build/aux_scripts/config.sh"
-
 {#
   Run-log metadata and setup (scripts/run_log.sh; see docs/Run-logs.md). run_log.sh finds the
   run log that the submit script started, <RUN_LOG_STUB>_time_<ts>_jobid_<id>.log, and appends
@@ -110,6 +108,17 @@ RUN_LOG_QUDA_LAPH_VARIANT="{{ variant }}"
 source {{ run_log_sh | shell_quote }}
 init_run_log "$RUN_LOGS_DIR"
 
+{#
+  The modules and environment of the build: quda-laph-build/aux_scripts/config.sh, which sources setup_env.sh (the
+  module loads), versions.sh and common/lib.sh. Sourced only now, AFTER init_run_log, on purpose: setup_env.sh ends
+  the job with `exit 1` when the CUDA or FlexiBLAS module did not load, and with init_run_log's EXIT trap installed
+  such a failure still gets the run log's runtime block, Result section (failed, exit code 1, no quda_laph line) and
+  sacct footer; the reason is in SLURM's output file. run_log.sh needs nothing from this environment, only commands
+  of the system PATH (coreutils, id, hostname, sacct). config.sh stays before the exports below, so that the yaml's
+  QUDA_ENABLE_* and thread settings win over anything it sets.
+#}
+source "{{ repo_root }}/quda-laph-build/aux_scripts/config.sh"
+
 export QUDA_ENABLE_P2P={{ cluster.get("quda_enable_p2p", 0) }}
 export QUDA_ENABLE_GDR={{ cluster.get("quda_enable_gdr", 1) }}
 export QUDA_ENABLE_DSLASH_POLICY="{{ cluster.get("quda_enable_dslash_policy", "0,1,6,7") }}"
@@ -119,8 +128,12 @@ export CUDA_VISIBLE_DEVICES={{ range(slurm.gpus_per_node) | join(",") }}
 export OPENBLAS_NUM_THREADS={{ cluster.get("openblas_threads", 16) }}
 export OMP_NUM_THREADS={{ cluster.get("omp_threads", 16) }}
 
+{#
+  The quda_laph executable and its input XML. The variable is INPUT_XML, not "in": `in` is a bash keyword
+  (for ... in, case ... in), which makes a variable of that name hard to read and easy to break.
+#}
 EXEC="{{ quda_exec }}"
-in={{ xml_path | shell_quote }}
+INPUT_XML={{ xml_path | shell_quote }}
 {# MPI process grid over the X Y Z T lattice directions, e.g. "2 2 2 2". #}
 NPARTITIONS="{{ slurm.npartitions | join(" ") }}"
 
@@ -132,9 +145,10 @@ nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,
 NVIDIA_SMI_PID=$!
 {% endif %}
 {# One MPI rank per GPU: nodes * gpus_per_node ranks in total. quda_laph's own time goes into the run log's Result
-   block (scripts/run_log.sh:finalize_run_log). #}
+   block (scripts/run_log.sh:finalize_run_log). "$EXEC" and "$INPUT_XML" are in double quotes, so that a path with
+   spaces stays one argument; ${NPARTITIONS} is not, on purpose: bash splits it into the four numbers X Y Z T. #}
 QUDA_LAPH_START_EPOCH=$(date +%s)
-srun -n {{ slurm.nodes * slurm.gpus_per_node }} ${EXEC} -i "$in" -npartitions ${NPARTITIONS} >& {{ log_path | shell_quote }}
+srun -n {{ slurm.nodes * slurm.gpus_per_node }} "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& {{ log_path | shell_quote }}
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")

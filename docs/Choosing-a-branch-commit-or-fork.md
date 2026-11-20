@@ -34,8 +34,8 @@ The lists live in each package's `aux_scripts/versions.sh` (see
 - `--commit known-good` (the default) builds the commit registered for the branch in `versions.sh`. If none is
   registered, the script stops with `No known-good commit registered for branch '…'`.
 - `--commit latest` builds whatever the tip of the branch is at that moment.
-- `--commit <sha>` is an escape hatch for a commit that is not registered yet. The script accepts 7 to 40 hex
-  digits, but **give the full 40-character SHA**: the source is fetched with `git fetch --depth 1 origin <ref>`,
+- `--commit <sha>` is an escape hatch for a commit that is not registered yet. It must be **the full 40-character
+  SHA**, and the script refuses anything shorter: the source is fetched with `git fetch --depth 1 origin <ref>`,
   and a server only hands out a commit by its full name, not by an abbreviation. Nothing checks that the commit
   is on `--branch`; for quda_laph, `--branch` still selects the CMake configuration.
 
