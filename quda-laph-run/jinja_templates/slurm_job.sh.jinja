@@ -34,6 +34,12 @@
                      h5.helper          scripts/h5_conversion.sh, which defines run_h5_conversion
                      h5.modules         the modules that provide python3 with numpy and h5py
                      h5.tasks_per_node  converter processes per node
+    analysis       None exactly when h5 is None, else what the optional perambulator analysis after
+                   the conversion needs (see docs/Perambulator-analysis.md):
+                     analysis.script    quda-laph-run/analyze_perambulators.py
+                     analysis.helper    scripts/peram_analysis.sh, which defines run_perambulator_analysis
+                     analysis.output_dir  quda-laph-run/run_analysis, where the PDFs go
+                     analysis.modules   modules loaded on top of h5.modules, for matplotlib
 
   Template notes:
     - Paths go through the shell_quote filter (Python's shlex.quote(), see scripts/render.py)
@@ -175,6 +181,18 @@ if [[ $SRUN_EXIT -eq 0 ]]; then
 else
     skip_h5_conversion "$SRUN_EXIT"
 fi
+{#
+  The optional quick look at the perambulators the job wrote (docs/Perambulator-analysis.md): one PDF per
+  perambulator file in quda-laph-run/run_analysis/, with the pion correlator and gamma_5-hermiticity checks of the
+  data. It runs only when the job was submitted with `run_jobs.py --analyze`, which sets QUDA_LAPH_RUN_ANALYZE=1 (sbatch
+  passes it on to the job); otherwise run_perambulator_analysis only prints that it was not requested. It uses the
+  python3 of the conversion above, plus the modules of cluster.analysis_modules, and it never changes the job's exit
+  status below.
+#}
+ANALYSIS_MODULES=({{ analysis.modules | map("shell_quote") | join(" ") }})
+source {{ analysis.helper | shell_quote }}
+run_perambulator_analysis {{ analysis.script | shell_quote }} "$H5_WORK_DIR/manifest.json" \
+    {{ analysis.output_dir | shell_quote }} "${ANALYSIS_MODULES[@]}"
 {# The job's exit status: quda_laph's if it failed, else the conversion's (non-zero exactly when it failed). #}
 JOB_EXIT=$SRUN_EXIT
 if [[ $JOB_EXIT -eq 0 && $H5_STATUS != ok ]]; then

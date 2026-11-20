@@ -32,6 +32,8 @@
 #   SRUN_EXIT=$?
 #   QUDA_LAPH_SECONDS=...
 #   ... run_h5_conversion ...      # perams/gen_perams jobs: scripts/h5_conversion.sh sets H5_STATUS etc.
+#   ... run_perambulator_analysis ...
+#                                  # perams/gen_perams jobs: scripts/peram_analysis.sh sets ANALYSIS_STATUS etc.
 #   exit $JOB_EXIT                 # (exit $SRUN_EXIT in jobs without a conversion) must be the script's actual
 #                                    last statement - see docs/Run-logs.md#how-the-exit-status-is-recorded
 
@@ -151,10 +153,12 @@ finalize_run_log() {
     duration=$(( end_epoch - RUN_LOG_START_EPOCH ))
     if [[ "$exit_code" == 0 ]]; then status="success"; else status="failed"; fi
 
-    # The two parts of a job, when the job script measured them (jobs generated before that set none of these
-    # variables, and get no such lines): quda_laph itself, and the HDF5 conversion of perams/gen_perams jobs
-    # (scripts/h5_conversion.sh). A part that was started but has no end time was cut short, e.g. by the walltime.
-    local quda_laph_line="" h5_line=""
+    # The parts of a job, when the job script measured them (jobs generated before that set none of these
+    # variables, and get no such lines): quda_laph itself, the HDF5 conversion of perams/gen_perams jobs
+    # (scripts/h5_conversion.sh), and their optional perambulator analysis (scripts/peram_analysis.sh, only with
+    # run_jobs.py --analyze: a job submitted without it gets no Analysis line). A part that was started but has no
+    # end time was cut short, e.g. by the walltime.
+    local quda_laph_line="" h5_line="" analysis_line=""
     if [[ -n "${QUDA_LAPH_START_EPOCH:-}" ]]; then
         if [[ -n "${QUDA_LAPH_SECONDS:-}" ]]; then
             quda_laph_line="${QUDA_LAPH_SECONDS}s (srun exit code ${SRUN_EXIT:-?})"
@@ -169,6 +173,15 @@ finalize_run_log() {
         skipped) h5_line="skipped (quda_laph failed)" ;;
         running) h5_line="interrupted after ${h5_elapsed}s (the job ended during the conversion)" ;;
     esac
+    # The analysis never changes the job's exit status, whatever its outcome (see scripts/peram_analysis.sh).
+    local analysis_elapsed=$(( end_epoch - ${ANALYSIS_START_EPOCH:-$end_epoch} ))
+    case "${ANALYSIS_STATUS:-}" in
+        ok)       analysis_line="${ANALYSIS_SECONDS:-?}s (ok)" ;;
+        problems) analysis_line="${ANALYSIS_SECONDS:-?}s (PROBLEMS found - see the Perambulator analysis block)" ;;
+        failed)   analysis_line="${ANALYSIS_SECONDS:-?}s (FAILED, exit code ${ANALYSIS_EXIT:-?} - see above)" ;;
+        skipped)  analysis_line="skipped (quda_laph failed)" ;;
+        running)  analysis_line="interrupted after ${analysis_elapsed}s (the job ended during the analysis)" ;;
+    esac
 
     {
         echo ""
@@ -177,6 +190,7 @@ finalize_run_log() {
         echo "Duration  : ${duration}s (self-measured, epoch-diff; independent of sacct)"
         if [[ -n "$quda_laph_line" ]]; then echo "  quda_laph     : $quda_laph_line"; fi
         if [[ -n "$h5_line" ]]; then echo "  H5 conversion : $h5_line"; fi
+        if [[ -n "$analysis_line" ]]; then echo "  Analysis      : $analysis_line"; fi
         echo "Status    : $status (exit code $exit_code)"
         echo "Caveat    : sacct's State below may still read RUNNING/COMPLETING for the"
         echo "            top-level job id for a while after this - accounting is only"

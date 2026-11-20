@@ -91,12 +91,14 @@ They are in `tests/quda_laph_run/`, with their fixture yamls (`fixtures/`), the 
 `jinja2`, like the scripts (see [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing
 else: no quda_laph build, no SLURM. The tests of the [HDF5 conversion](H5-conversion.md), `test_h5_convert.py`, also
 need numpy and h5py (like the conversion itself); without them they are skipped, except the check of the rerun
-command, which needs only bash. The test venv has all four.
+command, which needs only bash. The tests of the [perambulator analysis](Perambulator-analysis.md),
+`test_analyze_perambulators.py`, need numpy and h5py too, and matplotlib for the plots; without them they are
+skipped, except those of its bash helper. The test venv has all five.
 
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
 `scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the conversion: `convert_to_h5.py`,
-`scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh` (all of them in
-`quda-laph-run/`).
+`scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh`, or to the
+analysis: `analyze_perambulators.py` or `scripts/peram_analysis.sh` (all of them in `quda-laph-run/`).
 
 ### `test_render.py`
 
@@ -201,8 +203,13 @@ The [run logs](Run-logs.md), with the real bash code, in a temporary folder whos
   fake repository and fake `srun` and `sacct`: quda_laph gets its executable and input XML as one argument each
   (their paths have spaces), runs in the environment of `config.sh` with the yaml's thread settings, and a module
   set-up that fails (`exit 1`) still ends the run log with its result section;
+- the same job script rendered with its HDF5 manifest, with stand-ins for the conversion, `module` and `python3`:
+  the perambulator analysis runs only when `QUDA_LAPH_RUN_ANALYZE` is 1, gets the job's manifest, job id, output
+  folder and run log, and a failed analysis leaves the job's exit status alone;
 - `run_jobs.py`: it only reports the run log of a current submit script, writes the header for a `submit_job.sh` of
-  older code, and names dangling links in `jobs/`.
+  older code, and names dangling links in `jobs/`; with `--analyze` it passes `QUDA_LAPH_RUN_ANALYZE=1` (and `0`
+  without it), refuses job scripts generated before the analysis existed before submitting anything, notes jobs
+  without a conversion, and warns about `SBATCH_EXPORT`.
 
 ### `test_h5_manifest.py`
 
@@ -210,7 +217,7 @@ The generation side of the [HDF5 conversion](H5-conversion.md): the manifest of 
 which binary file sets, required or optional, merged computations, insertion times of forward, backward and
 testing-mode pairs, canonical Dirac-matrix names, relative stubs made absolute); collisions within a job and across
 a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
-`cluster.h5_tasks_per_node`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
+`cluster.h5_tasks_per_node` / `cluster.analysis_modules`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
 manifest's JSON; and, where numpy is installed, that the converter's own list of the 16 default Dirac matrices
 equals the one of `scripts/schema.py`.
 
@@ -237,6 +244,21 @@ use the reader under test):
 - if the sibling repository `quda_laph_conversion` is there (or `QUDA_LAPH_CONVERSION_DIR` points to it): its real
   quda_laph output, compared with its reference converters; the 1.3 GB eigenvector set only with
   `H5_TEST_REAL_EIGENVECTORS=1`.
+
+### `test_analyze_perambulators.py`
+
+The [perambulator analysis](Perambulator-analysis.md), on synthetic perambulator files of a made-up Dirac operator
+that obeys $`{\gamma_5}`$-hermiticity exactly and has a known correlator (a cosh):
+
+- the physics: $`{C(t)}`$ is the squared norm of each time slice; the effective mass of an exponential is its mass,
+  the two halves of a cosh agree; the $`{\gamma_5}`$ of the analysis is quda_laph's (Dirac-Pauli, from its
+  $`{\gamma_\mu}`$);
+- the checks: correct data pass at equal times and across files, a $`{\gamma_4}`$ left in fails both, missing
+  records skip a check and are flagged; files are paired within their family only;
+- the command line: `--h5-dir`, `--manifest` (missing and optional files) and `--jobid` (through a run log), the
+  names of the PDFs, the summary in the run log, the exit statuses;
+- `scripts/peram_analysis.sh` with a fake `module` and `python3`: not requested, ok, problems, failures, skipped
+  after a failed quda_laph, never a change of the job's exit status; and once end to end, with the real analysis.
 
 ## Linters
 

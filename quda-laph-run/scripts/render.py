@@ -309,8 +309,10 @@ def render_slurm_script(
             (see repo_paths.local_run_logs_dir()).
         h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
             or None for a job that converts nothing. With a manifest, the script runs the
-            conversion after quda_laph (docs/H5-conversion.md). Required (pass None explicitly),
-            so that no caller can forget it.
+            conversion after quda_laph (docs/H5-conversion.md), and then the optional
+            perambulator analysis (docs/Perambulator-analysis.md), which only runs when the job
+            is submitted with run_jobs.py --analyze. Required (pass None explicitly), so that no
+            caller can forget it.
 
     The arguments after the `*` are keyword-only: they are paths that would be easy to swap.
     The script runs from the run directory, so every path in it is absolute: the paths are
@@ -319,6 +321,7 @@ def render_slurm_script(
     run_dir = run_dir.resolve()
     files = _job_file_paths(job_files)
     h5 = None
+    analysis = None
     if h5_manifest is not None:
         h5 = {
             "manifest_json": h5_manifest_module.to_json(h5_manifest),
@@ -327,6 +330,15 @@ def render_slurm_script(
             "helper": repo_root / "quda-laph-run" / "scripts" / "h5_conversion.sh",
             "modules": schema.h5_modules(cluster),
             "tasks_per_node": schema.h5_tasks_per_node(cluster),
+        }
+        # The optional perambulator analysis after the conversion: it reads the HDF5 files the conversion wrote, so
+        # only jobs with a conversion get it. Whether it runs is decided when the job is submitted
+        # (run_jobs.py --analyze), not here: the block is always in the script.
+        analysis = {
+            "script": repo_root / "quda-laph-run" / "analyze_perambulators.py",
+            "helper": repo_root / "quda-laph-run" / "scripts" / "peram_analysis.sh",
+            "output_dir": repo_root / "quda-laph-run" / "run_analysis",
+            "modules": schema.analysis_modules(cluster),
         }
     template = _TEXT_ENV.get_template("slurm_job.sh.jinja")
     return template.render(
@@ -349,6 +361,7 @@ def render_slurm_script(
         most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
         run_log_sh=repo_root / "quda-laph-run" / "scripts" / "run_log.sh",
         h5=h5,
+        analysis=analysis,
     )
 
 

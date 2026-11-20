@@ -109,6 +109,7 @@ An `EXIT` trap, installed by `init_run_log`, appends a result section when the s
 | `Duration` | measured by the script itself, independent of `sacct`, from `Dispatched` on (so it includes the module set-up) |
 | `quda_laph` | quda_laph's own time and `srun` exit status (jobs generated since these lines exist) |
 | `H5 conversion` | `perams` and `gen_perams` jobs: the time and outcome of the [HDF5 conversion](H5-conversion.md#exit-status) (`ok`, `FAILED`, `skipped`, `interrupted`); its detailed summary is the `--- H5 conversion ---` block just before |
+| `Analysis` | jobs submitted with `run_jobs.py --analyze` only: the time and outcome of the [perambulator analysis](Perambulator-analysis.md#how-it-runs-inside-a-job) (`ok`, `PROBLEMS found`, `FAILED`, `skipped`, `interrupted`), which never changes the job's status; its summary is the `--- Perambulator analysis ---` block before |
 | `Status` | `success` if the exit status is 0, otherwise `failed`, with the exit status |
 | `Caveat` | a reminder about `sacct`'s `State` (below) |
 

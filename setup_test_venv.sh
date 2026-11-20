@@ -5,8 +5,8 @@
 # scripts and the job tools run, and the job tools get their Python packages from `fyn run` (see
 # docs/Running-quda_laph-jobs.md). On a development machine this script gives one Python environment with everything
 # the tests and checks need (see docs/Testing.md):
-#   - pyyaml, jinja2, numpy, h5py: what the job tools import, so that every test runs (none is skipped for a missing
-#     package) and the scripts themselves can be run with .venv/bin/python;
+#   - pyyaml, jinja2, numpy, h5py, matplotlib: what the job tools import, so that every test runs (none is skipped
+#     for a missing package) and the scripts themselves can be run with .venv/bin/python;
 #   - pytest, ruff, shellcheck: the test runner, and the linters of the Python and of the bash code.
 # The list lives in requirements-dev.txt.
 #
@@ -200,6 +200,7 @@ import sys
 
 import h5py
 import jinja2
+import matplotlib
 import numpy
 import yaml
 
@@ -208,6 +209,7 @@ print(f"  pyyaml      {yaml.__version__}")
 print(f"  jinja2      {jinja2.__version__}")
 print(f"  numpy       {numpy.__version__}")
 print(f"  h5py        {h5py.__version__}")
+print(f"  matplotlib  {matplotlib.__version__}")
 ' || die "the packages are installed but cannot be imported (see the error above); try --recreate"
 # The command-line tools that pip put into .venv/bin. `shellcheck --version` prints several lines; the second one
 # is "version: X.Y.Z".

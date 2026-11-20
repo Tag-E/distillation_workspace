@@ -54,11 +54,12 @@ RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
 import run_jobs  # noqa: E402  (imports after the sys.path change above)
-from scripts import path_policy, render, repo_paths, schema  # noqa: E402
+from scripts import h5_manifest, path_policy, render, repo_paths, schema  # noqa: E402
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
 RUN_LOG_SH = RUN_PACKAGE_DIR / "scripts" / "run_log.sh"
+PERAM_ANALYSIS_SH = RUN_PACKAGE_DIR / "scripts" / "peram_analysis.sh"
 
 
 class TempFolderTest(unittest.TestCase):
@@ -342,6 +343,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
                           ("quda_laph_log_file", "log/{job}_{cfg}.log"), ("run_log_stub", "run logs/cfg{cfg}")):  # fmt: skip
             config["paths"][key] = f"{files}/{name}"
         resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.resolved = resolved
         self.job_files = resolved.job_files
         self.exec_path = repo_paths.quda_laph_exec_path(self.repo)  # need not exist: srun is a fake
         self.script = Path(self.job_files["slurm_job_file"])
@@ -421,6 +423,78 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
         self.assertFalse((self.bin / "srun_args").exists())  # ... and srun was never called
 
 
+class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
+    """The perambulator analysis at the end of a job script that converts to HDF5 (docs/Perambulator-analysis.md).
+
+    The same job as SlurmJobScriptTest (whose tests also run again on this script), rendered with its HDF5 manifest,
+    so that the script ends with the conversion and the analysis step. The conversion is a stand-in that only reports
+    success (it is tested in test_h5_convert.py); scripts/peram_analysis.sh is the real one. `module` and `python3`
+    are fakes on PATH: python3 records its arguments and exits with $FAKE_ANALYZER_STATUS, `python3 -c` (the import
+    check) succeeds.
+    """
+
+    def setUp(self):
+        super().setUp()
+        scripts = self.repo / "quda-laph-run" / "scripts"
+        (scripts / "h5_conversion.sh").write_text(
+            'run_h5_conversion() { H5_STATUS=ok; H5_EXIT=0; echo "fake conversion"; }\n'
+            'skip_h5_conversion() { H5_STATUS=skipped; H5_EXIT=0; }\n'
+        )
+        (scripts / "peram_analysis.sh").symlink_to(PERAM_ANALYSIS_SH)
+        for name, text in (
+            ("module", '#!/bin/bash\necho "module $*" >> "$(dirname "$0")/module_calls"\n'),
+            ("python3", '#!/bin/bash\n[[ $1 == -c ]] && exit 0\nprintf "%s\\n" "$@" > "$(dirname "$0")/python3_args"\n'
+                        'exit "${FAKE_ANALYZER_STATUS:-0}"\n'),
+        ):  # fmt: skip
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        self.run_dir = self.tmp / "runs" / "cfg2000"
+        manifest = h5_manifest.build_manifest(self.resolved, "perams_cfg2000", self.run_dir)
+        self.script.write_text(
+            render.render_slurm_script(
+                self.resolved.job, self.resolved.config["cluster"], "perams_cfg2000", 2000, "develop", self.repo,
+                self.exec_path, self.run_dir, self.tmp / "run.yaml", job_files=self.job_files,
+                run_package_dir=self.package, h5_manifest=manifest,
+            )
+        )  # fmt: skip
+
+    def run_script(self, **extra) -> subprocess.CompletedProcess:
+        """Run the job script as job 777, with the analysis switch and the fake analyzer's status in `extra`."""
+        env = self.env(SLURM_JOB_ID="777", SLURM_JOB_NODELIST="node[01-04]")
+        env.pop("QUDA_LAPH_RUN_ANALYZE", None)  # the test decides, not the shell that runs the tests
+        env.update(extra)
+        return subprocess.run(["bash", str(self.script)], capture_output=True, text=True, cwd=self.tmp, env=env)
+
+    def test_the_analysis_runs_only_when_requested(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fake conversion", result.stdout)
+        self.assertIn("Perambulator analysis: not requested", result.stdout)
+        self.assertFalse((self.bin / "python3_args").exists())
+        self.assertNotIn("Analysis      :", self.run_log().read_text())
+
+    def test_the_analysis_gets_the_jobs_manifest_and_the_repositorys_folders(self):
+        result = self.run_script(QUDA_LAPH_RUN_ANALYZE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.bin / "module_calls").read_text(), "module load matplotlib\n")
+        self.assertEqual((self.bin / "python3_args").read_text().splitlines(), [
+            "-B", str(self.repo / "quda-laph-run" / "analyze_perambulators.py"),
+            "--manifest", str(self.run_dir / "h5_conversion" / "perams_cfg2000" / "manifest.json"),
+            "--jobid", "777", "--output-dir", str(self.repo / "quda-laph-run" / "run_analysis"),
+            "--run-log", str(self.run_log()),
+        ])  # fmt: skip
+        run_log = self.run_log().read_text()
+        self.assertRegex(run_log, r"  Analysis      : \d+s \(ok\)\n")
+        self.assertIn("Status    : success (exit code 0)", run_log)
+
+    def test_a_failed_analysis_keeps_the_jobs_exit_status(self):
+        result = self.run_script(QUDA_LAPH_RUN_ANALYZE="1", FAKE_ANALYZER_STATUS="2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_log = self.run_log().read_text()
+        self.assertIn("(FAILED, exit code 2", run_log)
+        self.assertIn("Status    : success (exit code 0)", run_log)
+
+
 # ---------------------------------------------------------------------------
 # run_jobs.py
 # ---------------------------------------------------------------------------
@@ -438,16 +512,22 @@ class RunJobsTest(TempFolderTest):
         self.submit_script = self.package / "jobs" / "perams_cfg2000" / "submit_job.sh"
         self.submit_script.parent.mkdir(parents=True)
 
-    def run_main(self, submit_output: str):
-        """Run run_jobs.main() for config 2000; return (stdout, stderr, exit status, the commands run)."""
+    def run_main(self, submit_output: str, *options: str):
+        """Run run_jobs.main() for config 2000; return (stdout, stderr, exit status, the commands run).
+
+        `options` are added to the command line, e.g. "--analyze". The environment each submit script got is kept in
+        self.envs, one per command.
+        """
         commands = []
+        self.envs = []
 
         def fake_run(command, **kwargs):
             commands.append(command)
+            self.envs.append(kwargs.get("env"))
             return subprocess.CompletedProcess(command, 0, stdout=submit_output, stderr="")
 
         stdout, stderr, status = io.StringIO(), io.StringIO(), None
-        argv = ["run_jobs.py", "--yaml", str(self.yaml_path), "--cfg", "2000"]
+        argv = ["run_jobs.py", "--yaml", str(self.yaml_path), "--cfg", "2000", *options]
         with mock.patch.object(run_jobs, "HERE", self.package), \
                 mock.patch.object(run_jobs.subprocess, "run", side_effect=fake_run), \
                 mock.patch.object(sys, "argv", argv), \
@@ -489,6 +569,69 @@ class RunJobsTest(TempFolderTest):
         self.assertEqual(commands, [])  # nothing is submitted
         self.assertIn("The submit scripts of the following jobs no longer exist (their links point nowhere):", stderr)
         self.assertIn(f"perams_cfg2000: {self.submit_script} -> {self.tmp / 'purged' / 'submit.sh'}", stderr)
+
+    # --- --analyze (docs/Perambulator-analysis.md) ---
+
+    SUBMIT_OUTPUT = "JOBID=57\nRUN_DIR=/r/cfg2000\nRUN_LOG_STUB=/h/cfg2000\nRUN_LOG=/h/cfg2000_jobid_57.log\n"
+
+    def write_job_script(self, text: str) -> None:
+        """The job's SLURM script, where generate_jobs.py links it: jobs/<name>/in_job_<name>.sh."""
+        self.submit_script.write_text("# stands in for a generated submit script\n")
+        (self.submit_script.parent / schema.sh_filename("perams_cfg2000")).write_text(text)
+
+    def test_analyze_switches_the_analysis_on_through_the_environment(self):
+        self.write_job_script("run_h5_conversion ...\nrun_perambulator_analysis ...\n")
+        stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
+        self.assertIsNone(status, stderr)
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(self.envs[0][run_jobs.ANALYZE_ENV], "1")
+        self.assertEqual(self.envs[0]["PATH"], os.environ["PATH"])  # the rest of the environment is passed on
+        self.assertIn(f"    Analysis: on - PDFs at the end of the job in {run_jobs.ANALYSIS_DIR}/57_*.pdf\n", stdout)
+        # Without --analyze: 0, also when the shell has it set from an earlier session - only the option decides.
+        with mock.patch.dict(os.environ, {run_jobs.ANALYZE_ENV: "1"}):
+            stdout, stderr, status, _ = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertIsNone(status, stderr)
+        self.assertEqual(self.envs[0][run_jobs.ANALYZE_ENV], "0")
+        self.assertNotIn("Analysis:", stdout)
+
+    def test_analyze_refuses_job_scripts_without_the_analysis_step(self):
+        # Generated before the analysis existed: it converts to HDF5, but would skip the analysis silently.
+        self.write_job_script("run_h5_conversion ...\n")
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])  # nothing is submitted
+        self.assertIn("generated before the perambulator analysis existed", stderr)
+        self.assertIn("  - perams_cfg2000\n", stderr)
+        self.assertIn("fyn run generate_jobs.py --overwrite", stderr)
+        # Without --analyze, the same job is submitted as always.
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertIsNone(status, stderr)
+        self.assertEqual(len(commands), 1)
+
+    def test_analyze_notes_jobs_without_a_conversion(self):
+        self.write_job_script("srun quda_laph ...\n")  # a checks or merge job: no HDF5 files
+        stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
+        self.assertIsNone(status, stderr)
+        self.assertEqual(len(commands), 1)
+        self.assertIn("Note: perams_cfg2000 writes no perambulator HDF5 files", stdout)
+        self.assertNotIn("Analysis: on", stdout)
+
+    def test_analyze_warns_when_sbatch_may_not_pass_the_switch_on(self):
+        self.write_job_script("run_h5_conversion ...\nrun_perambulator_analysis ...\n")
+        with mock.patch.dict(os.environ, {"SBATCH_EXPORT": "NONE"}):
+            _, stderr, status, _ = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
+        self.assertIsNone(status, stderr)
+        self.assertIn("SBATCH_EXPORT=NONE is set", stderr)
+        with mock.patch.dict(os.environ, {"SBATCH_EXPORT": "ALL,OTHER=1"}):
+            _, stderr, _, _ = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
+        self.assertNotIn("SBATCH_EXPORT", stderr)
+
+    def test_analyze_dry_run(self):
+        self.write_job_script("run_h5_conversion ...\nrun_perambulator_analysis ...\n")
+        stdout, stderr, status, commands = self.run_main("", "--analyze", "--dry-run")
+        self.assertIsNone(status, stderr)
+        self.assertEqual(commands, [])
+        self.assertIn(f"  {self.submit_script}  (with the perambulator analysis)\n", stdout)
 
 
 if __name__ == "__main__":

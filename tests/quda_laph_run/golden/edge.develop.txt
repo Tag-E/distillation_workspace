@@ -308,6 +308,10 @@ if [[ $SRUN_EXIT -eq 0 ]]; then
 else
     skip_h5_conversion "$SRUN_EXIT"
 fi
+ANALYSIS_MODULES=(matplotlib)
+source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
+run_perambulator_analysis /fake/repo/quda-laph-run/analyze_perambulators.py "$H5_WORK_DIR/manifest.json" \
+    /fake/repo/quda-laph-run/run_analysis "${ANALYSIS_MODULES[@]}"
 JOB_EXIT=$SRUN_EXIT
 if [[ $JOB_EXIT -eq 0 && $H5_STATUS != ok ]]; then
     JOB_EXIT=$H5_EXIT
@@ -791,6 +795,10 @@ if [[ $SRUN_EXIT -eq 0 ]]; then
 else
     skip_h5_conversion "$SRUN_EXIT"
 fi
+ANALYSIS_MODULES=(matplotlib)
+source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
+run_perambulator_analysis /fake/repo/quda-laph-run/analyze_perambulators.py "$H5_WORK_DIR/manifest.json" \
+    /fake/repo/quda-laph-run/run_analysis "${ANALYSIS_MODULES[@]}"
 JOB_EXIT=$SRUN_EXIT
 if [[ $JOB_EXIT -eq 0 && $H5_STATUS != ok ]]; then
     JOB_EXIT=$H5_EXIT

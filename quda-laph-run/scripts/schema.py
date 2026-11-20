@@ -30,6 +30,12 @@ REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "product
 #   h5_tasks_per_node   how many converter processes run on each node of the job's allocation.
 DEFAULT_H5_MODULES = ("Python", "SciPy-bundle", "h5py")
 DEFAULT_H5_TASKS_PER_NODE = 16
+# The optional cluster key of the perambulator analysis that `run_jobs.py --analyze` adds after the conversion (see
+# docs/Perambulator-analysis.md):
+#   analysis_modules    the environment modules loaded on top of h5_modules, so that python3 can also import
+#                       matplotlib. The JSC module name by default; may be an empty list, where h5_modules already
+#                       provide matplotlib.
+DEFAULT_ANALYSIS_MODULES = ("matplotlib",)
 # A module name such as "h5py", "SciPy-bundle/2025.06" or "Python/3.13.5": letters, digits and . _ + - /. They go
 # into a line of the generated job script, so nothing the shell would interpret is allowed.
 _MODULE_NAME_RE = re.compile(r"[A-Za-z0-9_.+/-]+")
@@ -55,6 +61,11 @@ def h5_modules(cluster: dict) -> list:
 def h5_tasks_per_node(cluster: dict) -> int:
     """Return the number of converter processes per node: cluster.h5_tasks_per_node, or DEFAULT_H5_TASKS_PER_NODE."""
     return cluster.get("h5_tasks_per_node", DEFAULT_H5_TASKS_PER_NODE)
+
+
+def analysis_modules(cluster: dict) -> list:
+    """Return the modules the perambulator analysis loads: cluster.analysis_modules, or DEFAULT_ANALYSIS_MODULES."""
+    return list(cluster.get("analysis_modules", DEFAULT_ANALYSIS_MODULES))
 
 # The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
 # yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
@@ -428,22 +439,26 @@ def _validate_cluster_userid(config: dict, yaml_path: Path) -> None:
 
 
 def _validate_h5_cluster_keys(config: dict, yaml_path: Path) -> None:
-    """Fail unless the optional cluster keys of the HDF5 conversion, when given, are usable.
+    """Fail unless the optional cluster keys of the HDF5 conversion and of the analysis, when given, are usable.
 
     cluster.h5_modules must be a non-empty list of module names (_MODULE_NAME_RE: they are written into a line of
-    the job script), cluster.h5_tasks_per_node a positive integer. Both are checked whether or not a job converts,
+    the job script), cluster.analysis_modules a list of module names that may be empty (matplotlib may come with
+    h5_modules already), cluster.h5_tasks_per_node a positive integer. They are checked whether or not a job converts,
     so that a wrong value never waits for the day it is used.
     """
     cluster = config["cluster"]
-    if "h5_modules" in cluster:
-        modules = cluster["h5_modules"]
-        if not isinstance(modules, list) or not modules:
-            _fail(yaml_path, f"cluster.h5_modules must be a non-empty list of module names, got {modules!r}")
+    for key, may_be_empty in (("h5_modules", False), ("analysis_modules", True)):
+        if key not in cluster:
+            continue
+        modules = cluster[key]
+        if not isinstance(modules, list) or (not modules and not may_be_empty):
+            kind = "a list" if may_be_empty else "a non-empty list"
+            _fail(yaml_path, f"cluster.{key} must be {kind} of module names, got {modules!r}")
         for k, module in enumerate(modules):
             if not isinstance(module, str) or not _MODULE_NAME_RE.fullmatch(module):
                 _fail(
                     yaml_path,
-                    f"cluster.h5_modules[{k}] must be a module name such as \"h5py\" or \"Python/3.13.5\" (letters, "
+                    f"cluster.{key}[{k}] must be a module name such as \"h5py\" or \"Python/3.13.5\" (letters, "
                     f"digits, '.', '_', '+', '-' and '/'), got {module!r}",
                 )
     if "h5_tasks_per_node" in cluster:

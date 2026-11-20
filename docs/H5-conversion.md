@@ -6,6 +6,9 @@ same SLURM job, on all nodes of its allocation. You do nothing for it: generate 
 analysis reads: one file per physics object, with the axes in a fixed order, the conventions written into the
 file, and no quda_laph format to decode.
 
+For a quick look at the perambulators a job wrote, the pion correlator of each file with checks of the data, see
+[Perambulator analysis](Perambulator-analysis.md) (`run_jobs.py --analyze`, or by hand afterwards).
+
 The conversion is switched on by the top-level yaml key `h5_conversion` (default `true`; always on in
 [production mode](The-run_details-yaml.md#production-mode)). The binary files are always kept: quda_laph reads
 them again (a `gen_perams` job reuses a `perams` job's eigenvectors, `checks` and `merge` jobs read perambulators).

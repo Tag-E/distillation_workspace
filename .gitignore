@@ -79,6 +79,7 @@
 !/quda-laph-run/generate_jobs.py
 !/quda-laph-run/run_jobs.py
 !/quda-laph-run/convert_to_h5.py
+!/quda-laph-run/analyze_perambulators.py
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py
@@ -88,6 +89,9 @@
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml
 
+# run_analysis/ (the PDFs of analyze_perambulators.py, see docs/Perambulator-analysis.md) is generated output too,
+# caught by the same /quda-laph-run/* rule, with no exception added for it.
+#
 # run_logs/ and most_recent_run_log.log are generated artifacts, exactly like jobs/ - already caught
 # by the /quda-laph-run/* rule above, with no exception added for them. They hold symbolic links to
 # the per-job run logs, which the generated submit script writes under the yaml's paths.run_log_stub

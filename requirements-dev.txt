@@ -6,11 +6,13 @@
 # whenever this file changed since the last set-up.
 
 # What the job tools themselves import: generate_jobs.py and run_jobs.py need pyyaml (to read the run_details yaml)
-# and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py.
+# and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py; analyze_perambulators.py
+# also needs matplotlib, to draw its plots (see docs/Perambulator-analysis.md).
 pyyaml
 jinja2
 numpy
 h5py
+matplotlib
 
 # The test runner. The tests are written with Python's own unittest, which pytest runs unchanged; pytest only adds
 # one command for all of them and a clearer report of failures. Its settings are in pytest.ini.

@@ -284,15 +284,24 @@ class H5ConfigRulesTest(unittest.TestCase):
             ("h5_modules", ["h5py", "bad;rm"], "cluster.h5_modules[1] must be a module name"),
             ("h5_tasks_per_node", 0, "cluster.h5_tasks_per_node"),
             ("h5_tasks_per_node", "4", "cluster.h5_tasks_per_node"),
+            # The modules of the perambulator analysis: a list (unlike h5_modules it may be empty) of module names.
+            ("analysis_modules", "matplotlib", "cluster.analysis_modules must be a list of module names"),
+            ("analysis_modules", None, "cluster.analysis_modules must be a list of module names"),
+            ("analysis_modules", ["matplotlib", "a b"], "cluster.analysis_modules[1] must be a module name"),
         ]
         for key, value, fragment in cases:
             with self.subTest(key=key, value=value):
                 self.assert_refused(set_at(load_fixture("full"), ("cluster", key), value), fragment)
         config = load_fixture("full")
-        config["cluster"].update(h5_modules=["Stages/2026", "Python/3.13.5", "h5py"], h5_tasks_per_node=32)
+        config["cluster"].update(h5_modules=["Stages/2026", "Python/3.13.5", "h5py"], h5_tasks_per_node=32,
+                                 analysis_modules=["matplotlib/3.9.2"])  # fmt: skip
         self.assertIsNone(validation_error(config))
         self.assertEqual(schema.h5_modules(config["cluster"]), ["Stages/2026", "Python/3.13.5", "h5py"])
+        self.assertEqual(schema.analysis_modules(config["cluster"]), ["matplotlib/3.9.2"])
         self.assertEqual(schema.h5_tasks_per_node(load_fixture("full")["cluster"]), 16)  # the default
+        self.assertEqual(schema.analysis_modules(load_fixture("full")["cluster"]), ["matplotlib"])  # the default
+        config["cluster"]["analysis_modules"] = []  # matplotlib from h5_modules already: allowed
+        self.assertIsNone(validation_error(config))
 
     def test_defaults_are_the_production_layout(self):
         config = load_fixture("production")

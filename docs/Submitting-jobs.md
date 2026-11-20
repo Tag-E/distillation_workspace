@@ -55,6 +55,7 @@ again overwrites its `.out` and `.log`; its earlier run logs stay.
 ```bash
 fyn run run_jobs.py --yaml run_details/my_run.yaml
 fyn run run_jobs.py --yaml run_details/my_run.yaml --dry-run    # list the submit_job.sh it would run
+fyn run run_jobs.py --yaml run_details/my_run.yaml --analyze    # also plot the perambulators at the end of each job
 ```
 
 | Option | Effect |
@@ -62,6 +63,7 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml --dry-run    # list the submi
 | `--yaml FILE` | The yaml the jobs were generated from (same default as `generate_jobs.py`). |
 | `--dry-run` | Do the checks below and list the `submit_job.sh` scripts it would run, without submitting. |
 | `--cfg N`, `--cfg-range MIN MAX STEP` | As for `generate_jobs.py`: pass the same override you generated with. |
+| `--analyze` | Every `perams` and `gen_perams` job ends, after its HDF5 conversion, with the [perambulator analysis](Perambulator-analysis.md): one PDF per perambulator file in `quda-laph-run/run_analysis/`, with the pion correlator and checks of the data. See [Submitting with the analysis](#submitting-with-the-analysis). |
 
 `run_jobs.py`:
 
@@ -87,6 +89,20 @@ a warning. Generate the jobs again to avoid all this.
 
 It does not look at the quda_laph build again, and it does not check whether the generated files are up to date:
 after changing the yaml, run `generate_jobs.py` again first. Running `run_jobs.py` twice submits every job twice.
+
+### Submitting with the analysis
+
+`run_jobs.py` only submits: it cannot wait for a job to end. So `--analyze` does not run anything itself; it makes
+the jobs run the [perambulator analysis](Perambulator-analysis.md) at their own end. It sets the environment
+variable `QUDA_LAPH_RUN_ANALYZE=1` for every submit script (`0` without the option), sbatch passes the environment
+on to the job, and the SLURM job script of every `perams` and `gen_perams` job runs the analysis after its HDF5
+conversion when the variable is 1. The analysis never changes the job's exit status, and the run log gets an
+`Analysis` line in its Result block.
+
+Before it submits anything, `run_jobs.py --analyze` reads the SLURM script of each job (its link
+`jobs/<name>/in_job_<name>.sh`): it stops if a job converts to HDF5 but was generated before the analysis existed
+(generate the jobs again with `--overwrite`), and notes the `checks` and `merge` jobs, which have nothing to
+analyse. After each submission it prints where the PDFs of the job will be.
 
 ## Dependent jobs
 

@@ -125,6 +125,11 @@ cluster:
   # h5_tasks_per_node: converter processes per node of the job; default 16.
   # h5_modules: [Python, SciPy-bundle, h5py]
   # h5_tasks_per_node: 16
+  # Optional - the perambulator analysis after the conversion, which runs only for jobs submitted
+  # with `run_jobs.py --analyze` (docs/Perambulator-analysis.md). analysis_modules: the modules
+  # loaded on top of h5_modules so that python3 can also import matplotlib; default [matplotlib],
+  # the JSC name ([] if h5_modules provide matplotlib already).
+  # analysis_modules: [matplotlib]
 
 # Every path of this file (here and in the jobs) may contain placeholders, filled in by
 # generate_jobs.py (docs/The-run_details-yaml.md#placeholders-in-paths):

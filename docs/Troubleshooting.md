@@ -93,6 +93,8 @@ with `2>&1 | tee full-output.log`.
 | `Warning: could not parse a job id from sbatch's output for …` | `sbatch` printed something unexpected. The job was submitted, but has no run-log header. | Check `squeue`; its run log is still written on the compute node. |
 | `Warning: cannot tell the run directory of …: its submit_job.sh predates the RUN_DIR line …` | The job was generated before `submit_job.sh` printed its run directory, and `paths.output_dir` uses `{date}`/`{timestamp}`. The job was submitted, but has no run-log header. | Generate the jobs again before submitting them. |
 | `fyn: command not found` | `~/.local/bin` is not on `PATH`. | See [Installing fyn](Running-quda_laph-jobs.md#installing-fyn). |
+| `--analyze: the SLURM scripts of the following jobs were generated before the perambulator analysis existed …` | The jobs convert to HDF5 but have no analysis step: they would skip it silently. Nothing was submitted. | Generate them again with `--overwrite` (see [Perambulator analysis](Perambulator-analysis.md#how-it-runs-inside-a-job)). |
+| `Warning: SBATCH_EXPORT=… is set, so sbatch may not pass QUDA_LAPH_RUN_ANALYZE on to the jobs …` | sbatch's environment variable for `--export` restricts what reaches the job. | Unset `SBATCH_EXPORT`, or include `ALL` in it. |
 
 ## While or after a job runs
 
@@ -106,6 +108,9 @@ with `2>&1 | tee full-output.log`.
 | an optional setting has no effect | A misspelled key is ignored without a warning. | Check the spelling against [The run_details yaml](The-run_details-yaml.md). |
 | the run log has no `Result` section | The job was killed with `SIGKILL` (out of memory, or no time left after the time limit). | See [Run logs](Run-logs.md#how-the-exit-status-is-recorded). |
 | the GPU monitor shows fewer GPUs than the job used | It samples only the first node. | See [Run logs](Run-logs.md#gpu-monitor). |
+| `Perambulator analysis: not requested` in the `.out` of a job submitted with `--analyze` | `QUDA_LAPH_RUN_ANALYZE` did not reach the job: sbatch did not export the environment. | Check `SBATCH_EXPORT`; run the analysis by hand with `analyze_perambulators.py --jobid <id>` (see [Perambulator analysis](Perambulator-analysis.md#by-hand-later)). |
+| `Perambulator analysis FAILED: could not load the modules '…'` or `… cannot import numpy, h5py and matplotlib …` | The modules of `cluster.analysis_modules` (or `cluster.h5_modules`) do not exist, or provide no matplotlib. The job itself is not affected. | Check with `module spider matplotlib`, set `cluster.analysis_modules`, and run the analysis by hand meanwhile (the `.out` file prints the command). |
+| `Analysis      : … (PROBLEMS found …)` in the run log | A perambulator file is missing, or a $`{\gamma_5}`$-hermiticity check failed. | See the `--- Perambulator analysis ---` block of the run log and [The checks](Perambulator-analysis.md#the-checks). |
 
 ## Known limitations
 

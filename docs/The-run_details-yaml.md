@@ -185,6 +185,7 @@ The SLURM settings shared by all jobs, and the environment variables the job scr
 | `quda_enable_dslash_policy` | no | `"0,1,6,7"` | exported as `QUDA_ENABLE_DSLASH_POLICY` |
 | `h5_modules` | no | `[Python, SciPy-bundle, h5py]` | The environment modules the [HDF5 conversion](H5-conversion.md) loads after quda_laph, to get a `python3` with numpy and h5py on the compute nodes. A non-empty list of module names (letters, digits, `.`, `_`, `+`, `-`, `/`). |
 | `h5_tasks_per_node` | no | `16` | Converter processes per node of the job, in the [HDF5 conversion](H5-conversion.md). A positive integer. |
+| `analysis_modules` | no | `[matplotlib]` | The environment modules the [perambulator analysis](Perambulator-analysis.md) loads on top of `h5_modules`, so that `python3` can also import matplotlib. Only used by jobs submitted with `run_jobs.py --analyze`. A list of module names, which may be empty (`[]`) if `h5_modules` provide matplotlib already. |
 
 The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 
