@@ -1,4 +1,4 @@
-# Regression-test fixture (tests/test_render.py): a complete, valid run_details yaml.
+# Regression-test fixture (tests/quda_laph_run/test_render.py): a complete, valid run_details yaml.
 #
 # Based on run_details/example.yaml, so it exercises all four job types and their usual
 # options. It differs in a few places so that more code paths are covered:
@@ -12,7 +12,7 @@
 #
 # The paths below never have to exist: the test only renders text from them.
 # Changing a VALUE here changes the expected output, so after an intentional change rerun
-# `python3 tests/test_render.py --update` and review the golden-file diff.
+# `python3 tests/quda_laph_run/test_render.py --update` and review the golden-file diff.
 
 verbosity: medium
 

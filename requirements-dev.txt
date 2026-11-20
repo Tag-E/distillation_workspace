@@ -1,0 +1,24 @@
+# The packages of the test venv (.venv/ at the root of the repository), installed by setup_test_venv.sh with
+# `python -m pip install -r requirements-dev.txt` (see docs/Testing.md).
+#
+# For development machines only. Nothing on the cluster reads this file: there, the job tools get their packages
+# from `fyn run`, which reads the PEP 723 block at the top of each script. run_checks.sh sets the venv up again
+# whenever this file changed since the last set-up.
+
+# What the job tools themselves import: generate_jobs.py and run_jobs.py need pyyaml (to read the run_details yaml)
+# and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py.
+pyyaml
+jinja2
+numpy
+h5py
+
+# The test runner. The tests are written with Python's own unittest, which pytest runs unchanged; pytest only adds
+# one command for all of them and a clearer report of failures. Its settings are in pytest.ini.
+pytest
+
+# The linter and formatter of the Python code. Its settings are in ruff.toml.
+ruff
+
+# The linter of the bash scripts. shellcheck-py ships the shellcheck executable itself, prebuilt, as a wheel, so no
+# system package is needed.
+shellcheck-py

@@ -104,8 +104,9 @@ SPOT_CHECKS = 6
 
 EXIT_OK, EXIT_UNITS_FAILED, EXIT_ERROR = 0, 1, 2
 
-# Test hook (tests/test_h5_convert.py only): a comma-separated list of task ids that the fill phase makes fail, to
-# test the retry and the handling of failed units. With FAIL_TASKS_ONCE set too, they fail only in the first try.
+# Test hook (tests/quda_laph_run/test_h5_convert.py only): a comma-separated list of task ids that the fill phase
+# makes fail, to test the retry and the handling of failed units. With FAIL_TASKS_ONCE set too, they fail only in the
+# first try.
 FAIL_TASKS_ENV = "H5_CONVERT_TEST_FAIL_TASKS"
 FAIL_TASKS_ONCE_ENV = "H5_CONVERT_TEST_FAIL_ONCE"
 
@@ -154,8 +155,9 @@ def _size(nbytes: float) -> str:
 def default_gamma_names() -> list:
     """The 16 Dirac matrices quda_laph inserts by default, in gamma-index order: Gamma_g = gamma1^i gamma2^j gamma3^k
     gamma4^l with g = i + 2j + 4k + 8l ("1", "gamma1", "gamma2", "gamma1 gamma2", ...). The same list as
-    scripts/schema.py:DEFAULT_INSERTION_GAMMAS, rebuilt here because schema.py needs pyyaml; tests/test_h5_manifest.py
-    (test_the_converter_has_the_same_default_dirac_matrices) checks that the two stay equal."""
+    scripts/schema.py:DEFAULT_INSERTION_GAMMAS, rebuilt here because schema.py needs pyyaml;
+    tests/quda_laph_run/test_h5_manifest.py (test_the_converter_has_the_same_default_dirac_matrices) checks that the
+    two stay equal."""
     return [" ".join(f"gamma{mu}" for mu in range(1, 5) if (g >> (mu - 1)) & 1) or "1" for g in range(16)]
 
 

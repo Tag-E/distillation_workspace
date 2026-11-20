@@ -99,8 +99,8 @@ from pathlib import Path
 # With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
 # key of this table must resolve to the same path as the template given here. Every path a production job writes
 # has an entry, and so has the home folder; only the inputs, which a job only reads (paths.gauge_config_file), are
-# free. tests/test_path_policy.py checks this: a new path key that perams or gen_perams jobs write needs an entry
-# here too.
+# free. tests/quda_laph_run/test_path_policy.py (at the root of the repository) checks this: a new path key that
+# perams or gen_perams jobs write needs an entry here too.
 #
 # The templates use the placeholders listed in PLACEHOLDERS. The comparison is made after filling in {homefolder},
 # {account}, {userid}, {ensemble_name} and {flavor} and normalizing both sides (os.path.normpath: no doubled or
@@ -115,8 +115,9 @@ from pathlib import Path
 #
 # To change the layout, edit the strings below. Then update the table in
 # docs/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
-# of its jobs, which follow the layout) and tests/fixtures/production.yaml; tests/test_path_policy.py checks that
-# the first two list every entry of this table, and that example.yaml passes as a production yaml.
+# of its jobs, which follow the layout) and tests/quda_laph_run/fixtures/production.yaml (at the root of the
+# repository); tests/quda_laph_run/test_path_policy.py checks that the first two list every entry of this table, and
+# that example.yaml passes as a production yaml.
 PRODUCTION_LAYOUT = {
     # paths.homefolder: the user's production folder on scratch. On the JSC systems the scratch folder of a project
     # is /p/scratch/<project>/<user>; here the project is the budget the jobs are billed to (cluster.account).

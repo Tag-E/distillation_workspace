@@ -1,4 +1,4 @@
-# Regression-test fixture (tests/test_render.py): a valid run_details yaml full of edge cases.
+# Regression-test fixture (tests/quda_laph_run/test_render.py): a valid run_details yaml full of edge cases.
 #
 # Each of these targets a specific branch of the templates or of the value formatting:
 #   - no root-level `verbosity` (-> "none"), and a cluster block with only the required keys

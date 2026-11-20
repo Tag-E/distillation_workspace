@@ -147,8 +147,8 @@ with at most `num_levels` entries, each a mapping: levels without an entry use q
 | `trlm_deflation` of a level (`<TRLMDeflation>`, thick-restarted Lanczos deflation of the coarse solve) | `num_vectors`, `tolerance`, `max_iterations`, `chebyshev_order`, `cutoff_eigenvalue` |
 | the block | `load_null_vectors`, `generate_all_levels`, `pre_ortho_null_vectors`, `post_ortho_null_vectors`, `run_verify`, `verbosity` |
 
-These values are written as given, without further checks. `tests/fixtures/edge.yaml` of `quda-laph-run/` uses
-all of them.
+These values are written as given, without further checks. The test fixture
+`tests/quda_laph_run/fixtures/edge.yaml` uses all of them.
 
 ### Differences between the quda_laph builds
 

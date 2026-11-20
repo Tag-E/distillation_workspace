@@ -17,9 +17,10 @@ EveryAcceptedYamlRendersTest checks that promise systematically: it deletes each
 fixture yamls in turn, and whenever validation still accepts the result, renders every file of
 every job, which must work. The other tests pin down specific rules and their messages.
 
-Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_schema.py              # run this file's tests
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_schema.py             # run this file's tests
 """
 import contextlib
 import copy
@@ -29,10 +30,14 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+# This file is tests/quda_laph_run/test_schema.py: its folder holds the fixtures, and the root of the repository is
+# two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 # quda-laph-run/, put on sys.path so that `from scripts import ...` works however the test is
 # started (the same trick generate_jobs.py and run_jobs.py use).
-sys.path.insert(0, str(TESTS_DIR.parent))
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
 from scripts import h5_manifest, path_policy, render, schema  # noqa: E402  (import after the sys.path change above)
 
@@ -44,7 +49,7 @@ YAML_PATH = Path("test.yaml")
 
 
 def load_fixture(name: str) -> dict:
-    """Return a fresh copy of tests/fixtures/<name>.yaml, safe to modify."""
+    """Return a fresh copy of tests/quda_laph_run/fixtures/<name>.yaml, safe to modify."""
     return schema.load_yaml(FIXTURES_DIR / f"{name}.yaml")
 
 
@@ -222,9 +227,10 @@ class EigensolverTest(unittest.TestCase):
 # testing_mode and the full-set rule (quda_laph commit 5a27c74)
 # ---------------------------------------------------------------------------
 
-# yaml locations in tests/fixtures/production.yaml (16 LapH eigenvectors, T = 48), whose jobs are [0] perams and
-# [1] gen_perams. Its first perams computation is {source_time: 0, index_min: 0, index_max: 15}; its first gen
-# computation is {source_time: 0, sink_time: 12} with no selection keys (default insertion times 0..12).
+# yaml locations in tests/quda_laph_run/fixtures/production.yaml (16 LapH eigenvectors, T = 48), whose jobs are
+# [0] perams and [1] gen_perams. Its first perams computation is {source_time: 0, index_min: 0, index_max: 15};
+# its first gen computation is {source_time: 0, sink_time: 12} with no selection keys (default insertion times
+# 0..12).
 PROD_PERAMS_COMP = ("jobs", 0, "perambulator_tasks", 0, "computation_set", "computations", 0)
 PROD_GEN_CS = ("jobs", 1, "gen_perambulator_tasks", 0, "computation_set")
 PROD_GEN_COMP = PROD_GEN_CS + ("computations", 0)
@@ -466,8 +472,9 @@ class TestingModeTest(unittest.TestCase):
 # Values of the wrong yaml type (a number, string or list where a mapping or list belongs)
 # ---------------------------------------------------------------------------
 
-# yaml locations in tests/fixtures/full.yaml, whose jobs are [0] checks, [1] perams, [2] merge, [3] gen_perams. The
-# second task of the perams job is the one with an inverter.mg_preconditioner block (2 levels, 1 entry in `levels`).
+# yaml locations in tests/quda_laph_run/fixtures/full.yaml, whose jobs are [0] checks, [1] perams, [2] merge,
+# [3] gen_perams. The second task of the perams job is the one with an inverter.mg_preconditioner block (2 levels,
+# 1 entry in `levels`).
 FULL_PERAMS_TASK = ("jobs", 1, "perambulator_tasks", 1)
 FULL_PERAMS_CS = FULL_PERAMS_TASK + ("computation_set",)
 FULL_MG = FULL_PERAMS_TASK + ("inverter", "mg_preconditioner")

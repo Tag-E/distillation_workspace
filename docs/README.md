@@ -54,7 +54,8 @@ These pages give the details: every option, every yaml key, what each script doe
   layout and conventions, and how the parallel conversion works
 - [Build variant detection](Build-variant-detection.md): how the tools find out which quda_laph is installed
 - [Templates](Templates.md): the Jinja templates of every generated file
-- [Testing](Testing.md): the regression tests and the checks of these pages
+- [Testing](Testing.md): the test venv for development machines, the regression tests, the linters and the
+  checks of these pages
 
 ### Reference
 
@@ -76,6 +77,7 @@ the pages of a GitHub wiki without rewriting.
 - Every page is listed in [Pages](#pages) above.
 - Inline formulas are written `` $`{…}`$ `` (with the braces), display formulas in a ` ```math ` block outside
   lists and quotes. GitHub renders both, in the repository as in a wiki.
-- `python3 -m unittest discover tests`, run from the root of the repository, checks all of this: links,
-  sections, the list of pages, the paths and the command-line options named in the pages, and the formulas. See
+- `tests/test_docs.py` checks all of this: links, sections, the list of pages, the paths and the command-line
+  options named in the pages, and the formulas. Run it with every other test, from the root of the repository, with
+  `./run_checks.sh tests` or `python3 -m unittest discover tests`. See
   [Testing](Testing.md#checks-of-the-documentation).

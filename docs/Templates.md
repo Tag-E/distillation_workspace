@@ -68,24 +68,25 @@ These are also explained in the header comment of each template.
 
 1. Edit the template (or `scripts/schema.py`, for the validation, or `scripts/path_policy.py`, for the rules
    about paths).
-2. Run the tests, from `quda-laph-run/`:
+2. Run the tests, from the root of the repository (see [Testing](Testing.md#running-the-tests-and-checks)):
 
    ```bash
-   python3 -m unittest discover tests
+   ./run_checks.sh tests                  # in the test venv
+   python3 -m unittest discover tests     # or with any python3 that has pyyaml and jinja2
    ```
 
-   `tests/test_render.py` compares every generated file with the golden files in `tests/golden/` and prints the
-   difference.
+   `tests/quda_laph_run/test_render.py` compares every generated file with the golden files in
+   `tests/quda_laph_run/golden/` and prints the difference.
 3. If the change of the output is intended, rewrite the golden files and review them before committing:
 
    ```bash
-   python3 tests/test_render.py --update
-   git diff tests/golden/
+   python3 tests/quda_laph_run/test_render.py --update
+   git diff tests/quda_laph_run/golden/
    ```
 
 4. If a template reads a new yaml key, either require it in `scripts/schema.py` or read it with a default
-   (`.get("key", default)`): `tests/test_schema.py` fails until you do. See [Testing](Testing.md). If the new key
-   is a path, also add it to the field tables `PATHS_FIELDS` or `JOB_PATH_FIELDS` of `scripts/path_policy.py`, so
-   that its placeholders are checked and filled in and its folder is created: `tests/test_path_policy.py` fails
-   until you do, once a fixture uses a placeholder in it.
+   (`.get("key", default)`): `tests/quda_laph_run/test_schema.py` fails until you do. See [Testing](Testing.md).
+   If the new key is a path, also add it to the field tables `PATHS_FIELDS` or `JOB_PATH_FIELDS` of
+   `scripts/path_policy.py`, so that its placeholders are checked and filled in and its folder is created:
+   `tests/quda_laph_run/test_path_policy.py` fails until you do, once a fixture uses a placeholder in it.
 5. Update these pages, and `run_details/example.yaml` if the new key is useful there.

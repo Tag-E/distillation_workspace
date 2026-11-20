@@ -22,10 +22,12 @@ replacements:
     path that starts with "../"; and to the README with ../README.md#section;
   - inline math is written $`{...}`$ (braced) and display math in ```math blocks, outside lists and quotes.
 
-Only Python's standard library is used, so the tests run with the system python3 of a JURECA login node.
+Only Python's standard library is used, so the tests run with any python3 >= 3.9 (also the system python3 of a
+JURECA login node), without the test venv.
 
-Usage (from the root of the repository):
-    python3 -m unittest discover tests      # every test in tests/
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                   # every test of the repository (this file and tests/quda_laph_run/)
+    python3 -m unittest discover tests      # the same, with any python3
     python3 tests/test_docs.py              # this file only
 """
 import re
@@ -61,7 +63,10 @@ SCRIPTS = {
     "generate_jobs.py": ROOT / "quda-laph-run" / "generate_jobs.py",
     "run_jobs.py": ROOT / "quda-laph-run" / "run_jobs.py",
     "convert_to_h5.py": ROOT / "quda-laph-run" / "convert_to_h5.py",
-    "test_render.py": ROOT / "quda-laph-run" / "tests" / "test_render.py",
+    "test_render.py": ROOT / "tests" / "quda_laph_run" / "test_render.py",
+    # the development tooling at the root (see docs/Testing.md)
+    "setup_test_venv.sh": ROOT / "setup_test_venv.sh",
+    "run_checks.sh": ROOT / "run_checks.sh",
 }
 
 # A script name in a command line. The look-behind (no letter, digit, "_" or "-" right before it) keeps e.g.
@@ -82,17 +87,22 @@ EXTERNAL_LONG_OPTIONS = {
     "--signal", "--target", "--upgrade", "--user",
 }  # fmt: skip
 
-# Top-level folders of the repository. An inline-code word that starts with one of them, e.g.
-# `quda-laph-run/scripts/schema.py`, is a path relative to the root and must exist.
-# Other prefixes are relative to a sub-folder (docs often write `scripts/render.py` for quda-laph-run/scripts/):
-# the path must exist relative to one of the listed folders.
+# Top-level folders (and files) of the repository. An inline-code word that starts with one of them, e.g.
+# `quda-laph-run/scripts/schema.py` or `tests/quda_laph_run/test_render.py`, is a path relative to the root and must
+# exist. Other prefixes are relative to a sub-folder (docs often write `scripts/render.py` for
+# quda-laph-run/scripts/): the path must exist relative to one of the listed folders.
 PATH_BASES = {
     "common/": [ROOT],
     "quda-build/": [ROOT],
     "quda-laph-build/": [ROOT],
     "quda-laph-run/": [ROOT],
     "docs/": [ROOT],
-    "tests/": [ROOT, ROOT / "quda-laph-run"],
+    "tests/": [ROOT],
+    "requirements-dev.txt": [ROOT],
+    "pytest.ini": [ROOT],
+    "ruff.toml": [ROOT],
+    "setup_test_venv.sh": [ROOT],
+    "run_checks.sh": [ROOT],
     "scripts/": [ROOT / "quda-laph-run"],
     "jinja_templates/": [ROOT / "quda-laph-run"],
     "run_details/": [ROOT / "quda-laph-run"],
@@ -100,11 +110,11 @@ PATH_BASES = {
     "aux_scripts/": [ROOT / "quda-build", ROOT / "quda-laph-build"],
 }
 
-# Path components that only exist after a build or a run (git-ignored), e.g. quda-build/install/quda: paths
-# through them are not checked.
+# Path components that only exist after a build, a run or the set-up of the test venv (git-ignored), e.g.
+# quda-build/install/quda or .venv/bin/python: paths through them are not checked.
 GENERATED_PARTS = {
     "source", "build", "install", "quda_resources", "compile.log", "compile_logs", "jobs", "run_logs",
-    "most_recent_run_log.log", "__pycache__",
+    "most_recent_run_log.log", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
 }  # fmt: skip
 
 # Characters that mark a placeholder rather than a real path: <name>, {cfg}, *.yaml, …, $VAR.

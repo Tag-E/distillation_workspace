@@ -11,9 +11,9 @@ scripts/h5_conversion.sh (with scripts/run_log.sh).
 
 What is tested
 --------------
-  - the IOMap reader, on files written byte by byte by tests/fake_iomap.py (which does not use the reader): records
-    in shuffled order, with gaps and checksums, unsorted maps; and every kind of broken file (no map, no end marker,
-    wrong ID, big-endian, truncated) is refused with a message;
+  - the IOMap reader, on files written byte by byte by tests/quda_laph_run/fake_iomap.py (which does not use the
+    reader): records in shuffled order, with gaps and checksums, unsorted maps; and every kind of broken file (no
+    map, no end marker, wrong ID, big-endian, truncated) is refused with a message;
   - the conversion of perambulators, generalized perambulators (forward, backward, subsets of insertion times and
     Dirac matrices, records of other insertion times ignored) and eigenvectors (double and single precision): the
     HDF5 data sets must equal, bit for bit, what the fake files hold, with source spins 2 and 3 negated (gamma_4
@@ -39,16 +39,17 @@ What is tested
 The tests need numpy and h5py; without them they are skipped (the rest of the suite needs neither) - except
 RerunCommandTest, which needs only bash.
 
-Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_h5_convert.py          # run this file's tests
-    fyn run tests/test_h5_convert.py          # same, with fyn installing numpy + h5py
-    H5_TEST_REAL_EIGENVECTORS=1 python3 tests/test_h5_convert.py   # also compare the real 1.3 GB eigenvector set
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_h5_convert.py         # run this file's tests
+    fyn run tests/quda_laph_run/test_h5_convert.py         # same, with fyn installing numpy + h5py
+    # also compare the real 1.3 GB eigenvector set:
+    H5_TEST_REAL_EIGENVECTORS=1 python3 tests/quda_laph_run/test_h5_convert.py
 """
 import contextlib
 import importlib.util
 import io
-import json
 import os
 import subprocess
 import sys
@@ -57,9 +58,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+# This file is tests/quda_laph_run/test_h5_convert.py: its folder holds the test helper fake_iomap.py, and the root of
+# the repository is two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
-RUN_PACKAGE_DIR = TESTS_DIR.parent
-# quda-laph-run/ (for `from scripts import ...`) and tests/ (for fake_iomap), however the test is started.
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
+# quda-laph-run/ (for `from scripts import ...`) and tests/quda_laph_run/ (for fake_iomap), however the test is started.
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 sys.path.insert(0, str(TESTS_DIR))
 
@@ -79,7 +83,7 @@ CONVERTER = RUN_PACKAGE_DIR / "convert_to_h5.py"
 H5_CONVERSION_SH = RUN_PACKAGE_DIR / "scripts" / "h5_conversion.sh"
 RUN_LOG_SH = RUN_PACKAGE_DIR / "scripts" / "run_log.sh"
 # The sibling repository with the reference converters and real quda_laph output (not part of this repository).
-REFERENCE_REPO = Path(os.environ.get("QUDA_LAPH_CONVERSION_DIR", RUN_PACKAGE_DIR.parent.parent / "quda_laph_conversion"))
+REFERENCE_REPO = Path(os.environ.get("QUDA_LAPH_CONVERSION_DIR", REPO_ROOT.parent / "quda_laph_conversion"))
 
 # The small lattice of the synthetic data: 2x2x2 sites, 6 time slices, 3 LapH eigenvectors.
 EXTENTS = [2, 2, 2, 6]
@@ -165,7 +169,7 @@ def _quiet(function, stream):
 
 
 class IOMapReaderTest(ConversionTestCase):
-    """scripts/iomap.py on files written by tests/fake_iomap.py."""
+    """scripts/iomap.py on files written by tests/quda_laph_run/fake_iomap.py."""
 
     def write_records(self, **options):
         """Write a perambulator-like file of 20 records; return (path, {key: values})."""

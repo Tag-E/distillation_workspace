@@ -25,9 +25,10 @@ What is tested
   - run_jobs.py: the run log of a current submit script is only reported; a submit script of the old layout (no
     RUN_LOG_STUB= line) still gets its header from scripts/run_log.py; dangling links in jobs/ are named.
 
-Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_run_log.py             # run this file's tests
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_run_log.py            # run this file's tests
 """
 import contextlib
 import io
@@ -43,8 +44,11 @@ from unittest import mock
 
 import yaml
 
+# This file is tests/quda_laph_run/test_run_log.py: its folder holds the fixtures, and the root of the repository is
+# two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
-RUN_PACKAGE_DIR = TESTS_DIR.parent
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 # quda-laph-run/, put on sys.path so that `from scripts import ...` and `import run_jobs` work however the test is
 # started (the same trick generate_jobs.py and run_jobs.py use).
 sys.path.insert(0, str(RUN_PACKAGE_DIR))

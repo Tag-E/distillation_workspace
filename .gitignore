@@ -6,12 +6,35 @@
 !/LICENSE
 !/README.md
 
-# ...the documentation: the Markdown pages of docs/ (see docs/README.md), and the checks of
-# those pages, tests/test_docs.py (python's __pycache__/ under tests/ stays ignored)
+# ...the documentation: the Markdown pages of docs/ (see docs/README.md)
 !/docs/
+
+# ...the development tooling, which is never needed on the cluster (see docs/Testing.md): the
+# packages of the test venv (requirements-dev.txt), the settings of pytest (pytest.ini) and ruff
+# (ruff.toml), the script that sets up the test venv, and the script that runs every test and
+# check. There is deliberately no pyproject.toml: fyn (and uv) would take the repository for a
+# Python project, and `fyn run` of a script without a PEP 723 block would then create a .venv/
+# with these packages, also on the cluster. The venv itself (.venv/) and the caches of pytest and
+# ruff (.pytest_cache/, .ruff_cache/) are generated at the root and stay ignored by the /* rule
+# above.
+!/requirements-dev.txt
+!/pytest.ini
+!/ruff.toml
+!/setup_test_venv.sh
+!/run_checks.sh
+
+# ...and the tests (see docs/Testing.md). tests/ mirrors the layout of the repository: the checks
+# of the documentation at its top (tests/test_docs.py), and one sub-folder per package with tests
+# (tests/quda_laph_run/ for quda-laph-run/). Track the test code at any depth, and the fixture
+# yamls and golden outputs; everything else (python's __pycache__/ folders) stays ignored.
+# "/tests/**" ignores every file below tests/, "!/tests/**/" lets git look into every sub-folder
+# again, and the last three lines bring back what is tracked.
 !/tests/
-/tests/*
-!/tests/*.py
+/tests/**
+!/tests/**/
+!/tests/**/*.py
+!/tests/**/fixtures/**
+!/tests/**/golden/**
 
 # Allow the two build directories, the run-generation directory, and the shared helper
 # library to be traversed
@@ -48,10 +71,10 @@
 !/common/*.sh
 
 # quda-laph-run/: track the generation and submission scripts and their python package, the
-# Jinja templates of every generated file, the regression tests (code, fixture yamls and golden
-# outputs), plus the example yaml; everything else (real run_details/*.yaml - sensitive - and
-# all of jobs/ - generated output - and python's __pycache__/ folders) stays ignored via the
-# /quda-laph-run/* rules below with no exception for it.
+# Jinja templates of every generated file, plus the example yaml; everything else (real
+# run_details/*.yaml - sensitive - and all of jobs/ - generated output - and python's
+# __pycache__/ folders) stays ignored via the /quda-laph-run/* rules below with no exception for
+# it. Its tests are not in quda-laph-run/ but in tests/quda_laph_run/ (see above).
 /quda-laph-run/*
 !/quda-laph-run/generate_jobs.py
 !/quda-laph-run/run_jobs.py
@@ -61,11 +84,6 @@
 !/quda-laph-run/scripts/*.py
 !/quda-laph-run/scripts/*.sh
 !/quda-laph-run/jinja_templates/
-!/quda-laph-run/tests/
-/quda-laph-run/tests/*
-!/quda-laph-run/tests/*.py
-!/quda-laph-run/tests/fixtures/
-!/quda-laph-run/tests/golden/
 !/quda-laph-run/run_details/
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml

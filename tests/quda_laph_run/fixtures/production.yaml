@@ -1,4 +1,4 @@
-# Regression-test fixture (tests/test_render.py, tests/test_schema.py, tests/test_path_policy.py): a valid
+# Regression-test fixture (tests/quda_laph_run/: test_render.py, test_schema.py, test_path_policy.py): a valid
 # PRODUCTION run_details yaml (paths.production: true), exercising the placeholders and folder rules of
 # scripts/path_policy.py:
 #   - the production layout (path_policy.PRODUCTION_LAYOUT), which fixes every path except the gauge
@@ -16,7 +16,7 @@
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
-# exercised by tests/fixtures/edge.yaml instead.
+# exercised by tests/quda_laph_run/fixtures/edge.yaml instead.
 #
 # No testing_mode key, so it is false (and true would be refused in production): every perambulator computation
 # must cover the full set. Two forms are exercised for each job type: no selection keys at all (no selection tags

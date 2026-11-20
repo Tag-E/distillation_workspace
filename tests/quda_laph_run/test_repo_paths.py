@@ -14,9 +14,10 @@ No real build is needed: the tests write small fake "binaries" that hold the pro
 build stores them (only the first 16 bytes of a long literal are guaranteed to be in one piece, see
 repo_paths._literal_probe()), and nothing else.
 
-Only Python's standard library is used. Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_repo_paths.py          # run this file's tests
+Only Python's standard library is used. Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_repo_paths.py         # run this file's tests
 """
 import contextlib
 import io
@@ -25,10 +26,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# This file is tests/quda_laph_run/test_repo_paths.py: the root of the repository is two levels up, and the code under
+# test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 # quda-laph-run/, put on sys.path so that `from scripts import ...` works however the test is started (the same trick
 # generate_jobs.py and run_jobs.py use).
-sys.path.insert(0, str(TESTS_DIR.parent))
+sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
 from scripts import repo_paths  # noqa: E402  (import after the sys.path change above)
 

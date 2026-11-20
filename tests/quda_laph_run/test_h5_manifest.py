@@ -23,9 +23,10 @@ What is tested
   - the converter's own list of the 16 default Dirac matrices (h5_convert.default_gamma_names()) equals
     schema.DEFAULT_INSERTION_GAMMAS - skipped without numpy, which h5_convert.py needs.
 
-Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_h5_manifest.py         # run this file's tests
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_h5_manifest.py        # run this file's tests
 """
 import contextlib
 import copy
@@ -38,8 +39,12 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+# This file is tests/quda_laph_run/test_h5_manifest.py: its folder holds the fixtures, and the root of the repository
+# is two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(TESTS_DIR.parent))  # quda-laph-run/, for `from scripts import ...`
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
+sys.path.insert(0, str(RUN_PACKAGE_DIR))  # quda-laph-run/, for `from scripts import ...`
 
 from scripts import h5_manifest, path_policy, render, repo_paths, schema  # noqa: E402
 
@@ -58,7 +63,7 @@ RUN_DIR = Path("/runs/cfg0100")
 
 
 def load_fixture(name: str) -> dict:
-    """A fresh copy of tests/fixtures/<name>.yaml."""
+    """A fresh copy of tests/quda_laph_run/fixtures/<name>.yaml."""
     return schema.load_yaml(FIXTURES_DIR / f"{name}.yaml")
 
 

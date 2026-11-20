@@ -111,9 +111,6 @@ distillation_workspace/
 │   │   ├── submit_job.sh.jinja
 │   │   ├── run_log_info.log.jinja
 │   │   └── run_log_header.log.jinja
-│   ├── tests/                 # regression tests: fixture yamls + golden outputs of every template,
-│   │                          # the rules about paths (test_path_policy.py), the run logs
-│   │                          # (test_run_log.py) and the build probes (test_repo_paths.py)
 │   ├── run_details/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)
@@ -122,17 +119,30 @@ distillation_workspace/
 │   └── most_recent_run_log.log  # link to the newest run log: git-ignored
 │
 ├── docs/                      # the documentation (start at docs/README.md)
-└── tests/
-    └── test_docs.py           # checks of the documentation: links, sections, paths, options
+│
+│   # development only (tests and checks, never needed on the cluster; see docs/Testing.md):
+├── tests/                     # the tests, laid out like the repository
+│   ├── test_docs.py           # checks of the documentation: links, sections, paths, options
+│   └── quda_laph_run/         # the tests of quda-laph-run/: fixture yamls + golden outputs of every
+│                              # template, the yaml validation, the rules about paths, the run logs,
+│                              # the build probes and the HDF5 conversion
+├── setup_test_venv.sh         # sets up the test venv, .venv/ (git-ignored), on a development machine
+├── run_checks.sh              # runs every test and the linters (ruff, shellcheck) in the test venv
+├── requirements-dev.txt       # the packages of the test venv
+├── pytest.ini                 # the settings of pytest (where the tests are)
+└── ruff.toml                  # the settings of ruff (line length, rules)
 ```
 
-Only the scripts, the templates, the tests, `run_details/example.yaml` and the documentation are
-version-controlled (`.gitignore` ignores everything it does not list). Running the build scripts creates
+Only the scripts, the templates, `run_details/example.yaml`, the documentation and the development tools (the
+tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files) are version-controlled (`.gitignore`
+ignores everything it does not list). The stage folders `quda-build/`, `quda-laph-build/` and `quda-laph-run/` hold only
+what runs on the cluster. Running the build scripts creates
 `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache and
 the [build configuration logs](docs/Build-configuration-logs.md) `compile.log` and `compile_logs/`. Running the
 job tools creates `jobs/`, `run_logs/` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
 every job where the yaml says, by default under its `paths.homefolder` (see
-[Job files](docs/The-run_details-yaml.md#job-files)). All of these are generated and git-ignored.
+[Job files](docs/The-run_details-yaml.md#job-files)). `setup_test_venv.sh` creates `.venv/` at the root, and the
+checks the caches `.pytest_cache/` and `.ruff_cache/`. All of these are generated and git-ignored.
 
 ## Requirements
 
@@ -144,18 +154,24 @@ every job where the yaml says, by default under its `paths.homefolder` (see
 - Network access to GitHub from the build node, or local copies of the sources (`--repo-path`).
 - **Python ≥ 3.9** for the job tools, with [fyn](https://github.com/duriantaco/fyn) (recommended), uv, or a
   `python3` that has `pyyaml` and `jinja2`.
+- For development only (the tests and checks, on your own machine): **Python ≥ 3.9** with its `venv` module, and
+  access to PyPI the first time `setup_test_venv.sh` runs.
 
 See [Getting started](docs/Getting-started.md#requirements) for details.
 
 ## Tests
 
+The tests and checks are for development machines (a laptop, a workstation), not for the cluster. From the root of
+the repository:
+
 ```bash
-(cd quda-laph-run && python3 -m unittest discover tests)   # the generated files and the yaml validation
-python3 -m unittest discover tests                         # the documentation, from the repository root
+./setup_test_venv.sh       # once per machine: the test venv .venv/ (run_checks.sh also does it when needed)
+./run_checks.sh            # every test (pytest), and the linters ruff and shellcheck
 ```
 
-[Testing](docs/Testing.md) explains what they check, and how to update the golden files after an intended change
-of a template.
+The tests are plain `unittest`, so `python3 -m unittest discover tests` also runs them, with any `python3` that has
+`pyyaml` and `jinja2`. [Testing](docs/Testing.md) explains what they check, and how to update the golden files after
+an intended change of a template.
 
 ## Upstream projects
 

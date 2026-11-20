@@ -414,7 +414,7 @@ key holds what is listed in `PATHS_FIELDS`, `H5_FIELDS`, `JOB_FILE_FIELDS` and `
   production job writes is fixed, and a test fails as long as one is not.
 
 Then update the table above, the comment at the top of `quda-laph-run/run_details/example.yaml`, the paths of its
-jobs, and `quda-laph-run/tests/fixtures/production.yaml`, and run the tests (see
+jobs, and `tests/quda_laph_run/fixtures/production.yaml`, and run the tests (see
 [Testing](Testing.md#the-tests-of-quda-laph-run)): they check that the table and the comment list every entry,
 and that `example.yaml` still passes as a production yaml.
 

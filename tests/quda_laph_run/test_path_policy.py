@@ -26,9 +26,10 @@ What is tested
     path field that path_policy.py knows, and the production layout is listed in full at the top of
     run_details/example.yaml and in docs/The-run_details-yaml.md.
 
-Usage (from quda-laph-run/):
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_path_policy.py         # run this file's tests
+Usage (from the root of the repository; see docs/Testing.md):
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_path_policy.py        # run this file's tests
 """
 import contextlib
 import copy
@@ -47,8 +48,11 @@ from unittest import mock
 
 import yaml
 
+# This file is tests/quda_laph_run/test_path_policy.py: its folder holds the fixtures, and the root of the repository
+# is two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
-RUN_PACKAGE_DIR = TESTS_DIR.parent
+REPO_ROOT = TESTS_DIR.parents[1]
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 # quda-laph-run/, put on sys.path so that `from scripts import ...`, `import generate_jobs` and `import run_jobs`
 # work however the test is started (the same trick generate_jobs.py and run_jobs.py use).
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
@@ -59,6 +63,9 @@ from scripts import path_policy, render, schema  # noqa: E402
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 FIXTURES = ["full", "edge", "production"]
+# The documented example yaml that people copy (it lives with the scripts, not with the tests); some guards below
+# check it like one more fixture.
+EXAMPLE_YAML = RUN_PACKAGE_DIR / "run_details" / "example.yaml"
 
 # Stands in for the yaml's path; the checks only use it in their error messages.
 YAML_PATH = Path("test.yaml")
@@ -87,7 +94,7 @@ PROD_GEN_ORDINARY_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_
 
 
 def load_fixture(name: str) -> dict:
-    """Return a fresh copy of tests/fixtures/<name>.yaml, safe to modify."""
+    """Return a fresh copy of tests/quda_laph_run/fixtures/<name>.yaml, safe to modify."""
     return schema.load_yaml(FIXTURES_DIR / f"{name}.yaml")
 
 
@@ -552,7 +559,8 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
             config, "paths.slurm_out_file (its default) '{homefolder}/slurm_out/",
             "(here '/my home/slurm_out/ens-name/cfg1_job_slurm_out.out')",
         )  # fmt: skip
-        # The other job files may hold any character (they are quoted in the scripts): see tests/fixtures/edge.yaml.
+        # The other job files may hold any character (they are quoted in the scripts): see
+        # tests/quda_laph_run/fixtures/edge.yaml.
         self.assert_valid(set_at(load_fixture("full"), ("paths", "quda_laph_log_file"), "/my logs/%j {job}_{cfg}.log"))
 
     def test_production_enforces_the_job_files(self):
@@ -1155,8 +1163,10 @@ class GuardTest(unittest.TestCase):
             elif isinstance(node, str) and "{" in node:
                 yield label_of(location)
 
-        for fixture in FIXTURES + ["../../run_details/example"]:
-            config = load_fixture(fixture)
+        # (name shown in a failure, yaml file): the fixtures, then run_details/example.yaml.
+        yamls = [(fixture, FIXTURES_DIR / f"{fixture}.yaml") for fixture in FIXTURES] + [("example", EXAMPLE_YAML)]
+        for fixture, yaml_file in yamls:
+            config = schema.load_yaml(yaml_file)
             known = {path_field.label for path_field in path_policy.iter_path_fields(config)}
             for label in strings_with_braces(config):
                 with self.subTest(fixture=fixture, key=label):
@@ -1187,7 +1197,7 @@ class GuardTest(unittest.TestCase):
         # run_details/example.yaml is the template people copy. Every path its jobs write follows the production
         # layout, so a copy becomes a production yaml by switching production on, moving the home folder to the
         # production one and dropping the checks and merge jobs (refused in production) - nothing else.
-        config = load_fixture("../../run_details/example")
+        config = schema.load_yaml(EXAMPLE_YAML)
         set_at(config, ("cluster", "account"), "testproj")  # the example ships CHANGE_ME, which is refused
         set_at(config, ("paths", "production"), True)
         set_at(config, ("paths", "homefolder"), path_policy.PRODUCTION_LAYOUT["homefolder"])
@@ -1199,12 +1209,12 @@ class GuardTest(unittest.TestCase):
         # PRODUCTION_LAYOUT defines the layout (and the defaults of the job files); users read it in the comment at
         # the top of run_details/example.yaml and in the production table of the docs. Both must show every entry
         # exactly as defined, so that a change of the table cannot leave them behind.
-        example = (RUN_PACKAGE_DIR / "run_details" / "example.yaml").read_text()
+        example = EXAMPLE_YAML.read_text()
         # The comment at the top: the lines up to the first line that is neither a comment nor blank.
         top_comment = "".join(
             itertools.takewhile(lambda line: line.startswith("#") or not line.strip(), example.splitlines(True))
         )
-        docs = (RUN_PACKAGE_DIR.parent / "docs" / "The-run_details-yaml.md").read_text()
+        docs = (REPO_ROOT / "docs" / "The-run_details-yaml.md").read_text()
         production_section = docs[docs.index("\n## Production mode\n") : docs.index("\n## Testing mode\n")]
         for content, template in path_policy.PRODUCTION_LAYOUT.items():
             with self.subTest(content=content):

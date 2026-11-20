@@ -1,41 +1,110 @@
 # Testing
 
-The repository has two sets of tests, both plain Python `unittest`, which run on a JURECA login node with its
-system `python3`:
+The tests and checks of this repository are tools for development: they run on a development machine (a laptop, a
+workstation) before a change is committed. Nothing on the cluster needs them: there, only the build scripts and the
+job tools run. So they live apart from those, at the root of the repository:
 
-| Tests | Where to run them | Checks |
-| --- | --- | --- |
-| `quda-laph-run/tests/` | `quda-laph-run/` | the generated files, the yaml validation, the rules about paths, the run logs and the probes of the quda_laph build |
-| `tests/test_docs.py` | the root of the repository | these documentation pages |
+| Path | What it is |
+| --- | --- |
+| `tests/` | the tests, laid out like the repository: `tests/test_docs.py` and one sub-folder per package with tests |
+| `setup_test_venv.sh` | sets up the test venv, `.venv/` at the root (git-ignored) |
+| `run_checks.sh` | runs every test and check, in the test venv |
+| `requirements-dev.txt` | the packages of the test venv |
+| `pytest.ini`, `ruff.toml` | the settings of pytest (where the tests are) and of ruff (line length, rules) |
 
-The build scripts have no automated tests: they need the cluster, its modules and its GPUs.
+The tests are plain Python `unittest`:
+
+| Tests | What they check |
+| --- | --- |
+| `tests/quda_laph_run/` | `quda-laph-run/`: the generated files, the yaml validation, the rules about paths, the run logs, the probes of the quda_laph build and the HDF5 conversion |
+| `tests/test_docs.py` | these documentation pages, and the references to them in the code |
+
+A package's tests are in a sub-folder of `tests/` named like the package, with `_` in place of `-`, since Python
+cannot import a name with `-` in it: `tests/quda_laph_run/` for `quda-laph-run/`. The build scripts,
+`quda-build/` and `quda-laph-build/`, have no tests, since they need the cluster, its modules and its GPUs; the
+[linter of the bash scripts](#shellcheck) reads their code. A package that gets tests gets its own sub-folder, with
+an empty `__init__.py` (see `tests/quda_laph_run/__init__.py` for why it is needed).
+
+## The test venv
+
+```bash
+./setup_test_venv.sh
+```
+
+creates `.venv/` at the root of the repository: a Python virtual environment with every package that the tests and
+checks need, as listed in `requirements-dev.txt`:
+
+- `pyyaml`, `jinja2`, `numpy` and `h5py`, which the job tools import, so that every test runs (none is skipped for
+  a missing package);
+- `pytest`, which runs the tests; `ruff` and `shellcheck`, the [linters](#linters).
+
+Run it once on every development machine. Running it again is safe, and quick: it only does what is missing. A venv
+that no longer works (e.g. after an upgrade of the system Python) is created again, and packages that are already
+installed are left alone, without downloading anything. `run_checks.sh` runs it by itself when `.venv/` is missing
+or `requirements-dev.txt` changed since the last set-up, so on a new machine `./run_checks.sh` is enough.
+
+```bash
+./setup_test_venv.sh --python python3.12   # create the venv with another interpreter (Python >= 3.9)
+./setup_test_venv.sh --recreate            # delete .venv/ and create it from scratch
+./setup_test_venv.sh --upgrade             # also upgrade pip and the installed packages to their newest versions
+```
+
+It needs a `python3` (≥ 3.9) with its `venv` module (on Debian and Ubuntu, the package `python3-venv`), and access to
+PyPI the first time. Editors find the venv on their own: VS Code, for example, offers `.venv/bin/python` as the
+interpreter of the workspace.
+
+## Running the tests and checks
+
+From the root of the repository:
+
+```bash
+./run_checks.sh                # every test and check: tests, ruff, format, shellcheck
+./run_checks.sh tests          # only the tests
+./run_checks.sh ruff format    # only the checks of the Python code
+```
+
+Every check runs even when one before it fails, and a summary follows at the end; the exit status is 1 if any check
+failed. Without the script, with the venv activated (`source .venv/bin/activate`, once per shell):
+
+```bash
+pytest                                          # every test
+pytest tests/quda_laph_run/test_render.py       # the tests of one file
+pytest -k production                            # the tests whose name contains "production"
+```
+
+The tests are plain `unittest`, so they also run without the venv, with any `python3` (≥ 3.9) that has `pyyaml` and
+`jinja2`, e.g. a system `python3`; the tests that need `numpy` and `h5py` are then skipped:
+
+```bash
+python3 -m unittest discover tests              # every test
+python3 tests/quda_laph_run/test_render.py      # the tests of one file
+fyn run tests/quda_laph_run/test_render.py      # the same, with fyn providing the packages of the file
+```
+
+The test files find the code from their own location, so they run from any folder; the paths in these commands are
+relative to the root.
 
 ## The tests of `quda-laph-run`
 
-```bash
-cd quda-laph-run
-python3 -m unittest discover tests      # all of them
-python3 tests/test_render.py            # one file
-fyn run tests/test_render.py            # the same, with fyn providing pyyaml and jinja2
-```
-
-They need `pyyaml` and `jinja2`, like the scripts (see
-[Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing else: no quda_laph build, no
-SLURM. The tests of the [HDF5 conversion](H5-conversion.md), `test_h5_convert.py`, also need numpy and h5py (like
-the conversion itself); without them they are skipped, except the check of the rerun command, which needs only bash.
-`fyn run tests/test_h5_convert.py` provides them.
+They are in `tests/quda_laph_run/`, with their fixture yamls (`fixtures/`), the golden outputs of every template
+(`golden/`) and `fake_iomap.py`, which writes the binary files of the conversion tests. They need `pyyaml` and
+`jinja2`, like the scripts (see [Running quda_laph jobs](Running-quda_laph-jobs.md#python-and-fyn)), and nothing
+else: no quda_laph build, no SLURM. The tests of the [HDF5 conversion](H5-conversion.md), `test_h5_convert.py`, also
+need numpy and h5py (like the conversion itself); without them they are skipped, except the check of the rerun
+command, which needs only bash. The test venv has all four.
 
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
 `scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the conversion: `convert_to_h5.py`,
-`scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh`.
+`scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh` (all of them in
+`quda-laph-run/`).
 
 ### `test_render.py`
 
-For the three fixture yamls in `tests/fixtures/` (`full.yaml`, in testing mode with subset selections; `edge.yaml`,
-with the optional keys and edge cases, also in testing mode, including `{date}` and `{timestamp}` in the paths and
-a relative path with a space whose folder the submit script creates; and `production.yaml`, with production mode,
-every path of the production layout written with placeholders or spelled out, and only full-set computations, with
-and without selection keys) and both quda_laph variants
+For the three fixture yamls in `tests/quda_laph_run/fixtures/` (`full.yaml`, in testing mode with subset
+selections; `edge.yaml`, with the optional keys and edge cases, also in testing mode, including `{date}` and
+`{timestamp}` in the paths and a relative path with a space whose folder the submit script creates; and
+`production.yaml`, with production mode, every path of the production layout written with placeholders or spelled
+out, and only full-set computations, with and without selection keys) and both quda_laph variants
 (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
 the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
 of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
@@ -43,8 +112,8 @@ link in `jobs/<name>/`. The paths are filled in as `generate_jobs.py` does it. `
 [job files](The-run_details-yaml.md#job-files) so that they reproduce the layout of the time before they had their
 own paths, `edge.yaml` gives them with characters the shell treats specially, and `production.yaml` leaves some out
 (their defaults) and spells others out. `checks` and `merge` jobs are rendered for `develop` only, since only it
-can run them. The result is compared byte for byte with `tests/golden/<fixture>.<variant>.txt`, and a failure
-prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
+can run them. The result is compared byte for byte with `tests/quda_laph_run/golden/<fixture>.<variant>.txt`, and
+a failure prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
 independent of where and when the test runs.
 
 It also checks that `run_details/example.yaml` renders, that `<TestingMode>true</TestingMode>` is written into
@@ -55,11 +124,11 @@ If a change of the output is intended, rewrite the golden files, then review the
 committing it:
 
 ```bash
-python3 tests/test_render.py --update
-git diff tests/golden/
+python3 tests/quda_laph_run/test_render.py --update
+git diff tests/quda_laph_run/golden/
 ```
 
-`--update` only works when the file is run directly like this, not through `unittest discover`.
+`--update` only works when the file is run directly like this, not through pytest or `unittest discover`.
 
 ### `test_schema.py`
 
@@ -147,8 +216,8 @@ equals the one of `scripts/schema.py`.
 
 ### `test_h5_convert.py`
 
-The conversion itself, on binary files written byte by byte by `tests/fake_iomap.py` (which does not use the reader
-under test):
+The conversion itself, on binary files written byte by byte by `tests/quda_laph_run/fake_iomap.py` (which does not
+use the reader under test):
 
 - the IOMap reader: shuffled records, gaps, checksums, unsorted maps, short reads; broken files are refused;
 - perambulators, generalized perambulators (forward, backward, subsets, other insertion times ignored) and
@@ -169,10 +238,40 @@ under test):
   quda_laph output, compared with its reference converters; the 1.3 GB eigenvector set only with
   `H5_TEST_REAL_EIGENVECTORS=1`.
 
+## Linters
+
+`run_checks.sh` also runs two linters, which read the code without running it. They report; they change nothing.
+
+### ruff
+
+[ruff](https://docs.astral.sh/ruff/) checks the Python code of the whole repository (the job tools and the tests),
+with the settings of `ruff.toml`: lines of up to 120 characters, Python 3.9 as the oldest version to support, and
+the rules F, E4, E7 and E9 (named explicitly, since the default set grows with new versions of ruff), which find
+mistakes such as unused imports and variables or undefined names. A line that breaks a rule on purpose carries a `# noqa: <rule>` comment, e.g. the imports after the
+`sys.path` change at the top of the tests (`# noqa: E402`).
+
+```bash
+./run_checks.sh ruff format    # "ruff check ." and "ruff format --check ."
+ruff check . --fix             # in the venv: fix what ruff can fix safely by itself
+ruff format --diff .           # in the venv: show how ruff format would lay out the code
+```
+
+The check `format` only reports the files that `ruff format` would lay out differently. Lines that are laid out by
+hand on purpose (tables of values, for example) carry a `# fmt: skip` comment.
+
+### shellcheck
+
+[shellcheck](https://www.shellcheck.net/) checks every bash script under version control: the build scripts and
+their `aux_scripts/`, `common/lib.sh`, the scripts of `quda-laph-run/scripts/`, and the two scripts of the test venv.
+It is the only automated check of the build scripts, which cannot be tested away from the cluster. It finds, for
+example, a missing pair of quotes that would split a path with a space in it. `run_checks.sh` runs it as bash, and
+lets it follow the files a script sources (`config.sh`, `lib.sh`, ...) to know their variables. A line that is right
+as it is carries a `# shellcheck disable=SC<code>` comment, with the reason.
+
 ## Checks of the documentation
 
 ```bash
-python3 -m unittest discover tests      # from the root of the repository
+python3 tests/test_docs.py      # only these checks, from the root of the repository
 ```
 
 Nothing else reads these Markdown pages before people do, so `tests/test_docs.py` catches the usual ways in which
@@ -191,5 +290,5 @@ documentation goes stale:
 - the formulas are written so that GitHub renders them: closed delimiters, inline formulas in braces, no macros
   GitHub refuses, no display formulas inside lists or quotes.
 
-Run them after changing a page, renaming a file or a section, or renaming an option of a script. They only need
-Python's standard library.
+Run them after changing a page, renaming a file or a section, or renaming an option of a script. They run with
+every other test (`./run_checks.sh tests`), and only need Python's standard library.

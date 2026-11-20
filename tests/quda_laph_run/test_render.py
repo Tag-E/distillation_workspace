@@ -10,7 +10,7 @@
 
 What is tested
 --------------
-For each fixture yaml in tests/fixtures/ and each quda_laph schema variant (develop,
+For each fixture yaml in tests/quda_laph_run/fixtures/ and each quda_laph schema variant (develop,
 ccmake_compat), the test renders, for every (config number, job) pair:
   - the quda_laph input XML           (jinja_templates/input_file.xml.jinja),
   - the SLURM batch script            (jinja_templates/slurm_job.sh.jinja),
@@ -20,7 +20,7 @@ ccmake_compat), the test renders, for every (config number, job) pair:
                                       (jinja_templates/run_log_header.log.jinja),
   - and any warnings printed to stderr while rendering the XML.
 All of it is concatenated into one text, under "===== <what> =====" separator lines, and
-compared byte for byte with tests/golden/<fixture>.<variant>.txt.
+compared byte for byte with tests/quda_laph_run/golden/<fixture>.<variant>.txt.
 
 The golden files were first produced by the pre-Jinja code (ElementTree XML builders and
 f-string shell scripts), so passing this test means the templates write exactly what that
@@ -32,13 +32,14 @@ Fixed fake paths (/fake/repo, /fake/scratch/...), a fixed generation time (for t
 independent of where and when the test runs. The paths of the fixtures are filled in exactly as
 generate_jobs.py does it, with scripts/path_policy.py:resolve_job().
 
-Usage (from quda-laph-run/)
----------------------------
-    python3 -m unittest discover tests        # run every test
-    python3 tests/test_render.py              # run this file's tests
-    fyn run tests/test_render.py              # same, with fyn installing pyyaml + jinja2
-    python3 tests/test_render.py --update     # rewrite tests/golden/ after an INTENTIONAL
-                                              # output change - then review `git diff`
+Usage (from the root of the repository; see docs/Testing.md)
+------------------------------------------------------------
+    ./run_checks.sh tests                                  # every test of the repository, in the test venv
+    python3 -m unittest discover tests                     # the same, with any python3
+    python3 tests/quda_laph_run/test_render.py             # run this file's tests
+    fyn run tests/quda_laph_run/test_render.py             # same, with fyn installing pyyaml + jinja2
+    python3 tests/quda_laph_run/test_render.py --update    # rewrite tests/quda_laph_run/golden/ after an
+                                                           # INTENTIONAL output change - then review `git diff`
 """
 import contextlib
 import difflib
@@ -51,10 +52,13 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
+# This file is tests/quda_laph_run/test_render.py: its folder holds the fixtures and the golden files, and the root of
+# the repository is two levels up. The code under test is in quda-laph-run/ at that root.
 TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parents[1]
 # quda-laph-run/, put on sys.path so that `from scripts import ...` works however the test is
 # started (the same trick generate_jobs.py and run_jobs.py use).
-RUN_PACKAGE_DIR = TESTS_DIR.parent
+RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
 from scripts import h5_manifest, path_policy, repo_paths, schema  # noqa: E402  (import after the sys.path change)
@@ -92,7 +96,7 @@ def render_case(fixture: str, variant: str, backend) -> str:
     """Render every file of one (fixture, variant) case and return them as one text.
 
     Args:
-        fixture: name of a yaml in tests/fixtures/ (without ".yaml").
+        fixture: name of a yaml in tests/quda_laph_run/fixtures/ (without ".yaml").
         variant: quda_laph schema variant to render for ("develop" or "ccmake_compat").
         backend: object providing render_input_xml(), render_slurm_script(),
             render_submit_script() and render_run_log_header() with the signatures of
@@ -213,7 +217,7 @@ def _render_backend():
 
 
 class GoldenOutputTest(unittest.TestCase):
-    """Every rendered file must match tests/golden/ byte for byte."""
+    """Every rendered file must match tests/quda_laph_run/golden/ byte for byte."""
 
     def test_rendered_files_match_golden(self):
         backend = _render_backend()
@@ -234,7 +238,7 @@ class GoldenOutputTest(unittest.TestCase):
                         )
                         self.fail(
                             "rendered output differs from the golden file (if the change is "
-                            "intentional, run `python3 tests/test_render.py --update`):\n" + diff
+                            "intentional, run `python3 tests/quda_laph_run/test_render.py --update`):\n" + diff
                         )
 
 
