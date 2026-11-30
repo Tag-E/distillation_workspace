@@ -45,6 +45,7 @@ Usage (from the root of the repository; see docs/Testing.md)
 import contextlib
 import difflib
 import io
+import shlex
 import sys
 import tempfile
 import unittest
@@ -396,6 +397,111 @@ class XmlTextTest(unittest.TestCase):
         for value, expected in cases:
             with self.subTest(value=value):
                 self.assertEqual(xml_text(value), expected)
+
+
+class SlurmScriptPathsTest(unittest.TestCase):
+    """render_slurm_script() makes its paths absolute in the three ways its docstring describes.
+
+    The golden files cannot show this: their fake paths (/fake/repo, /fake/scratch) do not exist, so following
+    symbolic links changes nothing there. Here every path is spelled through a real symbolic link, link -> real, in
+    a temporary folder, so that the rendered script shows which paths were resolved and which were not:
+      - run_dir and yaml_path are resolved (Path.resolve() follows the link): they appear as real/...;
+      - the job files are only normalized (a doubled "/" is removed, but the link is kept): link/...;
+      - repo_root, quda_exec and run_package_dir, and the paths built from them, are placed as given: link/....
+    """
+
+    def setUp(self):
+        # A temporary folder, removed again after the test (addCleanup runs even when the test fails). resolve():
+        # the temporary folder itself may be reached through a link (e.g. /tmp -> /private/tmp on macOS), which
+        # would otherwise make "real" below differ from what Path.resolve() returns.
+        tmp_handle = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_handle.cleanup)
+        tmp = Path(tmp_handle.name).resolve()
+        # The real folder, and a symbolic link to it: link/x and real/x are the same file, spelled differently.
+        self.real = tmp / "real"
+        self.real.mkdir()
+        self.link = tmp / "link"
+        self.link.symlink_to(self.real, target_is_directory=True)
+
+    def render(self) -> str:
+        """Render full.yaml's perams job for config 2000, with every path spelled through the link."""
+        from scripts import render
+
+        config = schema.load_yaml(FIXTURES_DIR / "full.yaml")
+        # The run directories, and the six job files, all under link/. path_policy.resolve_job() fills in the
+        # placeholders, as generate_jobs.py does.
+        config["paths"]["output_dir"] = str(self.link / "runs")
+        job_file_names = {
+            "input_xml_file": "in_{job}_{cfg}.xml",
+            "submit_script_file": "submit_{job}_{cfg}.sh",
+            "slurm_job_file": "job_{job}_{cfg}.sh",
+            "slurm_out_file": "out/{job}_{cfg}.out",
+            "quda_laph_log_file": "log/{job}_{cfg}.log",
+            "run_log_stub": "run_logs/cfg{cfg}",
+        }
+        for key, file_name in job_file_names.items():
+            config["paths"][key] = f"{self.link}/files/{file_name}"
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.assertEqual(resolved.job["type"], "perams")  # the fixture's second job, as in test_run_log.py
+        # One job file spelled with a doubled "/": the script must get it tidied up, and still through the link.
+        job_files = dict(resolved.job_files)
+        job_files["input_xml_file"] = job_files["input_xml_file"].replace("/files/", "/files//")
+        run_dir = resolved.output_dir / schema.run_dir_name(2000)  # link/runs/cfg2000, not resolved yet
+        repo_root = self.link / "repo"
+        # With a manifest, the script also gets the HDF5 conversion and the analysis, whose paths are built from
+        # run_dir (the work directory) and from repo_root (the converter, the analysis and their helpers). The
+        # manifest is built from the resolved run directory, as generate_jobs.py does.
+        manifest = h5_manifest.build_manifest(resolved, "perams_cfg2000", run_dir.resolve())
+        return render.render_slurm_script(
+            resolved.job,
+            resolved.config["cluster"],
+            "perams_cfg2000",
+            2000,
+            "develop",
+            repo_root,
+            repo_paths.quda_laph_exec_path(repo_root),
+            run_dir,
+            self.link / "run.yaml",
+            job_files=job_files,
+            run_package_dir=repo_root / "quda-laph-run",
+            h5_manifest=manifest,
+        )
+
+    def assert_line(self, script: str, line: str) -> None:
+        """Check that `line` is one of the lines of `script`, exactly."""
+        self.assertIn(line, script.splitlines(), f"line not in the script: {line}")
+
+    def test_paths_resolved_normalized_or_placed_as_given(self):
+        script = self.render()
+        # shlex.quote() is what the template's shell_quote filter does (scripts/render.py); these paths contain
+        # nothing the shell treats specially, so it returns them unchanged, but the test does not rely on that.
+        q = shlex.quote
+        real_run_dir = self.real / "runs" / "cfg2000"
+
+        # 1. Resolved: run_dir (and the HDF5 work directory built from it) and yaml_path, through the link.
+        self.assert_line(script, f"#SBATCH --chdir={real_run_dir}")
+        self.assert_line(script, f"RUN_LOG_RUN_DIR={q(str(real_run_dir))}")
+        self.assert_line(script, f"RUN_LOG_YAML_PATH={q(str(self.real / 'run.yaml'))}")
+        self.assert_line(script, f"H5_WORK_DIR={q(str(real_run_dir / 'h5_conversion' / 'perams_cfg2000'))}")
+        self.assertNotIn(str(self.link / "runs"), script)
+        self.assertNotIn(str(self.link / "run.yaml"), script)
+
+        # 2. Normalized only: the job files keep the link, and lose the doubled "/".
+        files = self.link / "files"
+        self.assert_line(script, f"INPUT_XML={q(str(files / 'in_perams_2000.xml'))}")
+        self.assert_line(script, f"RUN_LOG_STUB={q(str(files / 'run_logs' / 'cfg2000'))}")
+        self.assertIn(f">& {q(str(files / 'log' / 'perams_2000.log'))}\n", script)  # quda_laph's own log
+        self.assertNotIn(str(self.real / "files"), script)
+        self.assertNotIn("//", script.replace("://", ""))  # no doubled "/" left (URLs aside)
+
+        # 3. Placed as given: repo_root, quda_exec and run_package_dir, and what is built from them.
+        repo = self.link / "repo"
+        self.assert_line(script, f'source "{repo}/quda-laph-build/aux_scripts/config.sh"')
+        self.assert_line(script, f'EXEC="{repo_paths.quda_laph_exec_path(repo)}"')
+        self.assert_line(script, f"RUN_LOGS_DIR={q(str(repo / 'quda-laph-run' / 'run_logs'))}")
+        self.assertIn(q(str(repo / "quda-laph-run" / "convert_to_h5.py")), script)
+        self.assertIn(q(str(repo / "quda-laph-run" / "analyze_perambulators.py")), script)
+        self.assertNotIn(str(self.real / "repo"), script)
 
 
 def update_golden_files() -> None:

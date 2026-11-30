@@ -4,6 +4,15 @@
 # For development machines only. Nothing on the cluster reads this file: there, the job tools get their packages
 # from `fyn run`, which reads the PEP 723 block at the top of each script. run_checks.sh sets the venv up again
 # whenever this file changed since the last set-up.
+#
+# The three tools at the end (pytest, ruff, shellcheck-py) are pinned to exact versions ("==X.Y.Z"): their verdict on
+# the same code can change from one version to the next. ruff's formatter, for example, lays out some code
+# differently in each minor release, so `ruff format --check` could pass in one venv and fail in a venv set up a few
+# weeks later. With the pins, every venv runs the same versions and gets the same result. pip enforces the pins: a
+# venv with another version of a pinned tool gets the pinned one at its next set-up. Bump the pins deliberately, as
+# described in docs/Testing.md#updating-the-pinned-tools. The libraries above them are not pinned, on purpose: the
+# PEP 723 blocks of the job tools do not pin them either, so `fyn run` gives the scripts the newest versions, and the
+# tests should run against those too.
 
 # What the job tools themselves import: generate_jobs.py and run_jobs.py need pyyaml (to read the run_details yaml)
 # and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py; analyze_perambulators.py
@@ -16,11 +25,15 @@ matplotlib
 
 # The test runner. The tests are written with Python's own unittest, which pytest runs unchanged; pytest only adds
 # one command for all of them and a clearer report of failures. Its settings are in pytest.ini.
-pytest
+# pytest 9 needs Python >= 3.10, but the venv may be made with Python 3.9 (setup_test_venv.sh accepts >= 3.9), so
+# there are two pins. The text after ";" is an "environment marker": pip installs a line only on the Pythons for
+# which its condition is true, so each Python gets exactly one of the two versions.
+pytest==8.4.2; python_version < "3.10"
+pytest==9.2.0; python_version >= "3.10"
 
 # The linter and formatter of the Python code. Its settings are in ruff.toml.
-ruff
+ruff==0.17.6
 
 # The linter of the bash scripts. shellcheck-py ships the shellcheck executable itself, prebuilt, as a wheel, so no
-# system package is needed.
-shellcheck-py
+# system package is needed. Its version 0.11.0.1 is shellcheck 0.11.0 (the fourth number counts the wheel's builds).
+shellcheck-py==0.11.0.1

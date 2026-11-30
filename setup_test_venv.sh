@@ -7,12 +7,14 @@
 # the tests and checks need (see docs/Testing.md):
 #   - pyyaml, jinja2, numpy, h5py, matplotlib: what the job tools import, so that every test runs (none is skipped
 #     for a missing package) and the scripts themselves can be run with .venv/bin/python;
-#   - pytest, ruff, shellcheck: the test runner, and the linters of the Python and of the bash code.
-# The list lives in requirements-dev.txt.
+#   - pytest, ruff, shellcheck: the test runner, and the linters of the Python and of the bash code, pinned to exact
+#     versions so that every venv gives the same verdict on the same code.
+# The list, with the pins, lives in requirements-dev.txt.
 #
 # Run it once on every new development machine, and again whenever you like: it only does what is missing.
 #   - no .venv yet, or a broken one (e.g. after an upgrade of the system Python): it is (re)created;
-#   - a .venv that is fine: only packages that are missing are installed (nothing is downloaded otherwise).
+#   - a .venv that is fine: only packages that are missing, or a pinned tool at another version than its pin (e.g.
+#     after the pins were bumped), are installed (nothing is downloaded otherwise).
 # run_checks.sh calls it by itself when .venv is missing or requirements-dev.txt changed since the last set-up.
 #
 # Usage:
@@ -23,7 +25,8 @@
 #                     be Python >= 3.9. It only matters when the venv is created: add --recreate to switch an
 #                     existing venv to another Python.
 #   --recreate        delete .venv and create it again from scratch
-#   --upgrade         also upgrade pip and the packages that are already installed to their newest versions
+#   --upgrade         also upgrade pip and the packages that are already installed to their newest versions; the
+#                     pinned tools (pytest, ruff, shellcheck-py) stay at the versions of requirements-dev.txt
 #   -h, --help        print this help and exit
 #
 # Afterwards:
@@ -180,8 +183,10 @@ if [ "$CREATED" = 1 ] || [ "$UPGRADE" = 1 ]; then
 fi
 
 # Then the packages. Those that are already installed are left as they are, without contacting PyPI, unless --upgrade
-# asks for their newest versions. "${UPGRADE_FLAG:+"$UPGRADE_FLAG"}" expands to --upgrade or to nothing at all (not to
-# an empty argument), and works with `set -u` in every bash version.
+# asks for their newest versions. A pinned tool ("ruff==X.Y.Z" in requirements-dev.txt) is the exception both ways:
+# pip replaces an installed version that differs from the pin, and --upgrade never moves it past the pin.
+# "${UPGRADE_FLAG:+"$UPGRADE_FLAG"}" expands to --upgrade or to nothing at all (not to an empty argument), and works
+# with `set -u` in every bash version.
 UPGRADE_FLAG=""
 [ "$UPGRADE" = 1 ] && UPGRADE_FLAG="--upgrade"
 say "installing the packages of requirements-dev.txt${UPGRADE_FLAG:+ (with --upgrade)}"

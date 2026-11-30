@@ -300,14 +300,15 @@ def render_slurm_script(
         name: the job's resolved name, schema.resolve_job_dir_name(job, cfg).
         cfg: the gauge-configuration number.
         variant: the quda_laph schema variant, recorded in the run log.
-        repo_root: root of this repository checkout (for config.sh and the run-log helpers).
-        quda_exec: the installed quda_laph executable.
+        repo_root: root of this repository checkout (for config.sh and the run-log helpers),
+            absolute (see below).
+        quda_exec: the installed quda_laph executable, absolute (see below).
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
         yaml_path: the run_details yaml the job was generated from (recorded in the run log).
         job_files: the job's six files, path_policy.ResolvedJob.job_files: where the script reads
             its input XML, where SLURM and quda_laph write their output, and the run-log stub.
         run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs
-            (see repo_paths.local_run_logs_dir()).
+            (see repo_paths.local_run_logs_dir()), absolute (see below).
         h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
             or None for a job that converts nothing. With a manifest, the script runs the
             conversion after quda_laph (docs/H5-conversion.md), and then the optional
@@ -316,8 +317,21 @@ def render_slurm_script(
             caller can forget it.
 
     The arguments after the `*` are keyword-only: they are paths that would be easy to swap.
-    The script runs from the run directory, so every path in it is absolute: the paths are
-    resolved here (Path.resolve() also cleans up any "..") and the template only places them.
+
+    The script runs from the run directory (#SBATCH --chdir), so every path in it must be
+    absolute. The template only places the paths; they are made ready here, in three ways:
+      - run_dir and yaml_path go through Path.resolve(): made absolute (a relative one is taken
+        relative to the current folder), with symbolic links followed and any ".." removed.
+        The HDF5 work directory is built from the resolved run_dir.
+      - the six job files are absolute already (path_policy.check_field() requires it). They are
+        only tidied by _job_file_paths() (os.path.normpath()), which does NOT follow symbolic
+        links, so that they keep the spelling of the yaml (e.g. /p/scratch/...).
+      - repo_root, quda_exec and run_package_dir, and the paths built from them (config.sh, the
+        converter and the analysis with their helpers, the run-log links), are placed as given:
+        the caller must pass them absolute. generate_jobs.py does: repo_root comes from
+        repo_paths.find_repo_root(), quda_exec from repo_paths.require_quda_laph_built(repo_root),
+        and run_package_dir is generate_jobs.HERE, the resolved folder of that script.
+    tests/quda_laph_run/test_render.py:SlurmScriptPathsTest checks the three cases.
     """
     run_dir = run_dir.resolve()
     files = _job_file_paths(job_files)

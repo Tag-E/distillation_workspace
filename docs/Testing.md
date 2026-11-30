@@ -34,24 +34,50 @@ an empty `__init__.py` (see `tests/quda_laph_run/__init__.py` for why it is need
 creates `.venv/` at the root of the repository: a Python virtual environment with every package that the tests and
 checks need, as listed in `requirements-dev.txt`:
 
-- `pyyaml`, `jinja2`, `numpy` and `h5py`, which the job tools import, so that every test runs (none is skipped for
-  a missing package);
-- `pytest`, which runs the tests; `ruff` and `shellcheck`, the [linters](#linters).
+- `pyyaml`, `jinja2`, `numpy`, `h5py` and `matplotlib`, which the job tools import, so that every test runs (none
+  is skipped for a missing package);
+- `pytest`, which runs the tests; `ruff` and `shellcheck`, the [linters](#linters). These three are pinned to exact
+  versions (see [Updating the pinned tools](#updating-the-pinned-tools)).
 
 Run it once on every development machine. Running it again is safe, and quick: it only does what is missing. A venv
 that no longer works (e.g. after an upgrade of the system Python) is created again, and packages that are already
-installed are left alone, without downloading anything. `run_checks.sh` runs it by itself when `.venv/` is missing
-or `requirements-dev.txt` changed since the last set-up, so on a new machine `./run_checks.sh` is enough.
+installed are left alone, without downloading anything. The exception is a pinned tool at a version other than its
+pin (after the pins were changed): it is replaced by the pinned version. `run_checks.sh` runs it by itself when
+`.venv/` is missing or `requirements-dev.txt` changed since the last set-up, so on a new machine `./run_checks.sh` is
+enough.
 
 ```bash
 ./setup_test_venv.sh --python python3.12   # create the venv with another interpreter (Python >= 3.9)
 ./setup_test_venv.sh --recreate            # delete .venv/ and create it from scratch
-./setup_test_venv.sh --upgrade             # also upgrade pip and the installed packages to their newest versions
+./setup_test_venv.sh --upgrade             # also upgrade pip and the libraries to their newest versions, not the tools
 ```
 
 It needs a `python3` (≥ 3.9) with its `venv` module (on Debian and Ubuntu, the package `python3-venv`), and access to
 PyPI the first time. Editors find the venv on their own: VS Code, for example, offers `.venv/bin/python` as the
 interpreter of the workspace.
+
+### Updating the pinned tools
+
+The three tools are pinned to exact versions in `requirements-dev.txt`: `ruff==…`, `shellcheck-py==…`, and
+`pytest==…` twice, once for Python 3.9 and once for newer Pythons, since pytest 9 needs Python ≥ 3.10. Without the
+pins, every venv would get whatever version was newest on the day it was set up. A new version can judge the same
+code differently: in particular, ruff's formatter lays out some code differently in each minor release, so
+`ruff format --check` could pass in one venv and fail in another set up a few weeks later. With the pins,
+`./run_checks.sh` gives the same result everywhere. Nothing moves them by itself, not even
+`./setup_test_venv.sh --upgrade`.
+
+Bump them deliberately, in a commit of their own:
+
+1. Write the new versions into `requirements-dev.txt`. `.venv/bin/python -m pip index versions ruff` lists the
+   versions on PyPI.
+2. Run `./run_checks.sh`. It sets the venv up again first, since `requirements-dev.txt` is now newer than the last
+   set-up, and so installs the new versions.
+3. If the check `format` fails: `.venv/bin/ruff format .` lays the code out the way the new ruff wants. Review the
+   result with `git diff`. Only the layout may change, and the lines laid out by hand (`# fmt: skip`, see
+   [ruff](#ruff)) must stay as they are.
+4. Fix whatever `ruff check` or shellcheck newly report, if anything, and run `./run_checks.sh` again.
+5. Commit the new pins together with the re-formatting, apart from any other change, so that the reformatted lines
+   do not hide real changes in a review or in `git blame`.
 
 ## Running the tests and checks
 
@@ -120,7 +146,11 @@ independent of where and when the test runs.
 
 It also checks that `run_details/example.yaml` renders, that `<TestingMode>true</TestingMode>` is written into
 exactly the perambulator tasks in testing mode (and nowhere otherwise) and no selection tag is written that the yaml
-does not ask for, the name and content of a run-log file, and the float formatting of `xml_text()`.
+does not ask for, the name and content of a run-log file, and the float formatting of `xml_text()`. With every path
+spelled through a symbolic link in a temporary folder, it checks how the SLURM script gets its absolute paths, as
+the docstring of `render_slurm_script()` describes. The run directory and the yaml are resolved (the link is
+followed). The job files are only normalized, so they keep the spelling of the yaml. The paths of the repository
+are placed as given.
 
 If a change of the output is intended, rewrite the golden files, then review the change with `git diff` before
 committing it:
@@ -279,7 +309,9 @@ ruff format --diff .           # in the venv: show how ruff format would lay out
 ```
 
 The check `format` only reports the files that `ruff format` would lay out differently. Lines that are laid out by
-hand on purpose (tables of values, for example) carry a `# fmt: skip` comment.
+hand on purpose (tables of values, for example) carry a `# fmt: skip` comment. ruff obeys it only at the end of a
+whole statement, i.e. on its last line (e.g. the `)` that closes a multi-line call or tuple). On an argument or an
+element inside the brackets, ruff ignores it, and lays the statement out its own way.
 
 ### shellcheck
 
