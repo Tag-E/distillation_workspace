@@ -56,6 +56,7 @@ What each job converts - its manifest - is decided here (scripts/h5_manifest.py)
 script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
 batch will write - see docs/H5-conversion.md.
 """
+
 import argparse
 import getpass
 import os
@@ -385,9 +386,7 @@ def main():
     # yaml without {cfg} or {job}. The defaults never collide.
     collisions = path_policy.colliding_job_files(resolved_jobs)
     if collisions:
-        listing = "".join(
-            f"\n  - {path}, used by: {', '.join(users)}" for path, users in collisions
-        )
+        listing = "".join(f"\n  - {path}, used by: {', '.join(users)}" for path, users in collisions)
         fail(
             yaml_path,
             f"{len(collisions)} job file(s) would be shared by several jobs or files:{listing}\n"

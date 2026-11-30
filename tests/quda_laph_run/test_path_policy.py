@@ -31,6 +31,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_path_policy.py        # run this file's tests
 """
+
 import contextlib
 import copy
 import io
@@ -140,7 +141,7 @@ def validation_error(config: dict):
             schema.validate_config(config, YAML_PATH)
             schema.resolve_cfg_list(config, YAML_PATH, None, None)
         except SystemExit:
-            return stderr.getvalue().strip()[len(f"{YAML_PATH}: "):]
+            return stderr.getvalue().strip()[len(f"{YAML_PATH}: ") :]
     return None
 
 
@@ -396,7 +397,9 @@ class ProductionTest(unittest.TestCase, CheckMixin):
         config = set_at(load_fixture("production"), PROD_EIGVECS, "{homefolder}/eig/{cfg}/e")
         message = validation_error(config)
         home = "/p/scratch/testproj/doe1/production"
-        self.assertIn(f"(here '{home}/binary_data/A653/eigenvectors/cfg{{cfg}}/eigenvector_ensA653_cfg{{cfg}}')", message)
+        self.assertIn(
+            f"(here '{home}/binary_data/A653/eigenvectors/cfg{{cfg}}/eigenvector_ensA653_cfg{{cfg}}')", message
+        )
         self.assertIn(f"(= '{home}/eig/{{cfg}}/e')", message)
 
     def test_equivalent_spellings_are_accepted(self):
@@ -975,7 +978,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         (run_log,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4242.log")
         self.assertFalse(run_log.is_symlink())
         self.assertIn(f"RUN_LOG={run_log}\n", result.stdout)
-        local_link = self.tmp / "run_logs" / run_log.name[len("cfg2000_"):]
+        local_link = self.tmp / "run_logs" / run_log.name[len("cfg2000_") :]
         self.assertTrue(local_link.is_symlink())
         self.assertEqual(Path(os.readlink(local_link)), run_log)
         self.assertEqual(Path(os.readlink(self.tmp / "most_recent_run_log.log")), run_log)
@@ -1219,10 +1222,14 @@ class GuardTest(unittest.TestCase):
         for content, template in path_policy.PRODUCTION_LAYOUT.items():
             with self.subTest(content=content):
                 # assertTrue with a message of its own: assertIn would print the whole (long) text it searched.
-                self.assertTrue(f"#     {template}\n" in top_comment,
-                                f"{template!r} is missing from the comment at the top of run_details/example.yaml")
-                self.assertTrue(f"`{template}`" in production_section,
-                                f"{template!r} is missing from docs/The-run_details-yaml.md#production-mode")
+                self.assertTrue(
+                    f"#     {template}\n" in top_comment,
+                    f"{template!r} is missing from the comment at the top of run_details/example.yaml",
+                )
+                self.assertTrue(
+                    f"`{template}`" in production_section,
+                    f"{template!r} is missing from docs/The-run_details-yaml.md#production-mode",
+                )
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ The work directory is the manifest's folder unless --work-dir says otherwise.
 Exit status: 0 = every HDF5 file written (or up to date, or an optional one without input), 1 = some HDF5 files
 failed, 2 = the conversion could not run at all.
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -51,13 +52,21 @@ def parse_args(argv=None):
     run.add_argument("--manifest", required=True, help="the job's manifest.json")
     run.add_argument("--work-dir", help="the work directory (default: the manifest's folder)")
     run.add_argument("--run-log", help="the job's run log: the summary is appended to it")
-    run.add_argument("--launcher", choices=["auto", "srun", "local"], default="auto",
-                     help="srun job steps (inside SLURM), local processes, or auto (srun when inside a SLURM job)")
+    run.add_argument(
+        "--launcher",
+        choices=["auto", "srun", "local"],
+        default="auto",
+        help="srun job steps (inside SLURM), local processes, or auto (srun when inside a SLURM job)",
+    )
     run.add_argument("--tasks-per-node", type=int, default=16, help="fill workers per node with srun (default 16)")
     run.add_argument("--workers", type=int, help="fill workers with the local launcher (default: CPUs, at most 8)")
     run.add_argument("--force", action="store_true", help="convert again even the HDF5 files that are up to date")
-    run.add_argument("--max-task-bytes", type=int, default=h5_convert.DEFAULT_MAX_TASK_BYTES,
-                     help="the largest slice of a data set one task holds in memory (default 1 GiB)")
+    run.add_argument(
+        "--max-task-bytes",
+        type=int,
+        default=h5_convert.DEFAULT_MAX_TASK_BYTES,
+        help="the largest slice of a data set one task holds in memory (default 1 GiB)",
+    )
 
     plan = commands.add_parser("plan", help="phase 1")
     plan.add_argument("--manifest", required=True)

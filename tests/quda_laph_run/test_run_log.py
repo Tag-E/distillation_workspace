@@ -30,6 +30,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_run_log.py            # run this file's tests
 """
+
 import contextlib
 import io
 import os
@@ -151,7 +152,7 @@ class SubmitScriptRunLogTest(TempFolderTest):
             self.assertTrue(Path(self.resolved.job_files[key]).parent.is_dir(), key)
 
         # The local link has the old name of the run logs; both links point at the one real file.
-        local_link = self.package / "run_logs" / run_log.name[len("cfg2000_"):]
+        local_link = self.package / "run_logs" / run_log.name[len("cfg2000_") :]
         self.assertRegex(local_link.name, r"^time_\d{8}_\d{6}_jobid_4242\.log$")
         self.assertEqual(Path(os.readlink(local_link)), run_log)
         self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
@@ -277,7 +278,7 @@ class RunLogShTest(TempFolderTest):
         self.assertIn(f"Submit script : {self.tmp / 'submit.sh'}\n", content)
         self.assertIn(f"This file   : {run_log}\n", content)
         self.assertIn("Status    : success (exit code 0)\n", content)
-        local_link = self.run_logs_dir / run_log.name[len("cfg2000_"):]
+        local_link = self.run_logs_dir / run_log.name[len("cfg2000_") :]
         self.assertEqual(Path(os.readlink(local_link)), run_log)
         self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
 
@@ -438,7 +439,7 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
         scripts = self.repo / "quda-laph-run" / "scripts"
         (scripts / "h5_conversion.sh").write_text(
             'run_h5_conversion() { H5_STATUS=ok; H5_EXIT=0; echo "fake conversion"; }\n'
-            'skip_h5_conversion() { H5_STATUS=skipped; H5_EXIT=0; }\n'
+            "skip_h5_conversion() { H5_STATUS=skipped; H5_EXIT=0; }\n"
         )
         (scripts / "peram_analysis.sh").symlink_to(PERAM_ANALYSIS_SH)
         for name, text in (

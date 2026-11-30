@@ -12,6 +12,7 @@ paths in the run directory); its text comes from jinja_templates/run_log_header.
 See scripts/run_log.sh for the compute-node side, which appends a runtime block and a result footer (status,
 duration, sacct output) to the same file once the job actually runs.
 """
+
 import getpass
 import socket
 from datetime import datetime

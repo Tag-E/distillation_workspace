@@ -47,6 +47,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     # also compare the real 1.3 GB eigenvector set:
     H5_TEST_REAL_EIGENVECTORS=1 python3 tests/quda_laph_run/test_h5_convert.py
 """
+
 import contextlib
 import importlib.util
 import io
@@ -364,7 +365,8 @@ class ConversionResultTest(ConversionTestCase):
                 eigenvalues = self.rng.random((NT, NEV))
                 lines = ["Eigenvalues of -Laplacian:"] + [
                     f" eigenvalue[{n:3d}](t={t:3d}) =    {float(eigenvalues[t, n])!r}"
-                    for t in range(NT) for n in range(NEV)
+                    for t in range(NT)
+                    for n in range(NEV)
                 ]
                 log.write_text("some output\n" + "\n".join(lines) + "\nmore output\n")
                 output = self.out(f"eig{dtype[-1]}.h5")
@@ -769,7 +771,7 @@ exit $status
             "H5_MODULES=(Python SciPy-bundle h5py)",
             f"source '{H5_CONVERSION_SH}'",
             extra,
-            'if [[ $SRUN_EXIT -eq 0 ]]; then',
+            "if [[ $SRUN_EXIT -eq 0 ]]; then",
             f"    run_h5_conversion '{CONVERTER}' '{self.work / 'manifest.json'}' 2 \"${{H5_MODULES[@]}}\"",
             "else",
             '    skip_h5_conversion "$SRUN_EXIT"',

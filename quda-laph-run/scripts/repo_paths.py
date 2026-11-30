@@ -37,6 +37,7 @@ The LAPH_QUARK_PERAMBULATORS task of 'perams' jobs needs no such probe: every bu
 ccmake_compat and the private branches) computes all source eigenvectors when no index tag is
 given, and a build without testing mode ignores <TestingMode> and computes any subset anyway.
 """
+
 import os
 import subprocess
 import sys

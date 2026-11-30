@@ -3,6 +3,7 @@
 The rules about paths (placeholders, the production layout) live in scripts/path_policy.py; validate_config()
 applies them together with all the other checks.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -66,6 +67,7 @@ def h5_tasks_per_node(cluster: dict) -> int:
 def analysis_modules(cluster: dict) -> list:
     """Return the modules the perambulator analysis loads: cluster.analysis_modules, or DEFAULT_ANALYSIS_MODULES."""
     return list(cluster.get("analysis_modules", DEFAULT_ANALYSIS_MODULES))
+
 
 # The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
 # yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
@@ -342,8 +344,7 @@ def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> l
     if not cfg_list:
         _fail(
             yaml_path,
-            "resolved config number list is empty - check min/max/step "
-            "('max' is EXCLUSIVE, like Python's range())",
+            "resolved config number list is empty - check min/max/step ('max' is EXCLUSIVE, like Python's range())",
         )
     print(f"Resolved config numbers: {cfg_list}")
     return cfg_list
@@ -458,7 +459,7 @@ def _validate_h5_cluster_keys(config: dict, yaml_path: Path) -> None:
             if not isinstance(module, str) or not _MODULE_NAME_RE.fullmatch(module):
                 _fail(
                     yaml_path,
-                    f"cluster.{key}[{k}] must be a module name such as \"h5py\" or \"Python/3.13.5\" (letters, "
+                    f'cluster.{key}[{k}] must be a module name such as "h5py" or "Python/3.13.5" (letters, '
                     f"digits, '.', '_', '+', '-' and '/'), got {module!r}",
                 )
     if "h5_tasks_per_node" in cluster:
@@ -509,8 +510,9 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _require_full_unless_testing(is_full: bool, testing: bool, where: str, problem: str, keys: str,
-                                 yaml_path: Path) -> None:
+def _require_full_unless_testing(
+    is_full: bool, testing: bool, where: str, problem: str, keys: str, yaml_path: Path
+) -> None:
     """Fail unless a selection is the full set, or testing mode is on (mirrors quda_laph's require_full_selection()).
 
     Args:
@@ -602,8 +604,9 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
     return set(range(low, high + 1))  # range() excludes its end, hence the + 1
 
 
-def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
-                                 selection_required: bool = True):
+def validate_source_eigvec_entry(
+    entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int, selection_required: bool = True
+):
     """Validate one perams `computations` entry or one checks `checks` entry; return its selected eigenvectors.
 
     Each entry becomes one <Computation> (perams) or <Check> (checks) in the XML: a source time
@@ -670,15 +673,13 @@ def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
         if extent % part != 0:
             _fail(
                 yaml_path,
-                f"{where}.npartitions: {dim_name}={part} does not evenly divide "
-                f"lattice extent {extent}",
+                f"{where}.npartitions: {dim_name}={part} does not evenly divide lattice extent {extent}",
             )
     product = npart[0] * npart[1] * npart[2] * npart[3]
     if product != nodes * gpus:
         _fail(
             yaml_path,
-            f"{where}.npartitions product ({product}) must equal "
-            f"nodes*gpus_per_node ({nodes}*{gpus}={nodes * gpus})",
+            f"{where}.npartitions product ({product}) must equal nodes*gpus_per_node ({nodes}*{gpus}={nodes * gpus})",
         )
 
     gpu_monitor = job["slurm"].get("gpu_monitor", False)
@@ -742,13 +743,13 @@ def _validate_mg_preconditioner(mg: dict, where: str, yaml_path: Path) -> None:
     if len(levels) > num_levels:
         _fail(
             yaml_path,
-            f"{where}: mg_preconditioner.levels has {len(mg['levels'])} entries "
-            f"but num_levels={mg['num_levels']}",
+            f"{where}: mg_preconditioner.levels has {len(mg['levels'])} entries but num_levels={mg['num_levels']}",
         )
 
 
-def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
-                                testing: bool) -> None:
+def _validate_perambulator_task(
+    task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool
+) -> None:
     """Validate one `perambulator_tasks` entry (one LAPH_QUARK_PERAMBULATORS task).
 
     n_time (T) and n_eigs (number of LapH eigenvectors) bound each computation's source time
@@ -794,9 +795,7 @@ def _validate_perambulator_task(task: dict, where: str, yaml_path: Path, n_time:
         _fail(yaml_path, f"{where}.computation_set: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
         entry_where = f"{where}.computation_set.computations[{k}]"
-        selected = validate_source_eigvec_entry(
-            entry, entry_where, yaml_path, n_time, n_eigs, selection_required=False
-        )
+        selected = validate_source_eigvec_entry(entry, entry_where, yaml_path, n_time, n_eigs, selection_required=False)
         # None: no selection keys, i.e. all eigenvectors - always fine. Otherwise the selected
         # set must be all of 0..n_eigs-1 unless testing mode is on.
         if selected is not None:
@@ -910,10 +909,10 @@ def _canonical_gamma_name(name, where: str, yaml_path: Path) -> str:
     stringified, since yaml turns unquoted yes/no/true/false into them.
     """
     if isinstance(name, bool) or not isinstance(name, (str, int)):
-        _fail(yaml_path, f"{where} must be a string such as \"gamma3 gamma5\", got {name!r}")
+        _fail(yaml_path, f'{where} must be a string such as "gamma3 gamma5", got {name!r}')
     factors = str(name).split()
     if not factors:
-        _fail(yaml_path, f"{where} is empty - give at least one factor (\"1\" for the identity)")
+        _fail(yaml_path, f'{where} is empty - give at least one factor ("1" for the identity)')
     indices = []
     for factor in factors:
         if factor not in _GAMMA_FACTOR_INDEX:
@@ -1058,8 +1057,9 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
         )
 
 
-def _validate_gen_perambulator_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int,
-                                    testing: bool) -> None:
+def _validate_gen_perambulator_task(
+    task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool
+) -> None:
     """Validate one `gen_perambulator_tasks` entry (one LAPH_GENER_PERAMBULATORS task).
 
     The file_list/inverter part is checked exactly as for a `perams` task; the

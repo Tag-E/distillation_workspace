@@ -30,6 +30,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     python3 -m unittest discover tests      # the same, with any python3
     python3 tests/test_docs.py              # this file only
 """
+
 import re
 import subprocess
 import unittest

@@ -41,6 +41,7 @@ Both are strict about missing values (StrictUndefined): a template that reads a 
 that isn't there - e.g. because of a typo - stops with an error naming the key, instead of
 silently writing an empty value into a job that would only fail after waiting in the queue.
 """
+
 import os
 import re
 import shlex

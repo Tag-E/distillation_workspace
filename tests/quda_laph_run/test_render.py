@@ -41,6 +41,7 @@ Usage (from the root of the repository; see docs/Testing.md)
     python3 tests/quda_laph_run/test_render.py --update    # rewrite tests/quda_laph_run/golden/ after an
                                                            # INTENTIONAL output change - then review `git diff`
 """
+
 import contextlib
 import difflib
 import io
@@ -343,9 +344,11 @@ class RunLogHeaderFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             # Replace the clock, host and user lookups with fixed values: mock.patch swaps
             # the named attribute for the duration of the `with` block.
-            with mock.patch.object(run_log, "datetime") as fake_datetime, mock.patch(
-                "socket.gethostname", return_value=SUBMIT_HOSTNAME
-            ), mock.patch("getpass.getuser", return_value=SUBMIT_USER):
+            with (
+                mock.patch.object(run_log, "datetime") as fake_datetime,
+                mock.patch("socket.gethostname", return_value=SUBMIT_HOSTNAME),
+                mock.patch("getpass.getuser", return_value=SUBMIT_USER),
+            ):
                 fake_datetime.now.return_value = SUBMITTED_AT
                 header_path = run_log.write_run_log_header(
                     run_logs_dir=Path(tmp) / "run_logs",

@@ -41,6 +41,7 @@ Which file holds what is written in each file's XML header, under <FileKey> (per
 SourceSpin; generalized: SourceTime, SinkTime and SourceSpin) or <Level> (eigenvectors). The numeric suffix of a
 perambulator file (<stub>.<n>) says nothing about its content: quda_laph takes the lowest free number.
 """
+
 import os
 import re
 import struct
@@ -420,8 +421,9 @@ def vector_record_dtype(nev: int, has_checksums: bool) -> np.dtype:
     return np.dtype(fields)
 
 
-def read_vector_records(fd: int, info: IOMapFile, positions: np.ndarray, nev: int, max_gap: int = 64 << 10,
-                        max_run: int = 256 << 20):
+def read_vector_records(
+    fd: int, info: IOMapFile, positions: np.ndarray, nev: int, max_gap: int = 64 << 10, max_run: int = 256 << 20
+):
     """Read the (generalized) perambulator records at the absolute `positions`; return (values, bytes_read).
 
     values      complex128 numpy array of shape (len(positions), nev): values[i] is the vector over the sink

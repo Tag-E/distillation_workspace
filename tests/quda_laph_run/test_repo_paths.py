@@ -19,6 +19,7 @@ Only Python's standard library is used. Usage (from the root of the repository; 
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_repo_paths.py         # run this file's tests
 """
+
 import contextlib
 import io
 import sys

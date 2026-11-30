@@ -44,6 +44,7 @@ merged: their insertion times are united, and a unit is required if any of its l
 This module needs no third-party package at import time (generate_jobs.py and the converter both import it); the
 helpers of scripts/schema.py it uses are imported inside build_manifest(), which only generate_jobs.py calls.
 """
+
 import json
 import os
 
@@ -207,7 +208,7 @@ def build_manifest(resolved, name: str, run_dir) -> dict:
     ordered = sorted(
         units.values(), key=lambda unit: (KINDS.index(unit["kind"]), unit.get("tsrc", -1), unit.get("tsnk", -1),
                                           unit["stub"])  # fmt: skip
-    )
+    )  # fmt: skip
     manifest = {
         "manifest_version": MANIFEST_VERSION,
         "job_name": name,

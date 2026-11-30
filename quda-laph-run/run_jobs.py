@@ -35,6 +35,7 @@ Submit scripts generated before the run log was written at submission (they copi
 into the run directory, and print no RUN_LOG_STUB= line) still work: for those, this script writes
 the run-log header itself, into run_logs/, as it always did (scripts/run_log.py).
 """
+
 import argparse
 import os
 import re
@@ -217,8 +218,7 @@ def main():
         # Point to the documented runner (fyn, see the module docstring) rather than
         # ./generate_jobs.py, which only works where pyyaml and jinja2 are already installed.
         print(
-            "\nRun `fyn run generate_jobs.py` first (with the same --yaml/--cfg/--cfg-range), "
-            "then re-run this script.",
+            "\nRun `fyn run generate_jobs.py` first (with the same --yaml/--cfg/--cfg-range), then re-run this script.",
             file=sys.stderr,
         )
         sys.exit(1)

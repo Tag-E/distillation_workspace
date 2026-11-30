@@ -28,6 +28,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_h5_manifest.py        # run this file's tests
 """
+
 import contextlib
 import copy
 import io
@@ -109,8 +110,12 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(summary(perams), [("eigenvectors", None, None, True), ("perambulators", 0, None, True),
                                            ("perambulators", 24, None, True)])  # fmt: skip
         home = "/p/scratch/testproj/doe1/production"
-        self.assertEqual(perams["units"][0]["stub"], f"{home}/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100")
-        self.assertEqual(perams["units"][0]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5")
+        self.assertEqual(
+            perams["units"][0]["stub"], f"{home}/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100"
+        )
+        self.assertEqual(
+            perams["units"][0]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5"
+        )
         # The flavor (ensemble.action.flavor, ud) is part of the perambulators' names.
         self.assertEqual(perams["units"][1]["stub"],
                          f"{home}/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100")  # fmt: skip

@@ -42,6 +42,7 @@ manifest.json, tasks.json, phases.json (timings), reports/*.jsonl (one per worke
 Exit codes of every phase and of orchestrate(): 0 = every unit converted, up to date, or optional and absent;
 1 = at least one unit failed (the others are fine); 2 = the conversion itself could not run.
 """
+
 import hashlib
 import heapq
 import json
@@ -759,8 +760,9 @@ def schedule(tasks: list, nworkers: int) -> list:
     return assignment
 
 
-def plan(manifest_path: str, work_dir: str, nworkers: int, force: bool = False,
-         max_task_bytes: int = DEFAULT_MAX_TASK_BYTES) -> int:
+def plan(
+    manifest_path: str, work_dir: str, nworkers: int, force: bool = False, max_task_bytes: int = DEFAULT_MAX_TASK_BYTES
+) -> int:
     """Phase 1: plan every unit of the manifest and write <work_dir>/tasks.json. Returns an exit code (0 or 2).
 
     Clears the files of an earlier attempt from the work directory first (tasks, reports, timings, summary); the
@@ -1300,9 +1302,17 @@ def _in_slurm_allocation() -> bool:
     return bool(os.environ.get("SLURM_JOB_ID")) and shutil.which("srun") is not None
 
 
-def orchestrate(manifest_path: str, script: str, work_dir: str = None, launcher: str = "auto",
-                tasks_per_node: int = 16, workers: int = None, force: bool = False,
-                max_task_bytes: int = DEFAULT_MAX_TASK_BYTES, run_log: str = None) -> int:
+def orchestrate(
+    manifest_path: str,
+    script: str,
+    work_dir: str = None,
+    launcher: str = "auto",
+    tasks_per_node: int = 16,
+    workers: int = None,
+    force: bool = False,
+    max_task_bytes: int = DEFAULT_MAX_TASK_BYTES,
+    run_log: str = None,
+) -> int:
     """Run the whole conversion of one manifest: plan, fill (with one retry of failed tasks), finalize.
 
     Args:

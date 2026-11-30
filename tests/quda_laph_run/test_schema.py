@@ -22,6 +22,7 @@ Usage (from the root of the repository; see docs/Testing.md):
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_schema.py             # run this file's tests
 """
+
 import contextlib
 import copy
 import io
@@ -105,10 +106,21 @@ def render_every_file(config: dict) -> None:
                 generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake,
             )  # fmt: skip
             render.render_run_log_header(
-                jobid="1", name=name, job=job, cluster=config["cluster"], cfg=cfg,
-                yaml_path=fake, run_dir=fake, xml_path=fake, sh_path=fake, out_path=fake,
-                log_path=fake, sbatch_cmd=["submit_job.sh"], submitted_at=datetime(2026, 1, 1),
-                hostname="host", user="user",
+                jobid="1",
+                name=name,
+                job=job,
+                cluster=config["cluster"],
+                cfg=cfg,
+                yaml_path=fake,
+                run_dir=fake,
+                xml_path=fake,
+                sh_path=fake,
+                out_path=fake,
+                log_path=fake,
+                sbatch_cmd=["submit_job.sh"],
+                submitted_at=datetime(2026, 1, 1),
+                hostname="host",
+                user="user",
             )
 
 

@@ -13,6 +13,7 @@ uint64 positions (relative to byte 33) | [uint32 checksum] | 'E'.
 Every writer returns the values it wrote, in the layout the HDF5 files should have BEFORE the removal of gamma_4,
 so that a test can compute the expected HDF5 content independently.
 """
+
 import os
 import struct
 
@@ -181,7 +182,7 @@ def write_eigenvectors(stub, extents, nev, rng, dtype="<c16", ensemble="test", c
     nx, ny, nz, nt = extents
     fields = random_complex(rng, (nev, nt, nz, ny, nx, 3)).astype(dtype)
     bytes_per_site = 3 * np.dtype(dtype).itemsize
-    for level in (range(nev) if levels is None else levels):
+    for level in range(nev) if levels is None else levels:
         value = struct.pack("<6I", 4, nx, ny, nz, nt, bytes_per_site) + fields[level].tobytes()
         header = f"<LaphEigenvectors>{_info_blocks(ensemble, cfg, nev)}<Level>{level}</Level></LaphEigenvectors>"
         write_iomap(f"{stub}_level.{level}", EIGVEC_ID, header, [((level,), value)], 4, rng=rng, **options)

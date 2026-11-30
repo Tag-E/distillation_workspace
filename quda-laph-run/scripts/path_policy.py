@@ -62,6 +62,7 @@ This module is pure Python with no import of the other modules of the package: s
 yaml checks, generate_jobs.py for the folders, run_jobs.py for the run directory. Its checks raise PathPolicyError
 with a one-line message; the caller decides how to report it.
 """
+
 import copy
 import os
 import re
@@ -461,7 +462,7 @@ H5_FIELDS = (
     # One file per config and (source time, sink time) pair: the generalized perambulators of every insertion time.
     FieldSpec("h5_gen_perambulators_file", "h5_gen_perambulators", WRITE, FILE, h5_output=True,
               required_placeholders=("cfg", "tsrc", "tsnk")),  # fmt: skip
-)
+)  # fmt: skip
 
 # The path keys of each job type. Every key listed here is required by scripts/schema.py's per-type checks, which
 # run before these tables are walked.
