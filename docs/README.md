@@ -50,7 +50,7 @@ These pages give the details: every option, every yaml key, what each script doe
 - [Generalized perambulators](Generalized-perambulators.md): `gen_perams` jobs
 - [Generating jobs](Generating-jobs.md): `generate_jobs.py`, the generated files, and the rounding of floats
 - [Submitting jobs](Submitting-jobs.md): the submit script, `run_jobs.py`, run directories and job order
-- [Run logs](Run-logs.md): the log of every submitted job, where it is and its links, and the GPU monitor
+- [Run logs](Run-logs.md): the log of every submitted job, where it is and its copies, and the GPU monitor
 - [H5 conversion](H5-conversion.md): the HDF5 files every `perams` and `gen_perams` job writes at its end, their
   layout and conventions, and how the parallel conversion works
 - [Perambulator analysis](Perambulator-analysis.md): a quick look at a run's perambulators, the pion correlator of

@@ -175,8 +175,8 @@ paths:
   #     links them from jobs/<name>/); SLURM and quda_laph write the .out and the .log there when the
   #     job runs. Nothing is copied: the job reads its input XML where it was written.
   #   - The submit script writes the job's run log, <run_log_stub>_time_<ts>_jobid_<id>.log, with every
-  #     path of the job, and links to it from quda-laph-run/run_logs/ and from
-  #     quda-laph-run/most_recent_run_log.log (always the newest run log).
+  #     path of the job, and copies of it into quda-laph-run/run_logs/ and
+  #     quda-laph-run/most_recent_run_log.log (always the newest run log), which the job keeps up to date.
   #   - slurm_out_file goes unquoted into "#SBATCH --output=", so it may not contain spaces, % or \.
   input_xml_file: "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml"
   submit_script_file: "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh"

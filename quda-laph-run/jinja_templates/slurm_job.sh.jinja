@@ -25,7 +25,7 @@
     run_log_stub   paths.run_log_stub: the run log is <stub>_time_<ts>_jobid_<id>.log
     run_logs_dir, most_recent_run_log, run_log_sh
                    quda-laph-run/run_logs/ and quda-laph-run/most_recent_run_log.log (the local
-                   links to the run logs), and the scripts/run_log.sh helper it sources
+                   copies of the run logs), and the scripts/run_log.sh helper it sources
     h5             None for a job without HDF5 conversion (checks/merge jobs, h5_conversion
                    false), else what the conversion after quda_laph needs (see docs/H5-conversion.md):
                      h5.manifest_json   the manifest (scripts/h5_manifest.py) as JSON text
@@ -85,8 +85,9 @@
   Run-log metadata and setup (scripts/run_log.sh; see docs/Run-logs.md). run_log.sh finds the
   run log that the submit script started, <RUN_LOG_STUB>_time_<ts>_jobid_<id>.log, and appends
   to it. If there is none (the job was submitted with sbatch directly, or the submit script
-  could not write it), run_log.sh builds a shorter header from these variables, and makes the
-  two local links (in RUN_LOGS_DIR, and RUN_LOG_MOST_RECENT) itself.
+  could not write it), run_log.sh builds a shorter header from these variables. Either way, it
+  writes the local copies of the run log (in RUN_LOGS_DIR, and RUN_LOG_MOST_RECENT) again when
+  the job starts and when it ends, so that they follow the run log.
 #}
 RUN_LOGS_DIR={{ run_logs_dir | shell_quote }}
 RUN_LOG_STUB={{ run_log_stub | shell_quote }}

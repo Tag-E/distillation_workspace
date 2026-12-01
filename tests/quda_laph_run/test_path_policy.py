@@ -974,29 +974,31 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn("JOBID=4242\n", result.stdout)
         self.assertEqual(run_jobs.run_dir_of_submission(result.stdout, self.config(), 2000), run_dir)
 
-        # The run log: one real file under the run-log stub, a link to it in run_logs/, and the most-recent link.
+        # The run log: one real file under the run-log stub, a real copy of it in run_logs/ (not a symbolic link: it
+        # must be readable over sshfs, see docs/Run-logs.md), and the most-recent copy.
         (run_log,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4242.log")
         self.assertFalse(run_log.is_symlink())
         self.assertIn(f"RUN_LOG={run_log}\n", result.stdout)
-        local_link = self.tmp / "run_logs" / run_log.name[len("cfg2000_") :]
-        self.assertTrue(local_link.is_symlink())
-        self.assertEqual(Path(os.readlink(local_link)), run_log)
-        self.assertEqual(Path(os.readlink(self.tmp / "most_recent_run_log.log")), run_log)
+        local_copy = self.tmp / "run_logs" / run_log.name[len("cfg2000_") :]
+        for copy_path in (local_copy, self.tmp / "most_recent_run_log.log"):
+            self.assertFalse(copy_path.is_symlink(), copy_path)
+            self.assertEqual(copy_path.read_text(), run_log.read_text())
         # It names the job and every one of its paths.
         content = run_log.read_text()
         self.assertTrue(content.startswith("=" * 70 + "\nRun log: perams_cfg2000  (job id 4242)\n"))
         self.assertTrue(content.endswith("=" * 70 + "\n"))
-        for path in (xml, slurm_job, submit, run_dir, local_link, self.tmp / "most_recent_run_log.log",
+        for path in (xml, slurm_job, submit, run_dir, local_copy, self.tmp / "most_recent_run_log.log",
                      self.home / "eig" / "ens-name" / "2000" / "eigenvector", run_dir / "smeared gauge" / "2000" / "sg",
                      self.tmp / "cfgs" / "cfg_2000.lime"):  # fmt: skip
             self.assertIn(f" : {path}", content)
 
-        # A second job of the same config: most_recent_run_log.log now points at its run log.
+        # A second job of the same config: most_recent_run_log.log is now a copy of its run log.
         result = subprocess.run(["bash", str(self.tmp / "jobs" / "gen_perams_cfg2000" / "submit_job.sh")],
                                 capture_output=True, text=True, env=self.fake_sbatch_env("4243"))  # fmt: skip
         self.assertEqual(result.returncode, 0, result.stderr)
         (second,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4243.log")
-        self.assertEqual(Path(os.readlink(self.tmp / "most_recent_run_log.log")), second)
+        self.assertFalse((self.tmp / "most_recent_run_log.log").is_symlink())
+        self.assertEqual((self.tmp / "most_recent_run_log.log").read_text(), second.read_text())
 
     def test_existing_files_are_only_overwritten_when_confirmed(self):
         yaml_path = self.write_yaml(self.config())

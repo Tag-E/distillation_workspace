@@ -38,8 +38,8 @@ bash jobs/<name>/submit_job.sh
    since `generate_jobs.py` made them (SLURM cannot start a job whose output folder is missing);
 2. submits the SLURM job script, at `paths.slurm_job_file`, with `sbatch --parsable`, and prints
    `Submitted batch job <id>`, `JOBID=<id>`, `RUN_DIR=<run directory>` and `RUN_LOG_STUB=<stub>`;
-3. writes the header of the job's [run log](Run-logs.md#stage-1-submission-login-node), points
-   `quda-laph-run/run_logs/time_…_jobid_<id>.log` and `quda-laph-run/most_recent_run_log.log` at it, and prints
+3. writes the header of the job's [run log](Run-logs.md#stage-1-submission-login-node), copies it to
+   `quda-laph-run/run_logs/time_…_jobid_<id>.log` and `quda-laph-run/most_recent_run_log.log`, and prints
    `RUN_LOG=<run log>`. This step is best effort: if it fails, the script warns, and still succeeds, since the job
    is submitted.
 

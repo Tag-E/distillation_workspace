@@ -224,7 +224,7 @@ everywhere in the paths.
 
 `generate_jobs.py` also links the first three from `jobs/<name>/`, under the names they had there before:
 `in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` and `submit_job.sh` (see
-[Generating jobs](Generating-jobs.md#names-of-the-generated-files)). The run logs are linked from
+[Generating jobs](Generating-jobs.md#names-of-the-generated-files)). The run logs are copied to
 `quda-laph-run/run_logs/` and `quda-laph-run/most_recent_run_log.log` (see
 [Run logs](Run-logs.md#where-the-run-logs-are)).
 

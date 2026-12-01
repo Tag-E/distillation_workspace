@@ -191,15 +191,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/checks_cfg2000
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -213,9 +229,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -225,11 +241,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2000
@@ -257,8 +273,10 @@ jobs[0].check_tasks[1].log_file_stub            : /fake/scratch/full/cfg2000/cfg
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -602,15 +620,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/perams_cfg2000
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -624,9 +658,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -636,11 +670,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2000
@@ -672,8 +706,10 @@ jobs[1].perambulator_tasks[1].file_list.file_name_stub : /fake/scratch/full/cfg2
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -848,15 +884,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/merge_cfg2000
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -870,9 +922,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -882,11 +934,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2000
@@ -913,8 +965,10 @@ jobs[2].merge_tasks[0].input_file_lists[1].file_name_stub : /fake/scratch/full/c
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -1225,15 +1279,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/gen_perams_cfg2000
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -1247,9 +1317,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -1259,11 +1329,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2000
@@ -1295,8 +1365,10 @@ jobs[3].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /fake/
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -1516,15 +1588,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/checks_cfg2004
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -1538,9 +1626,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -1550,11 +1638,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2004
@@ -1582,8 +1670,10 @@ jobs[0].check_tasks[1].log_file_stub            : /fake/scratch/full/cfg2004/cfg
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -1927,15 +2017,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/perams_cfg2004
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -1949,9 +2055,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -1961,11 +2067,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2004
@@ -1997,8 +2103,10 @@ jobs[1].perambulator_tasks[1].file_list.file_name_stub : /fake/scratch/full/cfg2
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -2173,15 +2281,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/merge_cfg2004
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -2195,9 +2319,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -2207,11 +2331,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2004
@@ -2238,8 +2362,10 @@ jobs[2].merge_tasks[0].input_file_lists[1].file_name_stub : /fake/scratch/full/c
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 
@@ -2550,15 +2676,31 @@ RUN_LOG_STUB=/fake/scratch/full/run_logs/gen_perams_cfg2004
 RUN_LOGS_DIR=/fake/repo/quda-laph-run/run_logs
 MOST_RECENT_RUN_LOG=/fake/repo/quda-laph-run/most_recent_run_log.log
 
-# Usage: link_run_log <run log> <link>
-# Points the symbolic link <link> at <run log>, replacing an older link of that name, but never a real
-# file. ln -s makes a symbolic link, -f replaces an existing one, -n does not follow an existing link.
-link_run_log() {
-    if [[ -e "$2" && ! -L "$2" ]]; then
-        echo "Warning: $2 is a file, not a link - not replaced" >&2
+# Usage: copy_run_log <run log> <copy>
+# Writes <copy> as a real copy of <run log>, not a symbolic link: a link to a path of the cluster shows nothing
+# on a laptop that mounts this folder with sshfs. The job writes the copies again when it starts and when it
+# ends (scripts/run_log.sh, whose _run_log_copy() is the same function: keep the two alike).
+#   - The copy goes into a new temporary file next to <copy> first (mktemp makes a file of a unique name from
+#     the X's), with the permissions of <run log> (chmod --reference; mktemp's file is readable by its owner
+#     only). Its name never ends in "_jobid_<id>.log", so no job-id lookup takes it for a run log.
+#   - mv renames it to <copy>, which replaces the name itself: an older copy, or a symbolic link (made before
+#     the copies existed), which is replaced, never followed - cp onto a link would write into the run log it
+#     points at. -T takes <copy> as a file name even if it is a link to a folder; -f does not ask. A reader
+#     sees either the old or the new copy, never a half-written one.
+#   - A real file at <copy> that is not a copy of a run log (no "This file   : " line, which every run log
+#     has), e.g. notes of one's own, is never replaced.
+copy_run_log() {
+    local tmp
+    if [[ -e "$2" && ! -L "$2" ]] && ! grep -q '^This file   : ' "$2" 2>/dev/null; then
+        echo "Warning: $2 is not a copy of a run log - not replaced" >&2
         return 1
     fi
-    ln -sfn "$1" "$2"
+    tmp=$(mktemp "$(dirname "$2")/.run_log_copy.XXXXXX") || return 1
+    if cp "$1" "$tmp" && chmod --reference="$1" "$tmp" && mv -fT "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"  # whatever step failed, leave no temporary file behind
+    return 1
 }
 
 write_run_log() {
@@ -2572,9 +2714,9 @@ write_run_log() {
     else
         run_log="${RUN_LOG_STUB}_time_$(date -d "@$epoch" +%Y%m%d_%H%M%S)_jobid_${JOBID}.log"
     fi
-    # The local link keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
+    # The local copy keeps the old name of the run logs, time_<ts>_jobid_<id>.log: the run log's name
     # without the stub and the "_" after it.
-    local link="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    local copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
     mkdir -p "$(dirname "$run_log")" "$RUN_LOGS_DIR" || return 1
     {
         echo "======================================================================"
@@ -2584,11 +2726,11 @@ write_run_log() {
         echo "User        : $(id -un)"
         echo "Submitted via : $0"
         echo "This file   : $run_log"
-        echo "Local link  : $link"
+        echo "Local copy  : $copy"
         # The rest was rendered when the job was generated. The quotes around the end marker make bash
         # copy these lines exactly as they are, without expanding anything in them.
         cat <<'END_OF_RUN_LOG_INFO'
-Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a link to the newest run log)
+Most recent : /fake/repo/quda-laph-run/most_recent_run_log.log (a copy of the newest run log)
 Yaml config : /fake/repo/quda-laph-run/run_details/full.yaml
 Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)
 Cfg         : 2004
@@ -2620,8 +2762,10 @@ jobs[3].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /fake/
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
-    link_run_log "$run_log" "$link"
-    link_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
+    # The two copies in quda-laph-run/. The run log just written is the newest one, so most_recent_run_log.log
+    # becomes its copy (scripts/run_log.sh brings both up to date while the job runs).
+    copy_run_log "$run_log" "$copy"
+    copy_run_log "$run_log" "$MOST_RECENT_RUN_LOG"
     echo "RUN_LOG=$run_log"
 }
 

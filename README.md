@@ -117,9 +117,9 @@ distillation_workspace/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)
 │   ├── jobs/                  # generated per-job folders, links to the job files: git-ignored
-│   ├── run_logs/              # links to the per-job run logs (see docs/Run-logs.md): git-ignored
+│   ├── run_logs/              # copies of the per-job run logs (see docs/Run-logs.md): git-ignored
 │   ├── run_analysis/          # the PDFs of the perambulator analysis: git-ignored
-│   └── most_recent_run_log.log  # link to the newest run log: git-ignored
+│   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
 ├── docs/                      # the documentation (start at docs/README.md)
 │

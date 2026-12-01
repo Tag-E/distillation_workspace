@@ -34,7 +34,7 @@ fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job name>/m
 
 | Option | Effect |
 | --- | --- |
-| `--jobid ID` | Analyse the perambulators of the job `ID`. Its run log, `quda-laph-run/run_logs/*_jobid_<ID>.log` (see [Run logs](Run-logs.md#where-the-run-logs-are)), names the manifest of the job's HDF5 conversion in its `Manifest   :` line, and the manifest lists the job's HDF5 files. With `--manifest` or `--h5-dir`, it only names the PDFs. |
+| `--jobid ID` | Analyse the perambulators of the job `ID`. Its run log, found through its copy `quda-laph-run/run_logs/*_jobid_<ID>.log` (whose `This file` line leads to the run log itself, if it still exists; see [Run logs](Run-logs.md#where-the-run-logs-are)), names the manifest of the job's HDF5 conversion in its `Manifest   :` line, and the manifest lists the job's HDF5 files. With `--manifest` or `--h5-dir`, it only names the PDFs. |
 | `--manifest FILE` | Analyse the perambulator files of this manifest (what the job itself does). |
 | `--h5-dir DIR` | Analyse every perambulator HDF5 file below `DIR`, searched recursively. Generalized perambulators and eigenvectors are skipped. |
 | `--output-dir DIR` | Where the PDFs go; default `quda-laph-run/run_analysis/`. |

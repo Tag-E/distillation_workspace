@@ -409,6 +409,28 @@ class CommandLineTest(TempFolderTest):
         self.assert_pdf("123_perambulator_ud_tsrc3.pdf")
         self.assertIn(f"Manifest   : {manifest}", stdout)
 
+    def test_jobid_reads_the_run_log_that_the_copy_names(self):
+        manifest = self.manifest([{"kind": "perambulators", "output": str(p), "required": True}
+                                  for p in (self.p0, self.p3)])  # fmt: skip
+        self.run_logs.mkdir()
+        # The run log itself, under the run-log stub, with the summary of the HDF5 conversion; and its copy in
+        # run_logs/, from before the conversion (a job killed before it could bring its copies up to date). Both name
+        # the run log on their "This file" line.
+        real = self.tmp / "home" / "run logs" / "cfg2000_time_20260101_000000_jobid_125.log"
+        real.parent.mkdir(parents=True)
+        header = f"Run log\nThis file   : {real}\n"
+        real.write_text(f"{header}\n--- H5 conversion (docs/H5-conversion.md) ---\nManifest   : {manifest}\n")
+        (self.run_logs / "time_20260101_000000_jobid_125.log").write_text(header)
+        status, stdout, _ = self.main("--jobid", "125")
+        self.assertEqual(status, ap.EXIT_OK, stdout)
+        self.assertIn(f"Run log    : {real}\n", stdout)
+        self.assert_pdf("125_perambulator_ud_tsrc0.pdf")
+        # Once the run log itself is gone (purged from scratch), the copy is all there is: here it names no manifest.
+        real.unlink()
+        status, _, stderr = self.main("--jobid", "125")
+        self.assertEqual(status, ap.EXIT_ERROR)
+        self.assertIn(f"the run log {self.run_logs / 'time_20260101_000000_jobid_125.log'} names no manifest", stderr)
+
     def test_jobid_without_run_log_or_manifest(self):
         status, _, stderr = self.main("--jobid", "124")
         self.assertEqual(status, ap.EXIT_ERROR)

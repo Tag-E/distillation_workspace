@@ -222,13 +222,15 @@ The rules about paths of `scripts/path_policy.py` (see
 
 The [run logs](Run-logs.md), with the real bash code, in a temporary folder whose name holds a space:
 
-- the submit script, run with a stand-in for `sbatch`: the run log under the stub with its header, its two links
-  and the `RUN_LOG=` line; a run log that the job already began is continued, not doubled; a run log that cannot be
-  written leaves the submission a success, with a warning; a real file is never replaced by a link; `sbatch`'s
+- the submit script, run with a stand-in for `sbatch`: the run log under the stub with its header, its two copies
+  (real files, not links) and the `RUN_LOG=` line; a run log that the job already began is continued, not doubled;
+  a run log that cannot be written leaves the submission a success, with a warning; a file that is not a copy of a
+  run log is never replaced, and a link of older code is replaced, never written through; `sbatch`'s
   `<id>;<cluster>` output; a refused submission;
 - `scripts/run_log.sh`, sourced by a stand-in for the SLURM job script with a fake `sacct`: it continues the run log
-  of the submit script, builds a header and the links when there is none, records the exit status, and keeps the
-  old behaviour for jobs generated before `RUN_LOG_STUB` existed;
+  of the submit script, builds a header and the copies when there is none, brings the copies up to date (and
+  `most_recent_run_log.log` only while it is the job's own copy), records the exit status, copies that cannot be
+  written change nothing else, and it keeps the old behaviour for jobs generated before `RUN_LOG_STUB` existed;
 - the SLURM job script itself, rendered from the template and run with bash, with a stand-in for `config.sh` in a
   fake repository and fake `srun` and `sacct`: quda_laph gets its executable and input XML as one argument each
   (their paths have spaces), runs in the environment of `config.sh` with the yaml's thread settings, and a module

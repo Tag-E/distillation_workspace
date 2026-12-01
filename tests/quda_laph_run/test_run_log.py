@@ -12,12 +12,14 @@ What is tested
 --------------
   - the submit script (jinja_templates/submit_job.sh.jinja), run for real with bash and a fake `sbatch`, in a
     temporary folder whose name has a space: the run log at <run_log_stub>_time_<ts>_jobid_<id>.log with the
-    header, the link to it in run_logs/ and most_recent_run_log.log, the RUN_LOG= line; a run log that the job
-    already started is continued instead of doubled; a run log that cannot be written leaves the submission a
-    success, with a warning; a real file is never replaced by a link; sbatch's "<id>;<cluster>" output;
+    header, its real copies (not symbolic links) in run_logs/ and as most_recent_run_log.log, the RUN_LOG= line;
+    a run log that the job already started is continued instead of doubled; a run log that cannot be written
+    leaves the submission a success, with a warning; a file that is not a run-log copy is never replaced; a link
+    left by older code is replaced, never written through; sbatch's "<id>;<cluster>" output;
   - scripts/run_log.sh, sourced by a small stand-in for the SLURM job script: it appends to the run log the submit
-    script started, builds a header (and the two links) when there is none, and keeps working for jobs generated
-    before RUN_LOG_STUB existed (run log as a plain file in run_logs/);
+    script started, builds a header (and the two copies) when there is none, brings the copies up to date
+    (most_recent_run_log.log only while it is the job's own copy), and keeps working for jobs generated before
+    RUN_LOG_STUB existed (run log as a plain file in run_logs/, no copies);
   - the SLURM job script itself (jinja_templates/slurm_job.sh.jinja), rendered and run with bash, with a stand-in
     for config.sh in a fake repository and fake srun and sacct: quda_laph gets its executable and input XML as one
     argument each (paths with spaces), runs in config.sh's environment with the yaml's thread settings, and a module
@@ -90,6 +92,16 @@ class TempFolderTest(unittest.TestCase):
         """The environment of the scripts: the fake programs in self.bin come first on PATH."""
         return dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", **extra)
 
+    def assert_copy_of(self, copy: Path, run_log: Path) -> None:
+        """Check that `copy` is a real copy of `run_log`: a regular file, not a symbolic link, with the same bytes.
+
+        The copies in quda-laph-run/ must be real files (docs/Run-logs.md#where-the-run-logs-are): a link to a path
+        of the cluster shows nothing on a laptop that mounts the folder with sshfs.
+        """
+        self.assertFalse(copy.is_symlink(), f"{copy} is a symbolic link")
+        self.assertTrue(copy.is_file(), f"{copy} is not a file")
+        self.assertEqual(copy.read_bytes(), run_log.read_bytes(), f"{copy} differs from {run_log}")
+
 
 # ---------------------------------------------------------------------------
 # The submit script
@@ -136,7 +148,7 @@ class SubmitScriptRunLogTest(TempFolderTest):
         """The run logs of job `jobid` under the stub."""
         return sorted(Path(self.stub).parent.glob(f"{Path(self.stub).name}_time_*_jobid_{jobid}.log"))
 
-    def test_run_log_and_links(self):
+    def test_run_log_and_copies(self):
         result = self.submit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
@@ -151,16 +163,22 @@ class SubmitScriptRunLogTest(TempFolderTest):
         for key in ("slurm_out_file", "quda_laph_log_file"):
             self.assertTrue(Path(self.resolved.job_files[key]).parent.is_dir(), key)
 
-        # The local link has the old name of the run logs; both links point at the one real file.
-        local_link = self.package / "run_logs" / run_log.name[len("cfg2000_") :]
-        self.assertRegex(local_link.name, r"^time_\d{8}_\d{6}_jobid_4242\.log$")
-        self.assertEqual(Path(os.readlink(local_link)), run_log)
-        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
+        # The local copy has the old name of the run logs; both copies are real files with the run log's content
+        # and permissions, and no temporary file of the copying is left next to them.
+        local_copy = self.package / "run_logs" / run_log.name[len("cfg2000_") :]
+        most_recent = self.package / "most_recent_run_log.log"
+        self.assertRegex(local_copy.name, r"^time_\d{8}_\d{6}_jobid_4242\.log$")
+        for copy in (local_copy, most_recent):
+            self.assert_copy_of(copy, run_log)
+            # stat.S_IMODE() keeps only the permission bits of st_mode (e.g. 0o644), without the file type.
+            self.assertEqual(stat.S_IMODE(copy.stat().st_mode), stat.S_IMODE(run_log.stat().st_mode))
+        self.assertEqual(sorted(path.name for path in self.package.iterdir()), ["most_recent_run_log.log", "run_logs"])
+        self.assertEqual([path.name for path in (self.package / "run_logs").iterdir()], [local_copy.name])
 
         content = run_log.read_text()
         self.assertTrue(content.startswith("=" * 70 + "\nRun log: perams_cfg2000  (job id 4242)\n"))
         self.assertIn(f"\nThis file   : {run_log}\n", content)
-        self.assertIn(f"\nLocal link  : {local_link}\n", content)
+        self.assertIn(f"\nLocal copy  : {local_copy}\n", content)
         self.assertIn(f"\nSubmitted via : {self.script}\n", content)
         # The part rendered at generation time comes through the here-document unchanged: no $ was expanded.
         self.assertIn("Generated   : 2026-01-01 12:30:45 ({date} = 20260101, {timestamp} = 20260101_123045)\n", content)
@@ -168,11 +186,12 @@ class SubmitScriptRunLogTest(TempFolderTest):
         self.assertIn("files 'q' & $x", content)
         self.assertTrue(content.endswith("=" * 70 + "\n"))
 
-        # The next submission moves most_recent_run_log.log to its own run log.
+        # The next submission makes most_recent_run_log.log the copy of its own run log; the first job's copy stays.
         self.set_sbatch_output("4243")
         self.assertEqual(self.submit().returncode, 0)
         (second,) = self.run_logs("4243")
-        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), second)
+        self.assert_copy_of(most_recent, second)
+        self.assert_copy_of(local_copy, run_log)
 
     def test_a_run_log_the_job_started_is_continued(self):
         # The job started before the header was written, and scripts/run_log.sh began a run log of its own.
@@ -183,7 +202,9 @@ class SubmitScriptRunLogTest(TempFolderTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.run_logs(), [started])  # no second run log for the same job id
         self.assertTrue(started.read_text().startswith("header of run_log.sh\n====="))
-        self.assertEqual(Path(os.readlink(self.package / "run_logs" / "time_20260101_000000_jobid_4242.log")), started)
+        # The copies hold both headers.
+        self.assert_copy_of(self.package / "run_logs" / "time_20260101_000000_jobid_4242.log", started)
+        self.assert_copy_of(self.package / "most_recent_run_log.log", started)
 
     def test_a_run_log_that_cannot_be_written_only_warns(self):
         # The run logs' folder exists but is read-only, so the run log cannot be created in it. (The submit script
@@ -200,12 +221,30 @@ class SubmitScriptRunLogTest(TempFolderTest):
         self.assertNotIn("RUN_LOG=", result.stdout)
         self.assertIn("Warning: the run log of job 4242 could not be written completely", result.stderr)
 
-    def test_a_real_file_is_never_replaced_by_a_link(self):
+    def test_a_file_that_is_not_a_run_log_copy_is_never_replaced(self):
         (self.package / "most_recent_run_log.log").write_text("my notes")
         result = self.submit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.package / "most_recent_run_log.log").read_text(), "my notes")
-        self.assertIn("most_recent_run_log.log is a file, not a link - not replaced", result.stderr)
+        self.assertIn("most_recent_run_log.log is not a copy of a run log - not replaced", result.stderr)
+        # The other copy is written all the same, and the run log is reported.
+        (run_log,) = self.run_logs()
+        self.assert_copy_of(self.package / "run_logs" / run_log.name[len("cfg2000_") :], run_log)
+        self.assertIn(f"RUN_LOG={run_log}", result.stdout.splitlines())
+
+    def test_a_link_made_before_the_copies_is_replaced_not_followed(self):
+        # most_recent_run_log.log as the code before the copies left it: a symbolic link to an older job's run log.
+        # Copying "onto" the link must replace the link itself, never write into the older run log.
+        older = self.tmp / "older run log.log"
+        older.write_text("This file   : older run log\n")
+        most_recent = self.package / "most_recent_run_log.log"
+        most_recent.symlink_to(older)
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        (run_log,) = self.run_logs()
+        self.assert_copy_of(most_recent, run_log)
+        self.assertEqual(older.read_text(), "This file   : older run log\n")  # untouched
 
     def test_federation_job_id_and_failed_sbatch(self):
         # On a federation of clusters, sbatch --parsable prints "<jobid>;<cluster>": only the id is kept.
@@ -257,19 +296,72 @@ class RunLogShTest(TempFolderTest):
     def test_appends_to_the_run_log_of_the_submit_script(self):
         header = Path(f"{self.stub}_time_20260102_030405_jobid_777.log")
         header.parent.mkdir(parents=True)
-        header.write_text("header written at submission\n")
+        # Like every run log, the header names the run log on its "This file" line, which the copies hold too.
+        header.write_text(f"header written at submission\nThis file   : {header}\n")
         result = self.run_job(exit_code=3)
         self.assertEqual(result.returncode, 3)  # the job's own exit status is kept
         self.assertIn(f"Run log      : {header}", result.stdout)
         content = header.read_text()
-        self.assertTrue(content.startswith("header written at submission\n\n--- Runtime (compute node) ---\n"))
+        self.assertTrue(
+            content.startswith(
+                f"header written at submission\nThis file   : {header}\n\n--- Runtime (compute node) ---\n"
+            )
+        )
         self.assertIn("Node(s)         : node[01-02]\n", content)
         self.assertIn("Status    : failed (exit code 3)\n", content)
         self.assertIn("fake sacct output\n", content)
-        # The links were the submit script's job: none is made here.
+        # The copy in run_logs/ is written (again) and follows the run log to its end, sacct footer included.
+        self.assert_copy_of(self.run_logs_dir / "time_20260102_030405_jobid_777.log", header)
+        # most_recent_run_log.log is not made here: it was the submit script's to make when the run log was created,
+        # and a job only brings it up to date while it is still a copy of its own run log.
         self.assertFalse((self.package / "most_recent_run_log.log").exists())
 
-    def test_builds_header_and_links_when_none_was_written(self):
+    def test_most_recent_is_refreshed_only_while_it_is_this_jobs_copy(self):
+        header = Path(f"{self.stub}_time_20260102_030405_jobid_777.log")
+        header.parent.mkdir(parents=True)
+        header.write_text(f"header written at submission\nThis file   : {header}\n")
+        most_recent = self.package / "most_recent_run_log.log"
+        local_copy = self.run_logs_dir / "time_20260102_030405_jobid_777.log"
+        # 1. It is the copy of this run log that the submit script made: it follows the run log to its end.
+        most_recent.write_text(header.read_text())
+        self.assertEqual(self.run_job().returncode, 0)
+        self.assert_copy_of(most_recent, header)
+        self.assertIn("Status    : success (exit code 0)\n", most_recent.read_text())
+        # 2. It is the copy of a run log created later (a job submitted after this one): it stays as it is.
+        newer = "header of a newer job\nThis file   : /home/run_logs/cfg2004_time_20260103_000000_jobid_778.log\n"
+        most_recent.write_text(newer)
+        self.assertEqual(self.run_job().returncode, 0)
+        self.assertEqual(most_recent.read_text(), newer)
+        self.assert_copy_of(local_copy, header)  # this job's own copy is written all the same
+        # 3. Both are symbolic links to this run log, as the code before the copies made them (a job still in the
+        # queue when the copies came): they become copies.
+        for link in (most_recent, local_copy):
+            link.unlink()
+            link.symlink_to(header)
+        result = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assert_copy_of(most_recent, header)
+        self.assert_copy_of(local_copy, header)
+        self.assertEqual(sorted(path.name for path in self.run_logs_dir.iterdir()), [local_copy.name])
+
+    def test_copies_that_cannot_be_written_change_nothing_else(self):
+        # run_logs/ is read-only, so no copy can be made there: the run log itself is complete all the same, and the
+        # job keeps its own exit status.
+        header = Path(f"{self.stub}_time_20260102_030405_jobid_777.log")
+        header.parent.mkdir(parents=True)
+        header.write_text(f"header written at submission\nThis file   : {header}\n")
+        self.run_logs_dir.mkdir()
+        os.chmod(self.run_logs_dir, stat.S_IRUSR | stat.S_IXUSR)  # r-x: no new files
+        if os.access(self.run_logs_dir, os.W_OK):
+            self.skipTest("this user can write into read-only folders (root)")
+        result = self.run_job(exit_code=3)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("Status    : failed (exit code 3)\n", header.read_text())
+        self.assertIn("fake sacct output\n", header.read_text())
+        self.assertEqual(list(self.run_logs_dir.iterdir()), [])
+
+    def test_builds_header_and_copies_when_none_was_written(self):
         result = self.run_job()
         self.assertEqual(result.returncode, 0, result.stderr)
         (run_log,) = self.stub.parent.glob("cfg2000_time_*_jobid_777.log")
@@ -278,9 +370,9 @@ class RunLogShTest(TempFolderTest):
         self.assertIn(f"Submit script : {self.tmp / 'submit.sh'}\n", content)
         self.assertIn(f"This file   : {run_log}\n", content)
         self.assertIn("Status    : success (exit code 0)\n", content)
-        local_link = self.run_logs_dir / run_log.name[len("cfg2000_") :]
-        self.assertEqual(Path(os.readlink(local_link)), run_log)
-        self.assertEqual(Path(os.readlink(self.package / "most_recent_run_log.log")), run_log)
+        # A new run log: both copies are made, and they hold the whole run log, sacct footer included.
+        self.assert_copy_of(self.run_logs_dir / run_log.name[len("cfg2000_") :], run_log)
+        self.assert_copy_of(self.package / "most_recent_run_log.log", run_log)
 
     def test_jobs_generated_before_the_stub_keep_their_old_run_log(self):
         # A job generated (and maybe submitted) with the old code: its SLURM script sets no RUN_LOG_STUB, and its
@@ -292,12 +384,17 @@ class RunLogShTest(TempFolderTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--- Runtime (compute node) ---", old.read_text())
         self.assertFalse(self.stub.parent.exists())
+        # The run log itself is in run_logs/: no copy is made, neither there nor as most_recent_run_log.log.
+        self.assertEqual(list(self.run_logs_dir.iterdir()), [old])
+        self.assertFalse((self.package / "most_recent_run_log.log").exists())
         # Without a header, the fallback header goes into run_logs/ as a plain file, as before.
         old.unlink()
         self.run_job(with_stub=False)
         (fallback,) = self.run_logs_dir.glob("time_*_jobid_777.log")
         self.assertFalse(fallback.is_symlink())
         self.assertIn("no submission-time header found", fallback.read_text())
+        self.assertEqual(list(self.run_logs_dir.iterdir()), [fallback])
+        self.assertFalse((self.package / "most_recent_run_log.log").exists())
 
 
 # ---------------------------------------------------------------------------
@@ -411,17 +508,23 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
         # The header the submit script wrote at submission, as in every job submitted with its submit script.
         stub = Path(self.job_files["run_log_stub"])
         header = Path(f"{stub}_time_20260102_030405_jobid_777.log")
-        header.write_text("header written at submission\n")
+        header.write_text(f"header written at submission\nThis file   : {header}\n")
         result = self.run_script()
         self.assertEqual(result.returncode, 1)  # setup_env.sh's exit status is the job's
         self.assertIn("could not determine CUDA toolkit root", result.stderr)  # the reason: in SLURM's output file
         self.assertEqual(self.run_log(), header)  # continued, not a second run log
         content = header.read_text()
-        self.assertTrue(content.startswith("header written at submission\n\n--- Runtime (compute node) ---\n"))
+        self.assertTrue(
+            content.startswith(
+                f"header written at submission\nThis file   : {header}\n\n--- Runtime (compute node) ---\n"
+            )
+        )
         self.assertIn("Status    : failed (exit code 1)\n", content)
         self.assertIn("fake sacct output\n", content)
         self.assertNotIn("quda_laph     :", content)  # quda_laph never started ...
         self.assertFalse((self.bin / "srun_args").exists())  # ... and srun was never called
+        # The copy in run_logs/ ends the same way: it was written again at the end, after the Result section.
+        self.assert_copy_of(self.package / "run_logs" / header.name[len("cfg2000_") :], header)
 
 
 class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
@@ -487,6 +590,11 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
         run_log = self.run_log().read_text()
         self.assertRegex(run_log, r"  Analysis      : \d+s \(ok\)\n")
         self.assertIn("Status    : success (exit code 0)", run_log)
+        # The copies in quda-laph-run/ hold the whole run log, with what was appended after the job started (the
+        # Analysis line, the Result block): finalize_run_log wrote them again at the end. (No submit script ran, so
+        # the job made the run log, and both copies, itself.)
+        self.assert_copy_of(self.package / "run_logs" / self.run_log().name[len("cfg2000_") :], self.run_log())
+        self.assert_copy_of(self.package / "most_recent_run_log.log", self.run_log())
 
     def test_a_failed_analysis_keeps_the_jobs_exit_status(self):
         result = self.run_script(QUDA_LAPH_RUN_ANALYZE="1", FAKE_ANALYZER_STATUS="2")

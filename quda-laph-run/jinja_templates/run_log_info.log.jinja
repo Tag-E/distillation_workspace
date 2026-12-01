@@ -18,12 +18,12 @@
     yaml_path           the run_details yaml the job was generated from (absolute)
     generated_at        when generate_jobs.py started (a Python datetime); `clock` holds the
                         {date} and {timestamp} values it gave
-    most_recent_run_log quda-laph-run/most_recent_run_log.log, the link to the newest run log
+    most_recent_run_log quda-laph-run/most_recent_run_log.log, the copy of the newest run log
     job_rows            (label, path) of the run directory and of every file of the job
     yaml_rows           (label, path) of every other path of the yaml, filled in for this job
                         (the labels of both lists are padded to the same width)
 #}
-Most recent : {{ most_recent_run_log }} (a link to the newest run log)
+Most recent : {{ most_recent_run_log }} (a copy of the newest run log)
 Yaml config : {{ yaml_path }}
 Generated   : {{ generated_at.strftime("%Y-%m-%d %H:%M:%S") }} ({date} = {{ clock.date }}, {timestamp} = {{ clock.timestamp }})
 Cfg         : {{ cfg }}

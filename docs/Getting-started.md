@@ -134,5 +134,5 @@ defaults (`{job}` is the job's `name`, or its type):
 | the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_submit_script.sh` |
 | SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
 | quda_laph's own stdout and stderr | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
-| a summary of the job, with every path of it (submission, nodes, duration, status, `sacct`) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_<timestamp>_jobid_<jobid>.log`, linked from `quda-laph-run/run_logs/` (see [Run logs](Run-logs.md)) |
-| the run log of the job submitted last | `quda-laph-run/most_recent_run_log.log` |
+| a summary of the job, with every path of it (submission, nodes, duration, status, `sacct`) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_<timestamp>_jobid_<jobid>.log`, with a copy in `quda-laph-run/run_logs/` (see [Run logs](Run-logs.md)) |
+| the run log of the job submitted last (a copy) | `quda-laph-run/most_recent_run_log.log` |

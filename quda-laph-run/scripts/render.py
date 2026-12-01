@@ -307,7 +307,7 @@ def render_slurm_script(
         yaml_path: the run_details yaml the job was generated from (recorded in the run log).
         job_files: the job's six files, path_policy.ResolvedJob.job_files: where the script reads
             its input XML, where SLURM and quda_laph write their output, and the run-log stub.
-        run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs
+        run_package_dir: the quda-laph-run/ folder, which holds the local copies of the run logs
             (see repo_paths.local_run_logs_dir()), absolute (see below).
         h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
             or None for a job that converts nothing. With a manifest, the script runs the
@@ -327,7 +327,7 @@ def render_slurm_script(
         only tidied by _job_file_paths() (os.path.normpath()), which does NOT follow symbolic
         links, so that they keep the spelling of the yaml (e.g. /p/scratch/...).
       - repo_root, quda_exec and run_package_dir, and the paths built from them (config.sh, the
-        converter and the analysis with their helpers, the run-log links), are placed as given:
+        converter and the analysis with their helpers, the run-log copies), are placed as given:
         the caller must pass them absolute. generate_jobs.py does: repo_root comes from
         repo_paths.find_repo_root(), quda_exec from repo_paths.require_quda_laph_built(repo_root),
         and run_package_dir is generate_jobs.HERE, the resolved folder of that script.
@@ -410,12 +410,12 @@ def render_submit_script(
         yaml_path: the run_details yaml the job was generated from (for the run log).
         generated_at: the moment generate_jobs.py started, which filled in {date}/{timestamp}.
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
-        run_package_dir: the quda-laph-run/ folder, which holds the local links to the run logs.
+        run_package_dir: the quda-laph-run/ folder, which holds the local copies of the run logs.
 
     The script creates run_dir (with the relative folders inside it) and the folders of the
     files the job writes when it runs, submits the SLURM job script with sbatch, prints
     JOBID=, RUN_DIR= and RUN_LOG_STUB= (read by run_jobs.py), and then writes the header of
-    the job's run log at <run_log_stub>_time_<ts>_jobid_<id>.log, with links to it in
+    the job's run log at <run_log_stub>_time_<ts>_jobid_<id>.log, with copies of it in
     run_package_dir. Everything known now is rendered here, once, by render_run_log_info();
     the script only adds what is known at submission (job id, time, host, user).
     """
