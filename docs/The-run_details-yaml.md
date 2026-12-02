@@ -41,7 +41,7 @@ paths:                     # home folder, input gauge configurations, output dir
   output_dir: "{homefolder}/run_folders/{ensemble_name}"
   cfg: 2000
   # input_xml_file, submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub
-  # h5_eigenvectors_file, h5_perambulators_file, h5_gen_perambulators_file
+  # h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file, h5_gen_perambulators_file
 
 ensemble:                  # the physics, shared by every job
   name: ens-name
@@ -76,8 +76,8 @@ The yaml is read with PyYAML, which follows yaml 1.1. A few values are not what 
 
 Every path of the yaml may contain placeholders in curly braces, which `generate_jobs.py` fills in. The paths are
 the keys `homefolder`, `gauge_config_file` and `output_dir` of `paths`, the six [job files](#job-files) and the
-three [HDF5 output files](#hdf5-output-files) of `paths`, and the file names and stubs of the jobs:
-`smeared_gauge_file_name`, `smeared_quark_file_stub`, `file_list.file_name_stub`,
+four [HDF5 output files](#hdf5-output-files) of `paths`, and the file names and stubs of the jobs:
+`smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`, `file_list.file_name_stub`,
 `perambulator_file_list.file_name_stub`, `log_file_stub`, `output_file_list.file_name_stub` and
 `input_file_lists[].file_name_stub`.
 
@@ -112,14 +112,16 @@ Where they may be used:
   at another time. These are `paths.gauge_config_file`, the `file_list` of a `checks` task and the
   `input_file_lists` of a `merge` task.
 - `{job}` may only be used in the six [job files](#job-files) of `paths`, which are filled in once per job, and in
-  the three [HDF5 output files](#hdf5-output-files).
+  the four [HDF5 output files](#hdf5-output-files).
 - `{tsrc}` and `{tsnk}` may only be used in the [HDF5 output files](#hdf5-output-files) that are written once per
   source time (`{tsrc}`) or per pair of source and sink time (`{tsrc}` and `{tsnk}`), and there they are required.
 - `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}` and `{job}` each stand for one folder name (or a part of
   a file name). When a path uses one of them, its value may only contain letters, digits, `_`, `.` and `-`. A value
-  that no path uses is not restricted. Note that the default job files use `{ensemble_name}` and `{job}`, and the
-  default HDF5 output files `{ensemble_name}` and `{flavor}`: the ensemble name, the flavor and the job names are
-  only free if all of these are given without them (or, for the HDF5 files, with `h5_conversion: false`).
+  that no path uses is not restricted. Note that the default job files use `{ensemble_name}` and `{job}`, the
+  default HDF5 output files `{ensemble_name}` and `{flavor}`, and the default
+  [LapH eigenvalue file](Job-types.md#the-laph-eigenvalue-file) of `perams` and `gen_perams` jobs `{ensemble_name}`: the ensemble
+  name, the flavor and the job names are only free if all of these are given without them (or, for the HDF5
+  files, with `h5_conversion: false`).
 - Everything else is accepted everywhere.
 
 The paths are checked with the rest of the yaml, before anything is written. Curly braces may only enclose one of
@@ -143,9 +145,10 @@ tools therefore create the folders, and check the inputs, as follows:
 | `paths.gauge_config_file` | the run directory | none: the file must exist. `generate_jobs.py` stops if an absolute one is missing for any config number (also with `--dry-run`). A relative one is not checked. |
 | the paths a `checks` or `merge` job reads | the run directory | none: `generate_jobs.py` warns if the folder of an absolute one does not exist, unless a job of the same yaml writes there |
 | `paths.homefolder` | (must be absolute) | none of its own: it is created as the parent of a folder above (with the default job files, it always is) |
-| the three [HDF5 output files](#hdf5-output-files) | (must be absolute) | the conversion itself, when the job runs: one HDF5 path stands for many folders (one per source time, …) |
+| the four [HDF5 output files](#hdf5-output-files) | (must be absolute) | the conversion itself, when the job runs: one HDF5 path stands for many folders (one per source time, …) |
 
-The paths jobs write to are `smeared_gauge_file_name`, `smeared_quark_file_stub`, the `file_list` and
+The paths jobs write to are `smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`
+(the LapH eigenvalue file, also when its key is left out and its default is used), the `file_list` and
 `perambulator_file_list` of `perams` and `gen_perams` tasks, the `log_file_stub` of `checks` tasks and the
 `output_file_list` of `merge` tasks.
 
@@ -200,7 +203,7 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 | `cfg` | one of the two | A single config number (an integer). |
 | `cfg_range` | one of the two | A range of config numbers, `{min: …, max: …, step: …}` (integers, `step` not 0). |
 | `input_xml_file`, `submit_script_file`, `slurm_job_file`, `slurm_out_file`, `quda_laph_log_file`, `run_log_stub` | no | Where the files of each job go: see [Job files](#job-files). |
-| `h5_eigenvectors_file`, `h5_perambulators_file`, `h5_gen_perambulators_file` | no | Where the HDF5 conversion of the jobs' output goes: see [HDF5 output files](#hdf5-output-files). |
+| `h5_eigenvectors_file`, `h5_eigenvalues_file`, `h5_perambulators_file`, `h5_gen_perambulators_file` | no | Where the HDF5 conversion of the jobs' output goes: see [HDF5 output files](#hdf5-output-files). |
 
 ### Job files
 
@@ -246,26 +249,28 @@ The rules:
 ### HDF5 output files
 
 With `h5_conversion` on (the default), every `perams` and `gen_perams` job converts the binary files it wrote into
-HDF5 files at its end (see [HDF5 conversion](H5-conversion.md)). Three optional keys of `paths` say where they go.
+HDF5 files at its end (see [HDF5 conversion](H5-conversion.md)). Four optional keys of `paths` say where they go.
 Left out, a key gets its default, which is also the only value allowed in [production mode](#production-mode):
 
 | Key | One HDF5 file per | Default |
 | --- | --- | --- |
 | `h5_eigenvectors_file` | config: the LapH eigenvectors | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
+| `h5_eigenvalues_file` | config: the LapH eigenvalues (only with a quda_laph build that saves them, see [Job types](Job-types.md#the-laph-eigenvalue-file)) | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` |
 | `h5_perambulators_file` | config and source time `{tsrc}`: the perambulators | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `h5_gen_perambulators_file` | config, source time `{tsrc}` and sink time `{tsnk}`: the generalized perambulators | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
 
 The rules:
 
 - **Absolute, ending in `.h5`.** Each value must start with `/` or `{homefolder}`, and name an `.h5` file.
-- **One file per config, source time and pair.** `{cfg}` is required in all three, `{tsrc}` in the last two and
+- **One file per config, source time and pair.** `{cfg}` is required in all four, `{tsrc}` in the last two and
   `{tsnk}` in the last one. `{job}` may be added, to give each job its own files.
 - **No two sources for one file.** `generate_jobs.py` stops if two jobs (of any configs of the batch), or two tasks
   of one job, would convert *different* binary file sets into the same HDF5 file, e.g. the same source time
-  computed into two different file lists. Two jobs that convert the same files (the eigenvectors that the `perams`
-  and the `gen_perams` job of a config share) are fine: the second one finds the HDF5 file up to date.
+  computed into two different file lists. Two jobs that convert the same files (the eigenvectors and eigenvalues
+  that the `perams` and the `gen_perams` job of a config share) are fine: the second one finds the HDF5 file up to
+  date.
 - **Used only while a job converts.** With `h5_conversion: false`, or without `perams` and `gen_perams` jobs, the
-  three keys are ignored.
+  four keys are ignored.
 
 The folders are created by the conversion, when the job runs. See [HDF5 conversion](H5-conversion.md#the-hdf5-files)
 for what the files hold.
@@ -300,9 +305,11 @@ is.
 | `paths.output_dir` (the run directories `<output_dir>/cfg<NNNN>/`) | `{homefolder}/run_folders/{ensemble_name}` |
 | `smeared_gauge_file_name` (the smeared gauge field) | `{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` |
 | `smeared_quark_file_stub` (the LapH eigenvectors) | `{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` |
+| `laph_eigenvalues_file_name` (the LapH eigenvalues, one file) | `{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}` |
 | `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators) | `{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}` |
 | `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators) | `{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}` |
 | `paths.h5_eigenvectors_file` (the eigenvectors in HDF5) | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
+| `paths.h5_eigenvalues_file` (the eigenvalues in HDF5) | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.h5_perambulators_file` (the perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.h5_gen_perambulators_file` (the generalized perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
@@ -312,9 +319,10 @@ is.
 | `paths.quda_laph_log_file` (quda_laph's output) | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
 | `paths.run_log_stub` (the run logs) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
 
-The three `h5_*` paths ([HDF5 output files](#hdf5-output-files)) and the last six, the [job files](#job-files),
-have these same paths as their defaults: leave them out of a production yaml, and they are right. The other keys
-have no default, in production or not: write them out, as `run_details/example.yaml` does. The same table is the
+The four `h5_*` paths ([HDF5 output files](#hdf5-output-files)), the last six, the [job files](#job-files), and the
+`laph_eigenvalues_file_name` of the jobs have these same paths as their defaults: leave them out of a production
+yaml, and they are right. The other keys have no default, in production or not: write them out, as
+`run_details/example.yaml` does. The same table is the
 comment at the top of `run_details/example.yaml`. Together, a production home folder looks like this (for ensemble
 `A653`, the `perams` job of config 2000 with source time 12, and a `gen_perams` job with the pair 0 → 12):
 
@@ -323,10 +331,12 @@ comment at the top of `run_details/example.yaml`. Together, a production home fo
 ├── binary_data/A653/                    quda_laph's binary data: <ensemble>/<kind>/cfg<cfg>/<name>_ens<ensemble>_cfg<cfg>
 │   ├── smeared_gauge_field/cfg2000/smeared_gauge_field_ensA653_cfg2000
 │   ├── eigenvectors/cfg2000/eigenvector_ensA653_cfg2000…
+│   ├── eigenvalues/cfg2000/eigenvalue_ensA653_cfg2000
 │   ├── perambulators/cfg2000/perambulator_ud_ensA653_cfg2000.<n>
 │   └── gen_perambulators/cfg2000/gen_perambulator_ud_ensA653_cfg2000.<n>
 ├── h5_data/A653/                        the same data in HDF5 (docs/H5-conversion.md)
 │   ├── eigenvectors/cfg2000/eigenvector_ensA653_cfg2000.h5
+│   ├── eigenvalues/cfg2000/eigenvalue_ensA653_cfg2000.h5
 │   ├── perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
 │   └── gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5
 ├── run_folders/A653/cfg2000/            the run directory: the jobs' working directory
@@ -344,7 +354,8 @@ the quark flavor (`{flavor}`, from `ensemble.action.flavor`: another flavor is a
 HDF5 files, the source time (and the sink time) as folders `tsrc<t>/` (`tsnk<t>/`). Inside a file are the sink or
 insertion times, the eigenvector and spin indices and the Dirac matrices, and every (generalized) perambulator data
 set ends in the axes (times, Nev, Nev, 4, 4): see [HDF5 conversion](H5-conversion.md#paths-and-axes). The smeared
-gauge field and the LapH eigenvectors do not depend on the quark action, so their names have no flavor.
+gauge field and the LapH eigenvectors and eigenvalues do not depend on the quark action, so their names have no
+flavor.
 
 The data repeats the ensemble, the config number (and the flavor, source and sink time) in its file names, so that
 a file still says what it holds once it is copied out of its folder. Note that the config folders of the data use
@@ -379,7 +390,9 @@ flavor in the perambulators' names, and the even older ones (with the file names
 found through these paths, files already written under earlier paths are not reused: move them to the new paths
 (the HDF5 files are converted again anyway, since the generalized perambulators changed their axis order), or
 compute them again. Note that a `gen_perams` job reuses the smeared gauge field and the eigenvectors of a `perams`
-job only when it finds them at its own paths.
+job only when it finds them at its own paths. Eigenvectors computed before the eigenvalues were saved have no
+eigenvalue file: quda_laph writes it only when it computes the eigenvectors (see
+[Job types](Job-types.md#the-laph-eigenvalue-file)).
 
 ### The same layout outside production
 
@@ -404,13 +417,15 @@ same name as the project folder on scratch, `/p/scratch/<project>`, as is usual 
 
 The layout is defined in one place: the table `PRODUCTION_LAYOUT` at the top of
 `quda-laph-run/scripts/path_policy.py`, with the allowed job types in `PRODUCTION_JOB_TYPES` next to it. The keys
-of the table name what the files hold (`homefolder`, `run_dirs`, `smeared_gauge`, `eigenvectors`,
-`perambulators`, `gen_perambulators`, `h5_eigenvectors`, `h5_perambulators`, `h5_gen_perambulators`, and
+of the table name what the files hold (`homefolder`, `run_dirs`, `smeared_gauge`, `eigenvectors`, `eigenvalues`,
+`perambulators`, `gen_perambulators`, `h5_eigenvectors`, `h5_eigenvalues`, `h5_perambulators`,
+`h5_gen_perambulators`, and
 `input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`, `run_log` for the job files); which yaml
 key holds what is listed in `PATHS_FIELDS`, `H5_FIELDS`, `JOB_FILE_FIELDS` and `JOB_PATH_FIELDS`, in the same file.
 
-- To move a kind of file, edit its string in `PRODUCTION_LAYOUT`. For a job file or an HDF5 output file, this also
-  moves the files of every yaml that leaves its key out, production or not, since the table is also their default.
+- To move a kind of file, edit its string in `PRODUCTION_LAYOUT`. For a job file, an HDF5 output file or the LapH
+  eigenvalue file, this also moves the files of every yaml that leaves its key out, production or not, since the
+  table is also their default.
 - A new path key that `perams` or `gen_perams` jobs write needs an entry for its content too: every path a
   production job writes is fixed, and a test fails as long as one is not.
 
@@ -553,6 +568,9 @@ The checks cover:
 - for every job: its type, its `slurm` block, and its task blocks (see [Job types](Job-types.md#perams-jobs));
 - that generalized perambulator stubs differ from ordinary ones (see
   [Generalized perambulators](Generalized-perambulators.md#rules));
+- that the LapH eigenvalue file of each `perams` and `gen_perams` job is neither its smeared gauge file nor one of
+  its eigenvector files, and is shared by the jobs that share the eigenvector stub (see
+  [Job types](Job-types.md#the-laph-eigenvalue-file));
 - that job names are unique;
 - the config numbers, `cfg`/`cfg_range` or the command-line override.
 

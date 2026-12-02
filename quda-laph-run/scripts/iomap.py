@@ -1,6 +1,6 @@
-"""Read quda_laph's binary "IOMap" files: the eigenvectors, perambulators and generalized perambulators.
+"""Read quda_laph's binary "IOMap" files: the eigenvectors, eigenvalues, perambulators and generalized perambulators.
 
-quda_laph writes all three kinds of binary output in one container format, IOMap (quda_laph's io_map.h and
+quda_laph writes all four kinds of binary output in one container format, IOMap (quda_laph's io_map.h and
 io_fm_handler.cc). This module reads that container with plain positioned reads (os.pread / os.preadv), so that
 many processes can read different parts of the same files at the same time without sharing a file position.
 
@@ -23,23 +23,28 @@ The container, byte by byte (all integers little-endian; offsets are absolute by
     33+map   the map     uint64 nrec | uint64 keysize | nrec keys (keysize bytes each, uint32 words) |
                          nrec uint64 record positions (relative to byte 33) | [uint32 checksum] | 'E'
 
-The record VALUES of the three kinds:
+The record VALUES of the four kinds:
   - perambulators ("Laph--QuarkPeramb") and generalized perambulators ("Laph--QuarkGenPeramb"): a vector over the
     SINK LapH eigenvector n, written as int32 nev followed by nev complex128 numbers (two float64: real, imaginary),
     so size = 4 + 16*nev;
   - eigenvectors ("Laph--SmearedQuarkLevelFile"): a whole lattice field, 6 x uint32 (4, Nx, Ny, Nz, Nt,
     bytes_per_site) followed by the field, site by site in lexicographic order x + Nx*(y + Ny*(z + Nz*t)) with the 3
-    colours innermost, complex128 (48 bytes per site) or complex64 (24 bytes per site).
+    colours innermost, complex128 (48 bytes per site) or complex64 (24 bytes per site);
+  - eigenvalues ("Laph--SmearedQuarkEigenvalues", quda_laph commit 54bb727 or later): a std::vector<double> over
+    the time slice t, written as int32 T followed by T float64 numbers lambda_k(0) ... lambda_k(T-1), the
+    eigenvalues of -Laplacian of level k (lattice units), so size = 4 + 8*T. ONE file holds all levels.
 
 The record KEYS (uint32 words):
   - perambulator, one word: bits 0-1 = sink spin - 1, bits 2-16 = sink time, bits 17-31 = source eigenvector k;
   - generalized perambulator, two words: word 0 as above but with the INSERTION time in bits 2-16, word 1 = the
     index g of the inserted Dirac matrix in the header's <InsertionGammas> list;
-  - eigenvector, one word: the level (eigenvector number), which is also the file's suffix.
+  - eigenvector, one word: the level (eigenvector number), which is also the file's suffix;
+  - eigenvalue, one word: the level k; the file has one record per level, k = 0 .. nev-1.
 
 Which file holds what is written in each file's XML header, under <FileKey> (perambulators: SourceTime and
-SourceSpin; generalized: SourceTime, SinkTime and SourceSpin) or <Level> (eigenvectors). The numeric suffix of a
-perambulator file (<stub>.<n>) says nothing about its content: quda_laph takes the lowest free number.
+SourceSpin; generalized: SourceTime, SinkTime and SourceSpin) or <Level> (eigenvectors); the eigenvalue file's
+header <LaphEigenvalues> has the infos of the gauge configuration and the smearing, but no key. The numeric
+suffix of a perambulator file (<stub>.<n>) says nothing about its content: quda_laph takes the lowest free number.
 """
 
 import os
@@ -50,10 +55,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# The file IDs (bytes 1..32 of the file, without the padding) of the three kinds of file.
+# The file IDs (bytes 1..32 of the file, without the padding) of the four kinds of file.
 PERAMB_FILE_ID = "Laph--QuarkPeramb"
 GEN_PERAMB_FILE_ID = "Laph--QuarkGenPeramb"
 EIGVEC_FILE_ID = "Laph--SmearedQuarkLevelFile"
+EIGVAL_FILE_ID = "Laph--SmearedQuarkEigenvalues"  # laph_eigvals_file_id in quda_laph's quark_smearing_handler.cc
 
 # Byte 33: every position stored in the file (the map start, the record positions) is relative to it.
 POSITION_BASE = 33
@@ -183,7 +189,8 @@ class IOMapFile:
     has_checksums  True if a uint32 checksum follows every record and the map (flag 'Y')
     map_offset     ABSOLUTE position of the map (33 + the stored, relative map start)
     nrec           number of records
-    keysize        bytes per key (4 for perambulators and eigenvectors, 8 for generalized perambulators)
+    keysize        bytes per key (4 for perambulators, eigenvectors and eigenvalues, 8 for generalized
+                   perambulators)
     file_size      size of the file in bytes
     mtime_ns       its last modification time, in nanoseconds. Together with file_size it changes whenever
                    quda_laph adds records, which is how the converter notices that an h5 file is out of date.
@@ -488,6 +495,58 @@ def read_vector_records(
             # The values go back to the caller's order: order[i] is where sorted record i came from.
             values[order[first + chunk_first : first + chunk_stop]] = records["values"]
     return values, bytes_read
+
+
+def eigenvalue_record_dtype(nt: int, has_checksums: bool) -> np.dtype:
+    """The numpy structured dtype of one record of the LapH eigenvalue file, from its size field on.
+
+    uint64 size | int32 count (= T) | T float64 eigenvalues lambda_k(0..T-1) | [uint32 checksum]: quda_laph's
+    serialization of a std::vector<double> (as for the complex vectors of vector_record_dtype(), with real numbers).
+    """
+    fields = [("size", "<u8"), ("count", "<i4"), ("values", "<f8", (nt,))]
+    if has_checksums:
+        fields.append(("checksum", "<u4"))
+    return np.dtype(fields)
+
+
+def read_eigenvalue_records(fd: int, info: IOMapFile, positions: np.ndarray, nt: int):
+    """Read the records of the LapH eigenvalue file at the absolute `positions`; return (values, bytes_read).
+
+    values      float64 numpy array of shape (len(positions), nt): values[i] holds lambda_k(t) for t = 0 .. nt-1 of the
+                record at positions[i] (same order as `positions`; its level k is the key of that record)
+    bytes_read  how many bytes were read from the file
+
+    The whole file is small (nev x T doubles, about 1 MB for nev = 768 and T = 192), so the stretch from the first to
+    the last record is read with ONE pread, and each record is decoded from it with the structured dtype of
+    eigenvalue_record_dtype(). Every record's size and count fields must say T float64 numbers; raises IOMapError
+    otherwise (a file of another lattice, or a damaged one), or if two records overlap.
+    """
+    count = len(positions)
+    values = np.empty((count, nt), dtype=np.float64)
+    if count == 0:
+        return values, 0
+    record_dtype = eigenvalue_record_dtype(nt, info.has_checksums)
+    record_size = record_dtype.itemsize
+    sorted_positions = np.sort(positions)
+    if np.any(np.diff(sorted_positions) < record_size):
+        raise IOMapError(f"{info.path}: two records overlap - the map is damaged, or the records hold fewer than {nt} "
+                         "numbers")  # fmt: skip
+    start = int(sorted_positions[0])
+    length = int(sorted_positions[-1]) + record_size - start
+    if start + length > info.map_offset:
+        raise IOMapError(f"{info.path}: a record of {nt} numbers runs into the record map - the file does not hold "
+                         f"{nt} time slices, or it is damaged")  # fmt: skip
+    buffer = pread_exact(fd, length, start, info.path)
+    for i, position in enumerate(positions.tolist()):
+        # np.frombuffer(..., count=1, offset=...) views one record of the buffer as the structured dtype (no copy).
+        record = np.frombuffer(buffer, dtype=record_dtype, count=1, offset=int(position) - start)[0]
+        if int(record["size"]) != 4 + 8 * nt or int(record["count"]) != nt:
+            raise IOMapError(
+                f"{info.path}: a record holds {int(record['count'])} numbers (size field {int(record['size'])}), not "
+                f"{nt} - the eigenvalue file does not match the lattice's time extent, or it is damaged"
+            )
+        values[i] = record["values"]
+    return values, length
 
 
 @dataclass

@@ -45,6 +45,7 @@
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>eig vals/ev_7&amp;&lt;&gt;</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>300</MaxIterations>
@@ -266,7 +267,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "peramsMG_cfg0007",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 1,
+ "manifest_version": 2,
  "nev": 16,
  "quda_laph_log": "/fake/scratch/edge/log \"q\"/peramsMG-7.log",
  "remove_gamma4": true,
@@ -277,6 +278,12 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "output": "/fake/scratch/edge home/h5 data/eig & vec/peramsMG_cfg7.h5",
    "required": true,
    "stub": "/fake/scratch/edge/20260101/cfg0007/sq_7"
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/fake/scratch/edge home/h5 data/eig & val/peramsMG_cfg7.h5",
+   "required": false,
+   "stub": "/fake/scratch/edge/20260101/cfg0007/eig vals/ev_7&<>"
   },
   {
    "kind": "perambulators",
@@ -326,6 +333,7 @@ set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
 mkdir -p /fake/scratch/edge/20260101/cfg0007
+mkdir -p '/fake/scratch/edge/20260101/cfg0007/eig vals'
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
 mkdir -p '/fake/scratch/edge/log "q"'
@@ -428,10 +436,12 @@ paths.homefolder                                       : /fake/scratch/edge home
 paths.gauge_config_file                                : /fake/cfgs/run A&B/cfg_7.lime
 paths.output_dir                                       : /fake/scratch/edge/20260101
 paths.h5_eigenvectors_file                             : /fake/scratch/edge home/h5 data/eig & vec/peramsMG_cfg7.h5
+paths.h5_eigenvalues_file                              : /fake/scratch/edge home/h5 data/eig & val/peramsMG_cfg7.h5
 paths.h5_perambulators_file                            : /fake/scratch/edge/h5 'q' $HOME/peram_t{tsrc:02d}_cfg007.h5
 paths.h5_gen_perambulators_file                        : /fake/scratch/edge home/h5 data/gen "x"/{tsrc}-{tsnk}/cfg7.h5
 jobs[0].smeared_gauge_file_name                        : /fake/scratch/edge/20260101/cfg0007/sg_7&<>
 jobs[0].smeared_quark_file_stub                        : /fake/scratch/edge/20260101/cfg0007/sq_7
+jobs[0].laph_eigenvalues_file_name                     : /fake/scratch/edge/20260101/cfg0007/eig vals/ev_7&<>
 jobs[0].perambulator_tasks[0].file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
 jobs[0].perambulator_tasks[1].file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
 ======================================================================
@@ -514,6 +524,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>sq_7</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>eig vals/ev_7&amp;&lt;&gt;</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>300</MaxIterations>
@@ -734,7 +745,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0007",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 1,
+ "manifest_version": 2,
  "nev": 16,
  "quda_laph_log": "/fake/scratch/edge/log \"q\"/gen_perams-7.log",
  "remove_gamma4": true,
@@ -745,6 +756,12 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "output": "/fake/scratch/edge home/h5 data/eig & vec/gen_perams_cfg7.h5",
    "required": true,
    "stub": "/fake/scratch/edge/20260101/cfg0007/sq_7"
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/fake/scratch/edge home/h5 data/eig & val/gen_perams_cfg7.h5",
+   "required": false,
+   "stub": "/fake/scratch/edge/20260101/cfg0007/eig vals/ev_7&<>"
   },
   {
    "kind": "perambulators",
@@ -831,6 +848,7 @@ set -euo pipefail
 
 # The run directory (the job's working directory) and the folders of its relative paths.
 mkdir -p /fake/scratch/edge/20260101/cfg0007
+mkdir -p '/fake/scratch/edge/20260101/cfg0007/eig vals'
 mkdir -p '/fake/scratch/edge/20260101/cfg0007/smeared gauge/20260101_123045'
 # The folders of the files written while the job runs: SLURM cannot start a job whose --output
 # folder is missing. generate_jobs.py made them; making them again covers a clean-up since then.
@@ -933,10 +951,12 @@ paths.homefolder                                                        : /fake/
 paths.gauge_config_file                                                 : /fake/cfgs/run A&B/cfg_7.lime
 paths.output_dir                                                        : /fake/scratch/edge/20260101
 paths.h5_eigenvectors_file                                              : /fake/scratch/edge home/h5 data/eig & vec/gen_perams_cfg7.h5
+paths.h5_eigenvalues_file                                               : /fake/scratch/edge home/h5 data/eig & val/gen_perams_cfg7.h5
 paths.h5_perambulators_file                                             : /fake/scratch/edge/h5 'q' $HOME/peram_t{tsrc:02d}_cfg007.h5
 paths.h5_gen_perambulators_file                                         : /fake/scratch/edge home/h5 data/gen "x"/{tsrc}-{tsnk}/cfg7.h5
 jobs[1].smeared_gauge_file_name                                         : /fake/scratch/edge/20260101/cfg0007/smeared gauge/20260101_123045/sg_7
 jobs[1].smeared_quark_file_stub                                         : /fake/scratch/edge/20260101/cfg0007/sq_7
+jobs[1].laph_eigenvalues_file_name                                      : /fake/scratch/edge/20260101/cfg0007/eig vals/ev_7&<>
 jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /fake/scratch/edge/20260101/cfg0007/gp_7
 jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /fake/scratch/edge/20260101/cfg0007/pp_7
 jobs[1].gen_perambulator_tasks[1].file_list.file_name_stub              : /fake/scratch/edge/20260101/cfg0007/gp2_7

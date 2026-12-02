@@ -29,9 +29,9 @@ Where the files come from (exactly one of these):
                       manifest of the job's HDF5 conversion (its "Manifest   :" line); the manifest lists the job's
                       HDF5 files
     --manifest FILE   that manifest directly (what the job itself uses); --jobid then only names the PDFs
-    --h5-dir DIR      every perambulator HDF5 file below DIR (searched recursively; generalized perambulators and
-                      eigenvectors are skipped). The PDFs are named after --jobid if given, else after the job that
-                      wrote each file (its attribute slurm_job_id)
+    --h5-dir DIR      every perambulator HDF5 file below DIR (searched recursively; generalized perambulators,
+                      eigenvectors and eigenvalues are skipped). The PDFs are named after --jobid if given, else
+                      after the job that wrote each file (its attribute slurm_job_id)
 
 Exit status: 0 = every file plotted and every check passed, 1 = some file could not be analysed, is missing, or
 failed a check, 2 = the analysis could not run at all (no run log, no manifest, no perambulator file).
@@ -282,9 +282,9 @@ def candidates_from_manifest(manifest_path: Path, prefix: Optional[str]) -> list
     """Return the perambulator files a job's manifest lists, as Candidates.
 
     The manifest (scripts/h5_manifest.py) is JSON: its "units" are the HDF5 files of the job, each with its "kind"
-    and its "output" path. Only the units of kind "perambulators" are kept: the eigenvectors are not needed (the
-    pion elemental is trivial, see the module docstring) and the generalized perambulators belong to three-point
-    functions.
+    and its "output" path. Only the units of kind "perambulators" are kept: the eigenvectors and eigenvalues are
+    not needed (the pion elemental is trivial, see the module docstring) and the generalized perambulators belong
+    to three-point functions.
     """
     try:
         manifest = json.loads(manifest_path.read_text())

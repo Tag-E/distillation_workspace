@@ -36,6 +36,13 @@ the newest input, so a build of the task is also probed for one literal per chan
 The LAPH_QUARK_PERAMBULATORS task of 'perams' jobs needs no such probe: every build (develop,
 ccmake_compat and the private branches) computes all source eigenvectors when no index tag is
 given, and a build without testing mode ignores <TestingMode> and computes any subset anyway.
+
+One more probe concerns the SMEAR_QUARK_FIELD task of both 'perams' and 'gen_perams' jobs: since
+quda_laph commit 54bb727 (on the same private branch) it can write the LapH eigenvalues into a
+binary file named by the optional tag <LaphEigenvaluesFileName>. Every other build ignores that tag
+without a word (quda_laph only reads the tags it knows), so it would never write the file that the
+HDF5 conversion then looks for. generate_jobs.py therefore asks supports_laph_eigenvalues() and
+writes the tag only for a build that reads it (see that function, and docs/Build-variant-detection.md).
 """
 
 import os
@@ -254,6 +261,29 @@ _EXTRA_TASK_LAYOUT_PROBES = {
         ),
     ),
 }
+
+
+# The SMEAR_QUARK_FIELD tag that names the file of the LapH eigenvalues (quda_laph commit 54bb727, "Save the LapH
+# eigenvalues to a binary file"). The tag is in the binary as the argument of xml_tag_count() and xmlreadif() in
+# doSmearQuarkField() - std::string constructions, the case _literal_probe() describes - and inside many messages of
+# that version (e.g. "SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once"). Its first 16
+# bytes, "LaphEigenvaluesF", occur in no other version: checked with git grep on every branch of the quda_laph
+# checkout and its remotes (develop, ccmake_compat, main, private-work, upstream/sc25, upstream/sparse_grid, ...) and
+# on 54bb727^, the commit before it, with 0 hits each. So a build that lacks them ignores the tag.
+LAPH_EIGENVALUES_TAG = "LaphEigenvaluesFileName"
+
+
+def supports_laph_eigenvalues(exec_path: Path) -> bool:
+    """Return True if the quda_laph binary at `exec_path` can write the LapH eigenvalues to a file.
+
+    That is the case from quda_laph commit 54bb727 on, whose SMEAR_QUARK_FIELD task reads <LaphEigenvaluesFileName>
+    (see LAPH_EIGENVALUES_TAG for why its literal is a reliable sign). Every earlier build, and both upstream branches,
+    silently ignore the tag and write no eigenvalue file. Never exits: generate_jobs.py decides what to do with the
+    answer (write the tag; or leave it out with a warning; or, in production, refuse - see its eigenvalue_support()).
+    Like the probes of require_task_supported(), it does not depend on the schema variant, so --variant does not
+    change it.
+    """
+    return binary_contains(exec_path, LAPH_EIGENVALUES_TAG)
 
 
 def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:

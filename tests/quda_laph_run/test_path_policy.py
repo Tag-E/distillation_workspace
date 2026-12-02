@@ -84,6 +84,7 @@ FULL_GEN_STUB = ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name
 # production.yaml's jobs: [0] perams, [1] gen_perams.
 PROD_SMEARED_GAUGE = ("jobs", 0, "smeared_gauge_file_name")
 PROD_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
+PROD_EIGVALS = ("jobs", 0, "laph_eigenvalues_file_name")  # left out in production.yaml: its default is used
 PROD_PERAMS_STUB = ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub")
 PROD_GEN_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
 PROD_GEN_ORDINARY_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub")
@@ -306,6 +307,21 @@ class ComponentValuesTest(unittest.TestCase, CheckMixin):
             f"ensemble.name 'ens/one' is used in a path ({{ensemble_name}}, e.g. by {label_of(FULL_PERAMS_EIGVECS)})",
         )
 
+    def test_the_default_eigenvalue_file_uses_the_ensemble_name(self):
+        # edge.yaml's ensemble name is no folder name, so it gives every path that would use it - the job files, the
+        # HDF5 paths and the LapH eigenvalue file of both jobs. Left out, the eigenvalue file takes its default,
+        # which uses {ensemble_name}: refused, with a message naming the default as the user.
+        config = load_fixture("edge")
+        self.assert_valid(copy.deepcopy(config))
+        for job in (0, 1):
+            del config["jobs"][job]["laph_eigenvalues_file_name"]
+        name = config["ensemble"]["name"]
+        self.assert_refused(
+            config,
+            f"ensemble.name {name!r} is used in a path ({{ensemble_name}}, e.g. by "
+            "jobs[0].laph_eigenvalues_file_name (its default))",
+        )
+
     def test_flavor_used_in_a_path_must_be_a_folder_name(self):
         # {flavor} is ensemble.action.flavor. full.yaml leaves h5_gen_perambulators_file out, and its default uses
         # {flavor} (in the file name): a flavor "u/d" would add a folder level there, so it is refused ...
@@ -381,6 +397,11 @@ class ProductionTest(unittest.TestCase, CheckMixin):
             (PROD_GEN_ORDINARY_STUB, "perambs_{cfg}", "perambulators"),
             # Same path, but {cfg} written with a format spec: production wants {cfg} exactly as in the layout.
             (PROD_EIGVECS, f"{data}/eigenvectors/cfg{{cfg:04d}}/eigenvector{tag}", "eigenvectors"),
+            # The LapH eigenvalue file (optional key, but fixed in production like the others): in the eigenvector
+            # folder, relative, and named like the eigenvectors.
+            (PROD_EIGVALS, f"{data}/eigenvectors/cfg{{cfg}}/eigenvalue{tag}", "eigenvalues"),
+            (PROD_EIGVALS, "eigenvalues_{cfg}", "eigenvalues"),
+            (PROD_EIGVALS, f"{data}/eigenvalues/cfg{{cfg}}/eigenvector{tag}", "eigenvalues"),
         ]  # fmt: skip
         for location, value, content in cases:
             with self.subTest(location=label_of(location), value=value):
@@ -629,6 +650,28 @@ class ResolveTest(unittest.TestCase):
         # Without a generation time (the yaml checks), the clock placeholders stay as written.
         self.assertEqual(path_policy.placeholder_values(config)["homefolder"], "/h/doe1/{date}")
 
+    def test_the_eigenvalue_file_defaults_to_the_layout(self):
+        # production.yaml's perams job leaves laph_eigenvalues_file_name out: the production layout's path is used,
+        # written into the resolved copy only (so that the template finds it), and its folder is created.
+        config = load_fixture("production")
+        self.assertNotIn("laph_eigenvalues_file_name", config["jobs"][0])
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 100, GENERATED_AT, where="jobs[0]")
+        expected = "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+        self.assertEqual(resolved.job["laph_eigenvalues_file_name"], expected)
+        self.assertNotIn("laph_eigenvalues_file_name", config["jobs"][0])  # the loaded yaml is not changed
+        self.assertIn(os.path.dirname(expected), resolved.written_absolute_dirs)
+        # The field says it is the default, as a left-out job file does.
+        (field,) = [f for f in path_policy.iter_job_path_fields(config["jobs"][0], "jobs[0]")
+                    if f.spec.content == "eigenvalues"]  # fmt: skip
+        self.assertTrue(field.is_default)
+        self.assertEqual(field.description, "jobs[0].laph_eigenvalues_file_name (its default)")
+        self.assertEqual(field.value, path_policy.PRODUCTION_LAYOUT["eigenvalues"])
+        # Written out (as by the gen_perams job), it is not a default; relative, its folder goes into the run directory.
+        edge = load_fixture("edge")
+        resolved = path_policy.resolve_job(edge, edge["jobs"][0], 7, GENERATED_AT, where="jobs[0]")
+        self.assertEqual(resolved.job["laph_eigenvalues_file_name"], "eig vals/ev_7&<>")
+        self.assertIn("eig vals", resolved.written_relative_dirs)
+
     def test_resolve_job_fills_copies_and_sorts_the_folders(self):
         config = load_fixture("full")
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
@@ -867,6 +910,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
         # The gen_perams job shares the eigenvectors (as real yamls do): both jobs convert them into one HDF5 file.
         set_at(config, ("jobs", 3, "smeared_quark_file_stub"), "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
+        # The LapH eigenvalue file of both jobs (they share the eigenvector stub, so they must share it too):
+        # absolute, with a folder that generate_jobs.py must create (quda_laph does not).
+        for job in (1, 3):
+            set_at(config, ("jobs", job, "laph_eigenvalues_file_name"), "{homefolder}/eigvals/{cfg}/eigenvalues")
         set_at(config, FULL_PERAMS_STUB, "{homefolder}/perambs/{cfg}/perambs_{timestamp}")
         # The perams job's second task computes the same source times (8, 12): it must write the same file list,
         # or the HDF5 conversion would have to write one HDF5 file per source time from two file lists, which
@@ -877,10 +924,13 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))  # read, missing
         return config
 
-    def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: str = None):
+    def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: str = None,
+                 eigenvalues: bool = True):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 
         `answer` is what the overwrite question gets typed in (None: the question must not be asked).
+        `eigenvalues` is what the probe of the (mocked) quda_laph build answers: whether it reads
+        <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()).
         """
         quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
         argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
@@ -898,6 +948,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                 mock.patch.object(generate_jobs.repo_paths, "require_quda_laph_built", return_value=quda_exec), \
                 mock.patch.object(generate_jobs.repo_paths, "detect_schema_variant", return_value="develop"), \
                 mock.patch.object(generate_jobs.repo_paths, "require_task_supported", return_value=None), \
+                mock.patch.object(generate_jobs.repo_paths, "supports_laph_eigenvalues", return_value=eigenvalues), \
                 mock.patch.object(generate_jobs, "datetime") as fake_datetime, \
                 mock.patch("getpass.getuser", return_value=login), \
                 mock.patch("builtins.input", side_effect=fake_input), \
@@ -925,7 +976,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
 
         # Folders of the job files (by default one per kind, under the home folder), of the absolute paths jobs
         # write to, and output_dir: created.
-        folders = ["runs/20260101", "eig/ens-name/2000", "eig/ens-name/2004", "perambs/2000", "perambs/2004"]
+        folders = ["runs/20260101", "eig/ens-name/2000", "eig/ens-name/2004", "perambs/2000", "perambs/2004",
+                   "eigvals/2000", "eigvals/2004"]  # fmt: skip
         folders += [f"{kind}/ens-name" for kind in
                     ("input_xml", "submit_script", "slurm_job", "slurm_out", "quda_laph_log", "run_logs")]  # fmt: skip
         for folder in folders:
@@ -956,6 +1008,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         xml_text = xml.read_text()
         self.assertIn(f"<SmearedQuarkFileStub>{self.home}/eig/ens-name/2000/eigenvector</SmearedQuarkFileStub>",
                       xml_text)  # fmt: skip
+        # The build reads <LaphEigenvaluesFileName> (the probe is mocked to say so): the tag is there.
+        self.assertIn(f"<LaphEigenvaluesFileName>{self.home}/eigvals/2000/eigenvalues</LaphEigenvaluesFileName>",
+                      xml_text)  # fmt: skip
+        self.assertIn("LapH eigenvalues: saved by the perams/gen_perams jobs", stdout)
         self.assertIn(f"<FileNameStub>{self.home}/perambs/2000/perambs_20260101_123045</FileNameStub>", xml_text)
         self.assertNotIn("{", xml_text)
         slurm_text = slurm_job.read_text()
@@ -989,6 +1045,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertTrue(content.endswith("=" * 70 + "\n"))
         for path in (xml, slurm_job, submit, run_dir, local_copy, self.tmp / "most_recent_run_log.log",
                      self.home / "eig" / "ens-name" / "2000" / "eigenvector", run_dir / "smeared gauge" / "2000" / "sg",
+                     self.home / "eigvals" / "2000" / "eigenvalues",
                      self.tmp / "cfgs" / "cfg_2000.lime"):  # fmt: skip
             self.assertIn(f" : {path}", content)
 
@@ -1102,6 +1159,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # The paths production.yaml spells out in full (with /p/scratch/...) are written with {homefolder} here.
         for location, content in ((("jobs", 1, "smeared_gauge_file_name"), "smeared_gauge"),
                                   (("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
+                                  (("jobs", 1, "laph_eigenvalues_file_name"), "eigenvalues"),
                                   (PROD_GEN_ORDINARY_STUB, "perambulators"),
                                   (("paths", "input_xml_file"), "input_xml"),
                                   (("paths", "h5_perambulators_file"), "h5_perambulators")):  # fmt: skip
@@ -1118,6 +1176,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # binary data, one per ensemble, kind and config number.
         for folder in ("run_folders/A653", "binary_data/A653/smeared_gauge_field/cfg100",
                        "binary_data/A653/eigenvectors/cfg100", "binary_data/A653/perambulators/cfg104",
+                       "binary_data/A653/eigenvalues/cfg100", "binary_data/A653/eigenvalues/cfg104",
                        "binary_data/A653/gen_perambulators/cfg100"):  # fmt: skip
             self.assertTrue((home / folder).is_dir(), folder)
         for path in ("input_xml/A653/cfg100_perams_input_xml.xml",
@@ -1139,6 +1198,49 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn(f"{home}/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100", xml)
         self.assertFalse((home / "h5_data").exists())
         self.assertIn("H5 conversion: on - ", stdout)
+        # The LapH eigenvalue file: the perams job leaves the key out, so the layout's default is used.
+        xml = (home / "input_xml/A653/cfg100_perams_input_xml.xml").read_text()
+        self.assertIn(f"<LaphEigenvaluesFileName>{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+                      "</LaphEigenvaluesFileName>", xml)  # fmt: skip
+        self.assertIn(f'"output": "{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"', script)
+
+    def test_production_refuses_a_build_without_eigenvalues(self):
+        # production.yaml, as in test_production_run (only the folders it may create are moved into the temporary
+        # folder), with a quda_laph build that cannot write the LapH eigenvalues: refused before anything is written.
+        layout_home = str(self.tmp / "scratch" / "{account}" / "{userid}" / "production")
+        config = load_fixture("production")
+        set_at(config, ("paths", "homefolder"), layout_home)
+        set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "{ensemble_name}_{cfg}.lime"))
+        for location, content in ((("jobs", 1, "smeared_gauge_file_name"), "smeared_gauge"),
+                                  (("jobs", 1, "smeared_quark_file_stub"), "eigenvectors"),
+                                  (("jobs", 1, "laph_eigenvalues_file_name"), "eigenvalues"),
+                                  (PROD_GEN_ORDINARY_STUB, "perambulators"),
+                                  (("paths", "input_xml_file"), "input_xml"),
+                                  (("paths", "h5_perambulators_file"), "h5_perambulators")):  # fmt: skip
+            set_at(config, location, path_policy.PRODUCTION_LAYOUT[content])
+        with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"homefolder": layout_home}):
+            stdout, stderr, status = self.run_main(self.write_yaml(config), eigenvalues=False)
+        self.assertEqual(status, 1)
+        self.assertIn("paths.production is true, but this quda_laph build cannot save the LapH eigenvalues", stderr)
+        self.assertIn("commit 54bb727", stderr)
+        self.assertFalse((self.tmp / "scratch").exists())  # nothing was created
+        self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_a_build_without_eigenvalues_gets_jobs_without_them(self):
+        # Outside production, a quda_laph build that cannot write the LapH eigenvalues (one before commit 54bb727,
+        # or an upstream branch) still gets its jobs: with a warning, without <LaphEigenvaluesFileName> (the build
+        # would ignore it) and without an eigenvalue unit in the HDF5 conversion (it would never find the file).
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), eigenvalues=False)
+        self.assertIsNone(status, stderr)
+        self.assertIn("Warning: this quda_laph build cannot save the LapH eigenvalues", stderr)
+        self.assertNotIn("LapH eigenvalues: saved", stdout)
+        for job in ("perams", "gen_perams"):
+            xml = (self.home / "input_xml" / "ens-name" / f"cfg2000_{job}_input_xml.xml").read_text()
+            self.assertIn("<SmearedQuarkFileStub>", xml)
+            self.assertNotIn("LaphEigenvaluesFileName", xml)
+            script = (self.home / "slurm_job" / "ens-name" / f"cfg2000_{job}_slurm_job.sh").read_text()
+            self.assertIn('"kind": "eigenvectors"', script)
+            self.assertNotIn('"kind": "eigenvalues"', script)
 
 
 # ---------------------------------------------------------------------------

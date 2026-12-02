@@ -10,11 +10,12 @@
 # placeholders as here, or spelled out in full (the same file either way, e.g.
 # /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
 # allowed, testing_mode must be false, and h5_conversion true.
-# The six job files (paths.input_xml_file ... paths.run_log_stub) and the three HDF5 files
-# (paths.h5_eigenvectors_file ... paths.h5_gen_perambulators_file) also get these paths as their
-# DEFAULTS whenever their key is left out - in production or not. The other keys are required:
-# write them out, as the jobs of this file do. {job} is the job's `name`, or its type when it has
-# none; the other placeholders are explained in `paths` below.
+# The six job files (paths.input_xml_file ... paths.run_log_stub), the four HDF5 files
+# (paths.h5_eigenvectors_file ... paths.h5_gen_perambulators_file) and the LapH eigenvalue file of
+# perams and gen_perams jobs (laph_eigenvalues_file_name) also get these paths as their DEFAULTS
+# whenever their key is left out - in production or not. The other keys are required: write them
+# out, as the jobs of this file do. {job} is the job's `name`, or its type when it has none; the
+# other placeholders are explained in `paths` below.
 #
 # paths.homefolder:
 #     /p/scratch/{account}/{userid}/production
@@ -24,6 +25,8 @@
 #     {homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}
 # smeared_quark_file_stub of perams and gen_perams jobs (the LapH eigenvectors):
 #     {homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}
+# laph_eigenvalues_file_name of perams and gen_perams jobs (the LapH eigenvalues, one file per config):
+#     {homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}
 # file_list.file_name_stub of perams tasks, perambulator_file_list.file_name_stub of gen_perams tasks
 # (the ordinary perambulators):
 #     {homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}
@@ -31,6 +34,8 @@
 #     {homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}
 # paths.h5_eigenvectors_file (the HDF5 conversion of the eigenvectors, one file per config):
 #     {homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5
+# paths.h5_eigenvalues_file (the HDF5 conversion of the eigenvalues, one file per config):
+#     {homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5
 # paths.h5_perambulators_file (the HDF5 conversion of the perambulators, one file per source time {tsrc}):
 #     {homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5
 # paths.h5_gen_perambulators_file (the HDF5 conversion of the generalized perambulators, one file per pair):
@@ -68,8 +73,8 @@
 # docs/The-run_details-yaml.md and docs/Job-types.md list every key.
 #
 # Every path this file writes follows the PRODUCTION LAYOUT above, also with production: false:
-# the run directories, the smeared gauge field, the eigenvectors, the (generalized) perambulators
-# and the job files. The checks and merge jobs, which production refuses, follow the same pattern:
+# the run directories, the smeared gauge field, the eigenvectors and eigenvalues, the (generalized)
+# perambulators and the job files. The checks and merge jobs, which production refuses, follow the same pattern:
 # the check logs go to {homefolder}/check_logs/{ensemble_name}/cfg{cfg}/, and the partial perambulator
 # file lists a merge job reads sit next to the perambulators, as <perambulator stub>_part<n>. So a
 # copy becomes a production yaml by setting production: true and the production homefolder, and
@@ -91,8 +96,9 @@ testing_mode: false
 
 # Optional, true or false (unquoted), default TRUE; must be true with paths.production: true. With it,
 # every perams and gen_perams job converts the binary files quda_laph wrote into HDF5 files right
-# after quda_laph, in the same SLURM job, on all of its nodes: one file of eigenvectors per config,
-# one perambulator file per source time, one generalized-perambulator file per (source, sink) pair,
+# after quda_laph, in the same SLURM job, on all of its nodes: one file of eigenvectors and one of
+# eigenvalues per config, one perambulator file per source time, one generalized-perambulator file
+# per (source, sink) pair,
 # at the paths.h5_* paths below. The timings go into the job's run log, and the job fails if the
 # conversion fails (the binary files are kept either way). Allow some walltime for it.
 # See docs/H5-conversion.md.
@@ -153,8 +159,8 @@ paths:
   homefolder: "/p/scratch/account/user/homefolder"
   # Required, true or false. true enforces the PRODUCTION LAYOUT at the top of this file on every
   # path except gauge_config_file - homefolder must be /p/scratch/{account}/{userid}/production, the
-  # run directories go to {homefolder}/run_folders/..., the smeared gauge field, the eigenvectors and
-  # the (generalized) perambulators to {homefolder}/binary_data/..., the job files to their default
+  # run directories go to {homefolder}/run_folders/..., the smeared gauge field, the eigenvectors, the
+  # eigenvalues and the (generalized) perambulators to {homefolder}/binary_data/..., the job files to their default
   # places - and refuses checks and merge jobs, so this example (which has both) needs false.
   production: false
   # Required: the input gauge configuration, with {cfg}. The only path production leaves free.
@@ -186,12 +192,15 @@ paths:
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
 
   # Optional: where the HDF5 conversion (h5_conversion above) writes its files. Each value shown is the
-  # key's default (the production layout), so these three lines could be left out. They must be
-  # absolute, end in .h5, and keep their placeholders: {cfg} in all three, {tsrc} (the source time)
+  # key's default (the production layout), so these four lines could be left out. They must be
+  # absolute, end in .h5, and keep their placeholders: {cfg} in all four, {tsrc} (the source time)
   # in the perambulators' and both {tsrc} and {tsnk} (the sink time) in the generalized
   # perambulators' - one file per config, source time and pair. {job} is allowed too. The folders are
   # created by the conversion. Used only while some perams or gen_perams job converts.
   h5_eigenvectors_file: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+  # The eigenvalues of the LapH eigenvectors (one small file per config: eigenvalues[t, n]). Converted only when
+  # the installed quda_laph saves them (laph_eigenvalues_file_name in the jobs below).
+  h5_eigenvalues_file: "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"
   h5_perambulators_file: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
   h5_gen_perambulators_file: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
 
@@ -273,6 +282,14 @@ jobs:
     # files into the job's run directory instead (e.g. smeared_gauge_field_{cfg}).
     smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
     smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    # Optional: the ONE file of the LapH eigenvalues of -Laplacian (nev x T numbers: one spectrum per
+    # time slice; <LaphEigenvaluesFileName>, quda_laph commit 54bb727 or later). A full file name, not
+    # a stub. The value shown is the default (the production layout), so this line could be left out.
+    # quda_laph writes it only when it computes the eigenvectors (not when it finds their files), never
+    # overwrites it, and needs its folder, which generate_jobs.py creates. Jobs sharing the eigenvector
+    # stub must share this file too (generate_jobs.py checks this). With an older quda_laph build it is
+    # left out, with a warning (refused in production). See docs/Job-types.md.
+    laph_eigenvalues_file_name: "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
     smear_quark_field:
       verbosity: low
       print_eigenvalues: true
@@ -367,9 +384,9 @@ jobs:
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
     # Both skip their work when their output files already exist, so using the same two
     # smeared paths as the perams job above (as the production layout does) reuses that job's
-    # smeared gauge field and LapH eigenvectors instead of recomputing them. If neither job has
-    # run yet for a config, don't run both at the same time: one could start reading the smeared
-    # files while the other is still writing them.
+    # smeared gauge field and LapH eigenvectors (and its eigenvalue file) instead of recomputing
+    # them. If neither job has run yet for a config, don't run both at the same time: one could
+    # start reading the smeared files while the other is still writing them.
     slurm:
       nodes: 4
       gpus_per_node: 4
@@ -378,6 +395,8 @@ jobs:
       gpu_monitor: false
     smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
     smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    # The same eigenvalue file as the perams job: they share the eigenvector stub.
+    laph_eigenvalues_file_name: "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
     smear_quark_field:
       verbosity: low
       print_eigenvalues: true

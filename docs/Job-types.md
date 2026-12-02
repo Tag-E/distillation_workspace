@@ -9,7 +9,7 @@ on [The run_details yaml](The-run_details-yaml.md#jobs).
 
 | `type` | quda_laph tasks, in order | Needs | Reads | Writes |
 | --- | --- | --- | --- | --- |
-| `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | any build | the gauge configuration | smeared gauge field, LapH eigenvectors, perambulators |
+| `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | any build | the gauge configuration | smeared gauge field, LapH eigenvectors and eigenvalues ([with a build that saves them](#the-laph-eigenvalue-file)), perambulators |
 | `checks` | one `LAPH_CHECK_PERAMBULATORS` per `check_tasks` entry | `develop` | perambulators | check logs |
 | `merge` | one `LAPH_MERGE_PERAMBULATORS` per `merge_tasks` entry | `develop` | perambulator file lists | one merged file list |
 | `gen_perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_GENER_PERAMBULATORS` per entry | a branch that adds the task | the gauge configuration | generalized and ordinary perambulators ([details](Generalized-perambulators.md)) |
@@ -47,14 +47,16 @@ value that is not false or empty: a quoted `"no"` counts as on. Write unquoted `
 
 A `perams` job computes ordinary quark perambulators. It first smears the gauge field (`SMEAR_GAUGE_FIELD`) and
 computes the LapH eigenvectors (`SMEAR_QUARK_FIELD`, with the settings of
-[`ensemble.eigensolver`](The-run_details-yaml.md#ensembleeigensolver)). Both skip their work when their output
-files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry of `perambulator_tasks`.
+[`ensemble.eigensolver`](The-run_details-yaml.md#ensembleeigensolver)), saving their eigenvalues too
+([below](#the-laph-eigenvalue-file)). Both skip their work when their output files already exist. Then it runs one
+`LAPH_QUARK_PERAMBULATORS` task per entry of `perambulator_tasks`.
 
 ```yaml
 - type: perams
   slurm: {nodes: 4, gpus_per_node: 4, time: "04:00:00", npartitions: [2, 2, 2, 2]}
   smeared_gauge_file_name: smeared_gauge_field_{cfg}
   smeared_quark_file_stub: smeared_quark_field_{cfg}
+  laph_eigenvalues_file_name: laph_eigenvalues_{cfg}   # optional (default: the production layout)
   smear_quark_field:                 # optional, develop builds only
     verbosity: low
     print_eigenvalues: true
@@ -80,9 +82,51 @@ files already exist. Then it runs one `LAPH_QUARK_PERAMBULATORS` task per entry 
 | --- | --- | --- | --- |
 | `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | File of the smeared gauge field (with `{cfg}`), e.g. `smeared_gauge_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
 | `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | Stub of the files of the LapH eigenvectors (with `{cfg}`), e.g. `smeared_quark_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}` (as in `run_details/example.yaml`). Fixed in [production mode](The-run_details-yaml.md#production-mode). |
+| `laph_eigenvalues_file_name` | no | `<LaphEigenvaluesFileName>` | The ONE file of the LapH eigenvalues (with `{cfg}`), e.g. `laph_eigenvalues_{cfg}` in the run directory. Left out, it is the path of the production layout, `{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}`. Only written into the XML for a quda_laph build that saves the eigenvalues. Fixed in [production mode](The-run_details-yaml.md#production-mode). See [The LapH eigenvalue file](#the-laph-eigenvalue-file). |
 | `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | `develop` builds only; ignored, with a warning, on others. |
-| `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | `develop` builds only; ignored, with a warning, on others. |
+| `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | Prints the eigenvalues into the quda_laph log (which the HDF5 conversion copies into the eigenvector file). `develop` builds only; ignored, with a warning, on others. |
 | `perambulator_tasks` | yes | | A non-empty list of tasks (below). |
+
+### The LapH eigenvalue file
+
+Since quda_laph commit `54bb727` (branch `private-work-gen-peramb`), `SMEAR_QUARK_FIELD` can save the eigenvalues
+of the LapH eigenvectors: the eigenvalues $`{\lambda_k(t)}`$ of minus the stout-smeared 3D Laplacian, in lattice
+units, one spectrum per time slice, so `number_laph_eigvecs` × T numbers, ascending in $`{k}`$ on each time slice.
+They go into ONE binary file, `laph_eigenvalues_file_name` (`<LaphEigenvaluesFileName>`), of both `perams` and
+`gen_perams` jobs. Its record $`{k}`$ holds $`{\lambda_k(0), \dots, \lambda_k(T-1)}`$, so it belongs to the
+eigenvector file `<smeared_quark_file_stub>_level.k`. The HDF5 conversion turns it into a file of its own, with
+the data set `/eigenvalues[t, n]` (see [HDF5 conversion](H5-conversion.md#eigenvalues)).
+
+- **The path.** A full file name, not a stub: quda_laph appends nothing to it. The key is optional: left out, it
+  is the path of the [production layout](The-run_details-yaml.md#production-mode), the eigenvector path with
+  eigenvector(s) → eigenvalue(s): `…/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}`. Like the
+  eigenvector stub, a relative path is relative to the run directory, and
+  the folder is created by `generate_jobs.py` (absolute) or by the submit script (relative): quda_laph does not
+  create it.
+- **Written only when the eigenvectors are computed.** quda_laph writes the file after the eigensolve, before the
+  eigenvector files. When the eigenvector files `<stub>_level.*` exist already, it skips the eigensolve, and so
+  writes no eigenvalue file (its log says so in a `WARNING`). That is why jobs that share the eigenvector stub
+  must also share the eigenvalue file: only the first one runs the eigensolve. `generate_jobs.py` refuses two
+  different eigenvalue files for one stub.
+- **Never overwritten.** An existing eigenvalue file that matches the job (same configuration and smearing) is
+  left as it is, with a warning. An unusable one (incomplete, of another configuration, smearing or number of
+  eigenvectors, or not an eigenvalue file) makes quda_laph stop **before** the eigensolve, when it is about to
+  compute the eigenvectors; when it finds the eigenvector files on disk instead, it only warns, and the HDF5
+  conversion then refuses the file. Either way: remove it, and run the job again.
+- **Not the same file as another output.** It must differ from `smeared_gauge_file_name` and from the eigenvector
+  files `<stub>_level.k`; quda_laph aborts otherwise, and `generate_jobs.py` refuses such a yaml.
+- **Eigenvectors computed before.** A config whose eigenvector files were written before the eigenvalues were
+  saved (by an older quda_laph, or a job with another eigenvalue path) gets no eigenvalue file: its HDF5
+  conversion lists the eigenvalues as *absent*, and the job still succeeds. To get them, remove the eigenvector
+  files of that config and run the job again: both are then computed and written.
+- **Which builds.** Older quda_laph builds, and the upstream branches, ignore `<LaphEigenvaluesFileName>` without
+  a word. `generate_jobs.py` therefore probes the installed binary
+  ([Build variant detection](Build-variant-detection.md#the-eigenvalue-probe)): it writes the tag only for a build
+  that reads it. For any other build it warns and leaves the tag (and the eigenvalue HDF5 file) out; in
+  [production mode](The-run_details-yaml.md#production-mode) it refuses to generate the jobs.
+
+`smear_quark_field.print_eigenvalues` still works as before: it prints the same numbers into the quda_laph log,
+and the HDF5 conversion copies them from there into the eigenvector file too.
 
 ### Keys of a perambulator task
 
@@ -234,7 +278,8 @@ parts.
 - **Sharing the smearing.** `SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` skip their work when their output
   already exists. Jobs that use the same `smeared_gauge_file_name` and `smeared_quark_file_stub` (as the `perams`
   and `gen_perams` jobs of `example.yaml` do) therefore compute the smeared field and the LapH eigenvectors only
-  once. If none of them has run yet for a config, do not run them at the same time: one could start reading the
+  once, and must then also share the [eigenvalue file](#the-laph-eigenvalue-file), which only the first of them
+  writes. If none of them has run yet for a config, do not run them at the same time: one could start reading the
   smeared files while another is still writing them.
 - **Order.** Jobs that read what other jobs write must start after those have finished. `run_jobs.py` submits all
   jobs at once, without dependencies; see [Submitting jobs](Submitting-jobs.md#dependent-jobs).

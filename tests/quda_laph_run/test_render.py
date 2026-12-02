@@ -141,15 +141,24 @@ def render_case(fixture: str, variant: str, backend) -> str:
             xml_filename = schema.xml_filename(job, cfg)
             sh_filename = schema.sh_filename(name)
 
+            # Whether the (fake) build saves the LapH eigenvalues (<LaphEigenvaluesFileName>, quda_laph commit
+            # 54bb727). generate_jobs.py probes the binary for it (repo_paths.supports_laph_eigenvalues()),
+            # independently of the variant. Here it is tied to the variant only so that the golden files cover both
+            # cases: develop as a develop-based private build that has it (the XML gets the tag, the manifest an
+            # eigenvalue unit), ccmake_compat as a build without it - which a real ccmake_compat build is.
+            write_eigenvalues = variant == "develop"
+
             # The XML renderer prints its ccmake_compat warnings to stderr: capture them, so
             # that their text and order are checked too.
             warnings = io.StringIO()
             with contextlib.redirect_stderr(warnings):
-                xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg, variant)
+                xml_text = backend.render_input_xml(
+                    resolved.config, resolved.job, cfg, variant, write_eigenvalues=write_eigenvalues
+                )
 
             # The job's HDF5 conversion manifest (None for checks/merge jobs), built as generate_jobs.py does; it
             # ends up in the SLURM script, so the golden files pin it too.
-            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs)
+            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs, write_eigenvalues=write_eigenvalues)
             slurm_text = backend.render_slurm_script(
                 resolved.job,
                 config["cluster"],
@@ -267,6 +276,63 @@ class ExampleYamlTest(unittest.TestCase):
                     self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
                     # Every placeholder was filled in: no "{" can be left in the XML.
                     self.assertNotIn("{", xml_text)
+
+
+class EigenvalueXmlTest(unittest.TestCase):
+    """<LaphEigenvaluesFileName> in the SMEAR_QUARK_FIELD task (quda_laph commit 54bb727).
+
+    The golden files pin the full output; this test states the rules on their own: with write_eigenvalues the tag
+    holds the job's (filled-in) laph_eigenvalues_file_name, right after <SmearedQuarkFileStub>, in SMEAR_QUARK_FIELD
+    and in no other task, for every variant; without it, no task has the tag.
+    """
+
+    def smear_quark_tasks(self, write_eigenvalues: bool, variant: str):
+        """Render production.yaml's two jobs for config 100; return (job, [task elements]) per job."""
+        config = schema.load_yaml(FIXTURES_DIR / "production.yaml")
+        result = []
+        for index, job in enumerate(config["jobs"]):
+            resolved = path_policy.resolve_job(config, job, 100, GENERATED_AT, where=f"jobs[{index}]")
+            with contextlib.redirect_stderr(io.StringIO()):
+                xml_text = _render_backend().render_input_xml(
+                    resolved.config, resolved.job, 100, variant, write_eigenvalues=write_eigenvalues
+                )
+            root = ET.fromstring(xml_text.split("\n", 1)[1])  # without the <?xml ...?> line
+            result.append((resolved.job, root.findall("Task")))
+        return result
+
+    def test_tag_after_the_eigenvector_stub(self):
+        home = "/p/scratch/testproj/doe1/production"
+        expected = f"{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+        for variant in VARIANTS:
+            for job, tasks in self.smear_quark_tasks(True, variant):
+                with self.subTest(variant=variant, job=job["type"]):
+                    for task in tasks:
+                        tags = [child.tag for child in task]
+                        if task.findtext("Name") != "SMEAR_QUARK_FIELD":
+                            self.assertNotIn("LaphEigenvaluesFileName", tags)
+                            continue
+                        # Exactly once, directly after the eigenvector stub, and the same file for both jobs (the
+                        # perams job takes the default, the gen_perams job spells it out).
+                        self.assertEqual(tags.count("LaphEigenvaluesFileName"), 1)
+                        self.assertEqual(tags[tags.index("SmearedQuarkFileStub") + 1], "LaphEigenvaluesFileName")
+                        self.assertEqual(task.findtext("LaphEigenvaluesFileName"), expected)
+
+    def test_no_tag_without_write_eigenvalues(self):
+        for variant in VARIANTS:
+            for job, tasks in self.smear_quark_tasks(False, variant):
+                with self.subTest(variant=variant, job=job["type"]):
+                    self.assertEqual([task for task in tasks if task.find("LaphEigenvaluesFileName") is not None], [])
+                    # The rest of the task is unchanged: the eigenvector stub is still there.
+                    (smear,) = [task for task in tasks if task.findtext("Name") == "SMEAR_QUARK_FIELD"]
+                    self.assertIsNotNone(smear.find("SmearedQuarkFileStub"))
+
+    def test_xml_special_characters_are_escaped(self):
+        # edge.yaml's eigenvalue file "eig vals/ev_{cfg}&<>": escaped in the XML, read back unchanged.
+        config = schema.load_yaml(FIXTURES_DIR / "edge.yaml")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 7, GENERATED_AT)
+        with contextlib.redirect_stderr(io.StringIO()):
+            xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, 7, "develop")
+        self.assertIn("<LaphEigenvaluesFileName>eig vals/ev_7&amp;&lt;&gt;</LaphEigenvaluesFileName>", xml_text)
 
 
 class TestingModeXmlTest(unittest.TestCase):

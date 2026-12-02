@@ -34,7 +34,10 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 4. **Resolves the config numbers**, from the yaml or from `--cfg`/`--cfg-range`, and prints them. It also prints
    the generation time, i.e. the values of `{date}` and `{timestamp}` for the whole batch, and whether
    [production mode](The-run_details-yaml.md#production-mode) and [testing mode](The-run_details-yaml.md#testing-mode)
-   are on (`Testing mode: on` comes with a warning that the output files may not hold the full set). If a path
+   are on (`Testing mode: on` comes with a warning that the output files may not hold the full set). If the yaml
+   has a `perams` or `gen_perams` job, it probes the binary for `<LaphEigenvaluesFileName>` and prints
+   `LapH eigenvalues: saved …`; a build without it gets the jobs without the tag and a warning, or, in production
+   mode, a refusal (see [Build variant detection](Build-variant-detection.md#the-eigenvalue-probe)). If a path
    uses `{userid}` and `cluster.userid` is not your login name, it warns.
 5. **Checks that the build can run every job type** in the yaml: `checks` and `merge` need `develop`,
    `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task, in its version from quda_laph commit `5a27c74` on (see
@@ -139,3 +142,8 @@ then prints a warning on stderr while it writes the job:
 - `print_coefficients` of a `perams` task without `verbosity: full`.
 
 See [Job types](Job-types.md#differences-between-the-quda_laph-builds).
+
+On a build that cannot save the LapH eigenvalues (before quda_laph commit `54bb727`, or an upstream branch), the
+script warns once, `Warning: this quda_laph build cannot save the LapH eigenvalues …`, and leaves
+`<LaphEigenvaluesFileName>` out of every job (in production mode it refuses instead): see
+[Build variant detection](Build-variant-detection.md#the-eigenvalue-probe).

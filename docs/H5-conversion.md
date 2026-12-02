@@ -11,20 +11,26 @@ For a quick look at the perambulators a job wrote, the pion correlator of each f
 
 The conversion is switched on by the top-level yaml key `h5_conversion` (default `true`; always on in
 [production mode](The-run_details-yaml.md#production-mode)). The binary files are always kept: quda_laph reads
-them again (a `gen_perams` job reuses a `perams` job's eigenvectors, `checks` and `merge` jobs read perambulators).
+them again (a `gen_perams` job reuses a `perams` job's eigenvectors, `checks` and `merge` jobs read perambulators),
+and quda_laph never overwrites an eigenvalue file.
 
 ## What is converted, and when
 
 | quda_laph's binary files | HDF5 file (default path, see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files)) | One per |
 | --- | --- | --- |
 | eigenvectors, `<smeared_quark_file_stub>_level.<n>` | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` | config |
+| eigenvalues, `<laph_eigenvalues_file_name>` (one file) | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` | config |
 | perambulators, `<stub>.<n>` (one file per source time and source spin) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` | config and source time |
 | generalized perambulators, `<stub>.<n>` (one per source time, sink time and source spin) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` | config and (source, sink) pair |
 
 What each job converts is decided by `generate_jobs.py`, from the job's own computations (its *manifest*, see
 [How it works](#how-it-works)):
 
-- every `perams` and `gen_perams` job: the eigenvectors of its config (`smeared_quark_file_stub`);
+- every `perams` and `gen_perams` job: the eigenvectors of its config (`smeared_quark_file_stub`), and their
+  eigenvalues (`laph_eigenvalues_file_name`, see [Job types](Job-types.md#the-laph-eigenvalue-file)) when the
+  installed quda_laph saves them. quda_laph writes the eigenvalue file only when it computes the eigenvectors, so
+  a job that found the eigenvectors on disk (computed before the eigenvalues were saved) may have none: it is then
+  reported as *absent*, not as an error;
 - a `perams` job: the perambulators of every `source_time` of its computations;
 - a `gen_perams` job: the generalized perambulators of every (`source_time`, `sink_time`) pair, and the ordinary
   perambulators it writes alongside: those of `source_time`, and those of `sink_time`, which quda_laph writes only
@@ -35,8 +41,8 @@ The conversion runs only after quda_laph succeeded: a file that quda_laph did no
 cannot be read. `checks` and `merge` jobs convert nothing.
 
 An HDF5 file that is already up to date is skipped: same binary files (path, size and modification time), same
-converter version. So the eigenvectors that the `perams` and the `gen_perams` job of a config share are converted by
-whichever job ends first, and the other job only reports them "up to date". When quda_laph adds records to a file
+converter version. So the eigenvectors (and eigenvalues) that the `perams` and the `gen_perams` job of a config
+share are converted by whichever job ends first, and the other job only reports them "up to date". When quda_laph adds records to a file
 set (a later job computes more source eigenvectors into it), its HDF5 file is converted again.
 
 ## Paths and axes
@@ -92,9 +98,23 @@ them is fast and they can also be memory-mapped (see [Reading the files](#readin
 | Data set | Shape | Content |
 | --- | --- | --- |
 | `/eigvecs` | (T, Nev, Lz, Ly, Lx, 3) | `eigvecs[t, n, z, y, x, c]`: colour component `c` of LapH eigenvector `n` on time slice `t`, at site (x, y, z). complex128, or complex64 if `ensemble.cpu_precision` is `single`. quda_laph fixes the phase of every eigenvector on every time slice so that colour 0 at site (0, 0, 0) is real and positive. |
-| `/eigenvalues` | (T, Nev) | the eigenvalues of $`{-\nabla^2}`$, as quda_laph prints them under `Eigenvalues of -Laplacian:` in its log. Only present when the job had `smear_quark_field.print_eigenvalues: true` and computed the eigenvectors itself (they are not stored in the binary files). The attribute `eigenvalues_available` says whether they are there. |
+| `/eigenvalues` | (T, Nev) | the eigenvalues of $`{-\nabla^2}`$, as quda_laph prints them under `Eigenvalues of -Laplacian:` in its log. Only present when the job had `smear_quark_field.print_eigenvalues: true` and computed the eigenvectors itself (the eigenvector files do not hold them). The attribute `eigenvalues_available` says whether they are there. The same eigenvalues, in full double precision (the log prints 15 decimals), are in the [eigenvalue file](#eigenvalues), from quda_laph's own binary file. |
 
 The spatial axes come in the order quda_laph stores them (x runs fastest), so the conversion is a plain copy.
+
+### Eigenvalues
+
+From quda_laph's binary eigenvalue file (`laph_eigenvalues_file_name`, quda_laph commit `54bb727` or later; see
+[Job types](Job-types.md#the-laph-eigenvalue-file)):
+
+| Data set | Shape | Content |
+| --- | --- | --- |
+| `/eigenvalues` | (T, Nev) | `eigenvalues[t, n]`: the eigenvalue $`{\lambda_n(t)}`$ of $`{-\nabla^2}`$ (the 3D Laplacian of the stout-smeared links) of LapH eigenvector `n` on time slice `t`, in lattice units: the eigenvalue of `eigvecs[t, n]` of the eigenvector file. float64, whatever `ensemble.cpu_precision` says (quda_laph writes doubles), copied bit for bit. Ascending in `n` on every time slice, as QUDA sorts them. |
+
+The data set has the two leading axes of `/eigvecs`, and the name and shape of the `/eigenvalues` data set of an
+eigenvector file, so both are read the same way. quda_laph's file stores the transpose (one record per level `n`,
+holding every `t`): the conversion transposes it, and finalize compares the whole table with the binary file. The
+attributes `precision`, `extents_xyzt` and `ordering` complete it; `n_expected_records` counts the levels.
 
 ### Perambulators
 
@@ -145,13 +165,13 @@ Every file has these attributes, besides those named above:
 | Attribute | Meaning |
 | --- | --- |
 | `ensemble`, `cfg`, `lattice_extents`, `nt`, `nev` | what the data is |
-| `axes` | the axes of the main data set, e.g. `t_snk, n_snk, k_src, s_snk, s_src` |
+| `axes` | the axes of the main data set, e.g. `t_snk, n_snk, k_src, s_snk, s_src` (`t, n` for the eigenvalues) |
 | `stored_quantity` | the formula of the stored numbers |
 | `gamma_basis`, `spin_indexing`, `gamma4_removed` | the conventions (perambulators) |
 | `src_time`, `snk_time`, `n_gamma` | source and sink time, number of Dirac matrices |
 | `complete`, `n_missing_records`, `n_expected_records`, `missing_value` | missing records |
 | `header_xml` | the XML header of one of the binary files: smearing, action, gauge configuration |
-| `source_stub`, `source_files`, `source_signature` | the binary files it was made from, and their fingerprint (for the up-to-date check) |
+| `source_stub`, `source_files`, `source_signature` | the binary files it was made from (for the eigenvalues, `source_stub` is the eigenvalue file itself), and their fingerprint (for the up-to-date check) |
 | `converter_version`, `converted_at`, `job_name`, `slurm_job_id`, `spot_checked_records` | how and when it was made |
 
 The data set and attribute names are those of the earlier stand-alone converters of the `quda_laph_conversion`
@@ -173,6 +193,10 @@ with h5py.File("gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5", "r") as f:
     J_g3 = f["genperamb"][3]         # one Dirac matrix: (n_t, Nev, Nev, 4, 4), like a perambulator
     times = f["ins_times"][()]       # the insertion time of each J_g3[i]
 
+with h5py.File("eigenvalue_ensA653_cfg2000.h5", "r") as f:
+    lam = f["eigenvalues"][...]     # (T, Nev): lam[t, n] belongs to eigvecs[t, n]
+    print(lam[:, -1].max())          # the largest kept eigenvalue over all time slices
+
 # A contiguous data set can also be memory-mapped: numpy then reads only what is used.
 with h5py.File("eigenvector_ensA653_cfg2000.h5", "r") as f:
     data = f["eigvecs"]
@@ -185,7 +209,7 @@ eigvecs = np.memmap("eigenvector_ensA653_cfg2000.h5", mode="r", dtype=dtype, off
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `h5_conversion` (top level) | `true` | the switch; must be `true` in production |
-| `paths.h5_eigenvectors_file`, `paths.h5_perambulators_file`, `paths.h5_gen_perambulators_file` | the paths above | where the files go: see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files) for the rules (`{tsrc}`, `{tsnk}`, `.h5`, collisions) |
+| `paths.h5_eigenvectors_file`, `paths.h5_eigenvalues_file`, `paths.h5_perambulators_file`, `paths.h5_gen_perambulators_file` | the paths above | where the files go: see [HDF5 output files](The-run_details-yaml.md#hdf5-output-files) for the rules (`{tsrc}`, `{tsnk}`, `.h5`, collisions) |
 | `cluster.h5_modules` | `[Python, SciPy-bundle, h5py]` | the modules that give the compute nodes a `python3` with numpy and h5py |
 | `cluster.h5_tasks_per_node` | `16` | converter processes per node |
 
@@ -198,7 +222,8 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
 
 1. The script writes the job's manifest into its work directory, `<run dir>/h5_conversion/<job name>/manifest.json`.
    The manifest is JSON, written into the script by `generate_jobs.py` (`scripts/h5_manifest.py`): the binary file
-   sets of the job, and the HDF5 file each one goes to.
+   sets of the job, and the HDF5 file each one goes to. Its version is 2 since the eigenvalue files were added;
+   the converter still reads version 1, so jobs generated before still convert.
 2. If quda_laph succeeded, it calls `run_h5_conversion` (`scripts/h5_conversion.sh`): `module load` of
    `cluster.h5_modules` (only now, so that they cannot change quda_laph's environment), a check that `python3` can
    import numpy and h5py, then `convert_to_h5.py run`. If quda_laph failed, the conversion is skipped.
@@ -209,7 +234,7 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
       the files that are up to date, and create each other HDF5 file under a temporary name next to its final
       place, with all its metadata and its big data set allocated but not yet written. Then cut the work into
       tasks: each task fills one range of the time axis of one data set (a range of sink times, of insertion
-      times for every Dirac matrix, or of (time slice, eigenvector) pairs).
+      times for every Dirac matrix, of (time slice, eigenvector) pairs, or of the time slices of the eigenvalues).
    2. **fill** (`h5_tasks_per_node` processes on every node): each process takes its share of the tasks, reads the
       records it needs with large positioned reads, reorders them in memory (numpy), and writes its slice with
       positioned writes at the slice's place in the HDF5 file: one write, or one per Dirac matrix for a generalized
@@ -218,7 +243,8 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
       that order (per source eigenvector: insertion time, then Dirac matrix), so the reads stay long and
       contiguous. Tasks that failed are tried once more.
    3. **finalize** (one process): for every HDF5 file whose tasks all succeeded, compare a few random records with
-      the binary files (through h5py), add the eigenvalues, flush the file to disk and give it its final name.
+      the binary files (through h5py; every value, for the small eigenvalue files), add the eigenvalues of the
+      quda_laph log to the eigenvector file, flush the file to disk and give it its final name.
 4. The script's exit status is quda_laph's if quda_laph failed, else the conversion's (see
    [Exit status](#exit-status)).
 
@@ -255,10 +281,12 @@ Timings    : plan 2.1s, fill 40.3s, finalize 1.2s, total 43.6s
 Data       : 12.34 GB read, 12.30 GB written, 0.31 GB/s
   kind               converted up to date absent failed    written worker time
   eigenvectors               0          1      0      0     0.0 MB        0.0s
+  eigenvalues                0          1      0      0     0.0 MB        0.0s
   perambulators              2          0      1      0    1.27 GB       12.1s
   gen_perambulators          1          0      0      0    11.0 GB      221.0s
 Files      :
   up to date /p/scratch/.../h5_data/A653/eigenvectors/cfg2000/eigenvector_ensA653_cfg2000.h5  (same inputs as when it was converted)
+  up to date /p/scratch/.../h5_data/A653/eigenvalues/cfg2000/eigenvalue_ensA653_cfg2000.h5  (same inputs as when it was converted)
   converted  /p/scratch/.../h5_data/A653/perambulators/cfg2000/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5  (636.5 MB, complete)
   ...
 Status     : ok
@@ -310,7 +338,8 @@ python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<j
   file once and writes about as much; compared with the inversions that produced the data, this is short. If the
   walltime ends during the conversion, nothing is broken: convert again by hand.
 - **Disk space.** The HDF5 files hold the same numbers as the binary files (complex128; the eigenvectors in their
-  own precision), so the conversion about doubles the space of the data. The temporary files of a conversion that
+  own precision; the eigenvalues, about 1 MB per config, in float64), so the conversion about doubles the space of
+  the data. The temporary files of a conversion that
   was killed are removed by the next conversion of the same file.
 - **Measured** on a workstation (local disk, data in the page cache, so this shows the converter's own speed,
   not a parallel file system's): 3.2 GB of eigenvectors (32³×64, Nev 32) in 2.5 s with 1 process and 1.5 s with
@@ -328,6 +357,8 @@ python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<j
 | `… the record map is missing (map start 0)` | A binary file was not closed: quda_laph was killed while writing it. Run the job again (quda_laph keeps the records already on file). |
 | `… exists and was converted from another stub …; it is not overwritten` | Another binary file set was converted to the same HDF5 file earlier (e.g. by a yaml with other stubs). Move the old file away, or convert by hand with `--force`. |
 | `… the file's Dirac matrices … differ from the job's` | The generalized perambulator files hold another list of Dirac matrices than the job asked for (an earlier testing-mode job). Use another file list. |
+| `absent  eigenvalues (optional)  (no eigenvalue file: …)` | Not an error: quda_laph found the eigenvector files of the config on disk and skipped the eigensolve, so it wrote no eigenvalue file (they were computed before the eigenvalues were saved). To get them, remove the eigenvector files and run the job again. See [Job types](Job-types.md#the-laph-eigenvalue-file). |
+| `… the eigenvalues of config …, but the job is for config …`, `… NumberLaphEigvecs is …`, `… the eigenvalues of other eigenvectors than …` | The eigenvalue file at `laph_eigenvalues_file_name` belongs to another config, number of eigenvectors, ensemble or smearing than the job's eigenvector files (a path without `{cfg}`?). quda_laph never overwrites it: move it away, fix the path, and run the job again. |
 | `… HDF5 file(s) would be written from different binary files` (from `generate_jobs.py`) | Two jobs (or two tasks) compute the same source time (or pair) into different file lists, and the HDF5 path cannot tell them apart. Use one file list, or put `{job}` into the HDF5 path. |
 | the Result block says `interrupted after …` | The walltime ended during the conversion: convert again by hand, and give the next jobs more time. |
 

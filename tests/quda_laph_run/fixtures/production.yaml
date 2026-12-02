@@ -11,8 +11,10 @@
 #   - the job files of the production layout: three left out (their defaults are used), one spelled out
 #     in full, one with a doubled "/", one written exactly as the layout (all must be accepted);
 #   - the HDF5 conversion, on as production requires: the perams and the gen_perams job share the eigenvector
-#     file set and source time 0 of the perambulators (one HDF5 file each, converted by whichever job runs
-#     first), and the gen_perams job's sink times (12) are optional perambulator source times.
+#     file set, the eigenvalue file and source time 0 of the perambulators (one HDF5 file each, converted by
+#     whichever job runs first), and the gen_perams job's sink times (12) are optional perambulator source times;
+#   - the LapH eigenvalue file (laph_eigenvalues_file_name): left out in the perams job (its production-layout
+#     default is used), spelled out in full in the gen_perams job (both must be accepted).
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
@@ -42,7 +44,7 @@ paths:
   input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_input_xml.xml"
   slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
-  # The HDF5 output paths (no h5_conversion key: it is on, as production requires): two left out (defaults), one
+  # The HDF5 output paths (no h5_conversion key: it is on, as production requires): three left out (defaults), one
   # spelled out in full (also the ensemble A653 and the flavor ud) - accepted, since it is the production layout's
   # path.
   h5_perambulators_file: "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
@@ -106,6 +108,7 @@ jobs:
     # The production paths spelled out in full instead of through {homefolder}/{ensemble_name}: also accepted.
     smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ensA653_cfg{cfg}"
     smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg{cfg}"
+    laph_eigenvalues_file_name: "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg{cfg}/eigenvalue_ensA653_cfg{cfg}"
     gen_perambulator_tasks:
       - file_list:
           file_name_stub: "{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"

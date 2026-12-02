@@ -109,7 +109,7 @@ The rest was rendered when `generate_jobs.py` wrote the job (from the template
 | `Cluster` | account and partition |
 | `GPU monitor` | whether the [GPU monitor](#gpu-monitor) is on |
 | `--- Files of this job ---` | the run directory, the input XML, the submit script, the SLURM job script, SLURM's output, quda_laph's log, the name pattern of the run logs, and the CSV file of the GPU monitor if it is on, each labelled with its yaml key |
-| `--- Other paths of the yaml, filled in for this job ---` | every other path of the yaml for this job: `paths.homefolder`, `paths.gauge_config_file`, `paths.output_dir`, and the job's own files (smeared fields, eigenvectors, perambulators, …), each labelled with its yaml key (e.g. `jobs[1].perambulator_tasks[0].file_list.file_name_stub`); relative ones shown inside the run directory |
+| `--- Other paths of the yaml, filled in for this job ---` | every other path of the yaml for this job: `paths.homefolder`, `paths.gauge_config_file`, `paths.output_dir`, and the job's own files (smeared fields, eigenvectors, eigenvalues, perambulators, …), each labelled with its yaml key (e.g. `jobs[1].perambulator_tasks[0].file_list.file_name_stub`); relative ones shown inside the run directory |
 
 The submit script then writes the two copies of the file (the run log just written is the newest one, so
 `most_recent_run_log.log` becomes its copy) and prints `RUN_LOG=<path>`, which `run_jobs.py` shows.

@@ -60,6 +60,7 @@ paths:
   # reach the job script inside its JSON manifest, a quoted here-document), {job} (allowed in HDF5 paths), and
   # format specs of {tsrc} and {cfg}.
   h5_eigenvectors_file: "{homefolder}/h5 data/eig & vec/{job}_cfg{cfg}.h5"
+  h5_eigenvalues_file: "{homefolder}/h5 data/eig & val/{job}_cfg{cfg}.h5"
   h5_perambulators_file: "/fake/scratch/edge/h5 'q' $HOME/peram_t{tsrc:02d}_cfg{cfg:03d}.h5"
   h5_gen_perambulators_file: "{homefolder}/h5 data/gen \"x\"/{tsrc}-{tsnk}/cfg{cfg}.h5"
 
@@ -103,6 +104,10 @@ jobs:
       job_name: my-perams
     smeared_gauge_file_name: "sg_{cfg}&<>"
     smeared_quark_file_stub: sq_{cfg}
+    # The LapH eigenvalue file: given, since its default uses {ensemble_name}, which is no folder name here.
+    # Relative, with a folder part with a space (created by submit_job.sh in the run directory) and XML-special
+    # characters in the name. The gen_perams job below shares the eigenvector stub, so it has the same file.
+    laph_eigenvalues_file_name: "eig vals/ev_{cfg}&<>"
     smear_quark_field:
       verbosity: high
       print_eigenvalues: true
@@ -173,6 +178,7 @@ jobs:
     # Relative, with a folder part (created by submit_job.sh in the run directory), a space and {timestamp}.
     smeared_gauge_file_name: "smeared gauge/{timestamp}/sg_{cfg}"
     smeared_quark_file_stub: sq_{cfg}
+    laph_eigenvalues_file_name: "eig vals/ev_{cfg}&<>"
     gen_perambulator_tasks:
       - file_list:
           file_name_stub: "gp_{cfg}"

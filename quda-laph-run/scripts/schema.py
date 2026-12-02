@@ -19,9 +19,10 @@ REQUIRED_CLUSTER_KEYS = ["account", "partition", "userid"]
 # The keys of `paths` every yaml must have. homefolder is the folder {homefolder} stands for; production (true or
 # false) switches the production layout of scripts/path_policy.py on or off. The config numbers (cfg or
 # cfg_range) are checked separately, by resolve_cfg_list(). The six job-file keys (input_xml_file,
-# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) and the three HDF5 output
-# keys (h5_eigenvectors_file, h5_perambulators_file, h5_gen_perambulators_file) are optional: their defaults are in
-# path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them.
+# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) and the four HDF5 output
+# keys (h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file, h5_gen_perambulators_file) are optional:
+# their defaults are in path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them. (So is the per-job key
+# laph_eigenvalues_file_name of perams and gen_perams jobs, the file of the LapH eigenvalues.)
 REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "production"]
 
 # The optional cluster keys of the HDF5 conversion (see docs/H5-conversion.md):
@@ -45,11 +46,12 @@ _MODULE_NAME_RE = re.compile(r"[A-Za-z0-9_.+/-]+")
 def h5_conversion(config: dict) -> bool:
     """Return the yaml's top-level `h5_conversion` switch: optional, default TRUE.
 
-    With it on, every perams and gen_perams job converts the binary files it wrote (eigenvectors, perambulators,
-    generalized perambulators) to HDF5 as soon as quda_laph is done, in the same SLURM job (scripts/h5_convert.py,
-    docs/H5-conversion.md). It may only be switched off outside production. The default itself lives in
-    scripts/path_policy.py:h5_conversion_on(), which the path rules need too; this is its name for the other
-    modules. Only call it on a yaml that passed validate_config(), which makes sure the value is a real boolean.
+    With it on, every perams and gen_perams job converts the binary files it wrote (eigenvectors, eigenvalues,
+    perambulators, generalized perambulators) to HDF5 as soon as quda_laph is done, in the same SLURM job
+    (scripts/h5_convert.py, docs/H5-conversion.md). It may only be switched off outside production. The default
+    itself lives in scripts/path_policy.py:h5_conversion_on(), which the path rules need too; this is its name for
+    the other modules. Only call it on a yaml that passed validate_config(), which makes sure the value is a real
+    boolean.
     """
     return path_policy.h5_conversion_on(config)
 
@@ -479,8 +481,9 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
       - paths.slurm_out_file (or its default) can be written into #SBATCH --output (path_policy.check_job_files());
       - with paths.production true, the production layout and job types (path_policy.check_production()).
     The first problem is reported through _fail(), like every other check of this module. The six job-file keys
-    of `paths` are optional: a key that is left out is checked with its default value. So are the three HDF5 output
-    keys, which are only checked (and used) while some job converts to HDF5 (path_policy.h5_paths_active()).
+    of `paths` are optional: a key that is left out is checked with its default value. So are the four HDF5 output
+    keys, which are only checked (and used) while some job converts to HDF5 (path_policy.h5_paths_active()), and
+    the laph_eigenvalues_file_name of each perams and gen_perams job.
     """
     try:
         for path_field in path_policy.iter_path_fields(config):
@@ -1222,6 +1225,83 @@ def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
             )
 
 
+# The name of one LapH eigenvector file of a stub, as quda_laph spells it: "<stub>_level.<k>" with the level k
+# written as a plain decimal number (ostringstream << k: no sign, no leading zeros). The level is captured, so that
+# only 0 <= k < nev counts as a clash (see _check_eigenvalue_files()). Used with re.fullmatch() after the escaped
+# stub, so it must match the whole rest of the name.
+_LEVEL_SUFFIX_RE = r"_level\.(0|[1-9][0-9]*)"
+
+
+def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
+    """Fail if the LapH eigenvalue file of a perams or gen_perams job cannot work as written.
+
+    Each such job's SMEAR_QUARK_FIELD task writes the eigenvalues into laph_eigenvalues_file_name (its default when the
+    key is left out: path_policy.PRODUCTION_LAYOUT["eigenvalues"]), next to the eigenvectors of
+    smeared_quark_file_stub. Two rules, checked here before the job waits in the queue:
+
+      1. quda_laph aborts (before the eigensolve, but after the queue wait and the gauge smearing) if the eigenvalue
+         file is the smeared gauge file (smeared_gauge_file_name) or one of the job's eigenvector files
+         <smeared_quark_file_stub>_level.<k> with 0 <= k < nev (prepareLaphEigenvaluesOutput() in quda_laph's
+         quark_smearing_handler.cc). Both are refused here too.
+      2. Jobs that share an eigenvector stub must share the eigenvalue file. quda_laph writes the eigenvalues only in
+         the job that runs the eigensolve, and that is only the first job of the stub: the others find the eigenvector
+         files on disk and skip it. A second eigenvalue path would therefore never get a file (and its HDF5
+         conversion would always report it "absent").
+
+    The paths are compared in path_policy.comparable() form ({homefolder}, {account}, {userid}, {ensemble_name} and
+    {flavor} filled in, the path normalized, {cfg} kept as written), as in _check_gen_perams_stubs_distinct(), so a
+    path written with placeholders and the same path spelled out are recognized as one (quda_laph compares the
+    names as written, so "./a" and "a" are refused here but not there). Not recognized as one are paths that
+    only coincide once {cfg} is filled in differently ({cfg} and {cfg:04d}), and a relative path and the same
+    path spelled out absolutely: such rare clashes are still left to quda_laph. Called after _validate_paths(),
+    so every path is a well-formed string.
+    """
+    values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
+    n_eigs = config["ensemble"]["quark_laph_smearing"]["number_laph_eigvecs"]
+    # Comparable form of an eigenvector stub -> (description of the first eigenvalue path seen with it, its
+    # comparable form), for rule 2.
+    eigenvalues_of_stub = {}
+    for index, job in enumerate(config["jobs"]):
+        if job["type"] not in EIGENSOLVER_JOB_TYPES:
+            continue
+        # The job's path fields by their content. A job has exactly one field of each of these three contents (the
+        # perambulator stubs, of which there may be several, are not looked at). PathField.value gives the default
+        # of a key that is left out, so a default eigenvalue path is checked like a written one.
+        fields = {field.spec.content: field for field in path_policy.iter_job_path_fields(job, f"jobs[{index}]")}
+        eigenvalues, stub, gauge = fields["eigenvalues"], fields["eigenvectors"], fields["smeared_gauge"]
+        eigenvalues_path = path_policy.comparable(eigenvalues.value, values)
+        stub_path = path_policy.comparable(stub.value, values)
+
+        # Rule 1: not the smeared gauge file ...
+        if eigenvalues_path == path_policy.comparable(gauge.value, values):
+            _fail(
+                yaml_path,
+                f"{eigenvalues.description} ({eigenvalues.value!r}) is the same file as {gauge.label} - quda_laph "
+                "aborts when the LapH eigenvalue file is the smeared gauge file; choose another eigenvalue file",
+            )
+        # ... and not one of the eigenvector files "<stub>_level.<k>". re.escape() makes every character of the stub
+        # match literally (a "." or "+" in a path is not a regex operator).
+        level = re.fullmatch(re.escape(stub_path) + _LEVEL_SUFFIX_RE, eigenvalues_path)
+        if level is not None and int(level.group(1)) < n_eigs:
+            _fail(
+                yaml_path,
+                f"{eigenvalues.description} ({eigenvalues.value!r}) is the eigenvector file of level "
+                f"{level.group(1)} of {stub.label} - quda_laph aborts when the LapH eigenvalue file is one of the "
+                "eigenvector files; choose another eigenvalue file",
+            )
+
+        # Rule 2: one eigenvalue file per eigenvector stub.
+        first = eigenvalues_of_stub.setdefault(stub_path, (eigenvalues.description, eigenvalues_path))
+        if first[1] != eigenvalues_path:
+            _fail(
+                yaml_path,
+                f"{eigenvalues.description} ({eigenvalues.value!r}) differs from {first[0]}, but both jobs share the "
+                f"eigenvector stub {stub.value!r} - quda_laph writes the eigenvalues only in the job that computes "
+                "the eigenvectors (the other finds them on disk and skips the eigensolve), so the second eigenvalue "
+                "file would never be written; give both jobs the same laph_eigenvalues_file_name",
+            )
+
+
 def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Path) -> None:
     """Fail unless ensemble.eigensolver holds every key that SMEAR_QUARK_FIELD needs.
 
@@ -1272,7 +1352,8 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     only testing mode selects less than the full set; see _require_full_unless_testing()),
     every path and its placeholders - and, in production, the production layout (see
     _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
-    ordinary perambulator stubs, and that job names are unique.
+    ordinary perambulator stubs, that each LapH eigenvalue file can be written (see
+    _check_eigenvalue_files()), and that job names are unique.
 
     Every yaml key that the templates in jinja_templates/ read without a default is checked
     here, so a yaml that passes always renders: a missing key is reported as a one-line
@@ -1437,9 +1518,11 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 )
 
     # Every job is valid now, so every path key the field tables of scripts/path_policy.py walk
-    # exists: check the paths (placeholders, production layout), then compare the stubs.
+    # exists: check the paths (placeholders, production layout), then compare the stubs and the
+    # LapH eigenvalue files.
     _validate_paths(config, yaml_path)
     _check_gen_perams_stubs_distinct(config, yaml_path)
+    _check_eigenvalue_files(config, yaml_path)
     check_unique_job_names(jobs, yaml_path)
 
 

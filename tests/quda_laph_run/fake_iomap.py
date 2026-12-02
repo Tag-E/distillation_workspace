@@ -1,10 +1,11 @@
 """Write small, synthetic quda_laph binary files (IOMap container) for the tests of the HDF5 conversion.
 
-This is a test helper, not a test (unittest's discovery only collects test*.py). It writes the three kinds of file
-quda_laph writes - perambulators, generalized perambulators, eigenvectors - byte by byte with `struct`, following
-the format as quda_laph writes it (io_map.h, io_fm_handler.cc, perambulator_handler.cc, quark_smearing_handler.cc)
-and as described in docs/H5-conversion.md. It deliberately does NOT use scripts/iomap.py: a reader and a writer
-built from the same (possibly wrong) understanding would agree with each other and prove nothing.
+This is a test helper, not a test (unittest's discovery only collects test*.py). It writes the four kinds of file
+quda_laph writes - perambulators, generalized perambulators, eigenvectors, eigenvalues - byte by byte with `struct`,
+following the format as quda_laph writes it (io_map.h, io_fm_handler.cc, perambulator_handler.cc,
+quark_smearing_handler.cc) and as described in docs/H5-conversion.md. It deliberately does NOT use
+scripts/iomap.py: a reader and a writer built from the same (possibly wrong) understanding would agree with each
+other and prove nothing.
 
 The container: 'L' | 32-char file ID | uint64 map start (relative to byte 33) | 'Y'/'N' checksums | int32 header
 length | XML header | records (uint64 size | value | [uint32 checksum]) | map: uint64 nrec | uint64 keysize | keys |
@@ -22,6 +23,7 @@ import numpy as np
 PERAMB_ID = "Laph--QuarkPeramb"
 GEN_PERAMB_ID = "Laph--QuarkGenPeramb"
 EIGVEC_ID = "Laph--SmearedQuarkLevelFile"
+EIGVAL_ID = "Laph--SmearedQuarkEigenvalues"
 
 
 def write_iomap(path, file_id, header_xml, records, keysize, checksums=False, rng=None, map_order="sorted",
@@ -187,6 +189,26 @@ def write_eigenvectors(stub, extents, nev, rng, dtype="<c16", ensemble="test", c
         header = f"<LaphEigenvectors>{_info_blocks(ensemble, cfg, nev)}<Level>{level}</Level></LaphEigenvectors>"
         write_iomap(f"{stub}_level.{level}", EIGVEC_ID, header, [((level,), value)], 4, rng=rng, **options)
     return fields
+
+
+def write_eigenvalues(path, nt, nev, rng, ensemble="test", cfg=1, levels=None, values_per_record=None, **options):
+    """Write the LapH eigenvalue file `path` (quda_laph commit 54bb727): one record per level k in `levels`
+    (default 0 .. nev-1), key (k,), value = int32 T followed by T float64 numbers lambda_k(0) ... lambda_k(T-1).
+
+    The header is <LaphEigenvalues> with the infos of the eigenvector files but no <Level>, as
+    QuarkSmearingHandler::writeHeader(XMLHandler&) writes it. `values_per_record` (default nt) writes records of
+    another length, for a file that does not match the lattice. Returns the eigenvalues as an array of shape
+    (nev, T) - lam[k, t], the layout of the file -, ascending in k on every time slice as QUDA sorts them, and
+    with random digits down to the last bit, so that a test can tell a bit-exact copy from a rounded one.
+    """
+    count = nt if values_per_record is None else values_per_record
+    # Sorted along k (axis 0) on every time slice, in [0, 12): the range of the eigenvalues of -Laplacian.
+    lam = np.sort(rng.uniform(0.0, 12.0, size=(nev, count)), axis=0)
+    header = f"<LaphEigenvalues>{_info_blocks(ensemble, cfg, nev)}</LaphEigenvalues>"
+    records = [((level,), struct.pack("<i", count) + lam[level].astype("<f8").tobytes())
+               for level in (range(nev) if levels is None else levels)]  # fmt: skip
+    write_iomap(path, EIGVAL_ID, header, records, 4, rng=rng, **options)
+    return lam
 
 
 def expected_without_gamma4(raw):

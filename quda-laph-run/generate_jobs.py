@@ -49,9 +49,15 @@ The perambulator tasks compute the full set unless the yaml's top-level testing_
 (and is refused in production mode); the script prints the mode and warns when it is on - see
 docs/The-run_details-yaml.md#testing-mode.
 
+The SMEAR_QUARK_FIELD task of every perams and gen_perams job also saves the LapH eigenvalues into the job's
+laph_eigenvalues_file_name (by default the production-layout path), if the installed quda_laph can (commit 54bb727 or
+later, probed from the binary). An older build gets a warning and jobs without it; in production it is refused - see
+docs/Build-variant-detection.md#the-eigenvalue-probe.
+
 With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
 perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
-perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the job's nodes.
+eigenvalues, perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the
+job's nodes.
 What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
 script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
 batch will write - see docs/H5-conversion.md.
@@ -180,6 +186,44 @@ def warn_if_other_user(config: dict) -> None:
         )
 
 
+def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
+    """Decide whether the jobs write the LapH eigenvalues (<LaphEigenvaluesFileName>); return True if they do.
+
+    Since quda_laph commit 54bb727, the SMEAR_QUARK_FIELD task of perams and gen_perams jobs writes the eigenvalues of
+    the Laplacian into one file, the job's laph_eigenvalues_file_name (its production-layout default when the key is
+    left out), which the HDF5 conversion then converts too. Older builds - and both upstream branches - ignore the
+    tag without a word and never write the file. So the installed binary is probed (repo_paths.
+    supports_laph_eigenvalues(), whatever --variant says), and:
+      - no perams or gen_perams job in the yaml: nothing writes eigenvalues; False, without a message;
+      - the build reads the tag: a line saying so; True (the tag goes into the XML, a unit into the manifest);
+      - it does not, with paths.production true: refused (exit), since every production data set must have its
+        eigenvalues, just as it must have its HDF5 files;
+      - it does not, otherwise: a warning on stderr; False, so the tag and the eigenvalue HDF5 unit are left out and
+        everything else works as with that build before.
+    """
+    if not any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
+        return False
+    if repo_paths.supports_laph_eigenvalues(quda_exec):
+        print("LapH eigenvalues: saved by the perams/gen_perams jobs (this quda_laph build reads "
+              "<LaphEigenvaluesFileName>)")  # fmt: skip
+        return True
+    if config["paths"]["production"]:
+        fail(
+            yaml_path,
+            "paths.production is true, but this quda_laph build cannot save the LapH eigenvalues "
+            f"(<LaphEigenvaluesFileName> is not in {quda_exec}): production jobs must save them. Rebuild quda_laph "
+            "from commit 54bb727 or later of its private-work-gen-peramb branch - see "
+            "docs/Build-variant-detection.md#the-eigenvalue-probe",
+        )
+    print(
+        "Warning: this quda_laph build cannot save the LapH eigenvalues (no <LaphEigenvaluesFileName>; quda_laph "
+        "commit 54bb727 or later needed) - the jobs are generated without it, and their HDF5 conversion has no "
+        "eigenvalue file.",
+        file=sys.stderr,
+    )
+    return False
+
+
 def warn_testing_mode() -> None:
     """Print a warning to stderr that the yaml's testing_mode is on, so that it cannot go unnoticed.
 
@@ -214,14 +258,16 @@ class GeneratedFile:
 
 
 def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
-                     manifest) -> list:  # fmt: skip
+                     manifest, write_eigenvalues) -> list:  # fmt: skip
     """Render the 3 files of one job and return them as GeneratedFile objects, without writing anything.
 
     `resolved` is path_policy.resolve_job()'s result for this job: every file is rendered from its filled-in config
     and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. The submit
     script creates the relative folders inside the run directory `run_dir`. `generated_at` is recorded in the run
     log. `manifest` is the job's HDF5 conversion manifest (h5_manifest.build_manifest()), or None: with one, the
-    SLURM script converts the job's output to HDF5 after quda_laph.
+    SLURM script converts the job's output to HDF5 after quda_laph. `write_eigenvalues` is eigenvalue_support()'s
+    answer: whether the input XML asks quda_laph to save the LapH eigenvalues (the manifest was built with the same
+    value).
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
     job_files = resolved.job_files
@@ -231,7 +277,7 @@ def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yam
         # about options this build ignores.
         GeneratedFile(
             path=Path(job_files["input_xml_file"]),
-            text=render.render_input_xml(config, job, cfg, variant),
+            text=render.render_input_xml(config, job, cfg, variant, write_eigenvalues=write_eigenvalues),
             executable=False,
             link_name=schema.xml_filename(job, cfg),
         ),
@@ -342,6 +388,9 @@ def main():
     converting = schema.h5_conversion(config) and any(
         job["type"] in path_policy.H5_CONVERTED_JOB_TYPES for job in config["jobs"]
     )
+    # Whether the jobs save the LapH eigenvalues: only with a quda_laph build that reads <LaphEigenvaluesFileName>
+    # (refused in production without one). The same answer goes into every input XML and every manifest below.
+    write_eigenvalues = eigenvalue_support(config, yaml_path, quda_exec)
     warn_if_other_user(config)
 
     job_templates = config["jobs"]
@@ -364,7 +413,9 @@ def main():
     for cfg, _, name, resolved_job in resolved:
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
         try:
-            manifests[name] = h5_manifest.build_manifest(resolved_job, name, run_dir.resolve())
+            manifests[name] = h5_manifest.build_manifest(
+                resolved_job, name, run_dir.resolve(), write_eigenvalues=write_eigenvalues
+            )
         except h5_manifest.H5ManifestError as err:
             fail(yaml_path, f"{err} - see docs/H5-conversion.md")
     if converting:
@@ -437,7 +488,7 @@ def main():
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
         files = render_job_files(resolved_job, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
-                                 manifests[name])  # fmt: skip
+                                 manifests[name], write_eigenvalues)  # fmt: skip
         rendered.append((name, jobs_root / name, files))
 
     # The folders the jobs write into: paths.output_dir, the folders of the job files, and those of the absolute

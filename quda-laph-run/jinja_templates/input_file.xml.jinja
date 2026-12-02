@@ -19,6 +19,11 @@
              testing_mode()). When true, the LAPH_QUARK_PERAMBULATORS and
              LAPH_GENER_PERAMBULATORS tasks get <TestingMode>true</TestingMode>, which lets them
              compute the subsets the yaml selects. schema.py has already refused subsets without it.
+    write_eigenvalues
+             whether the SMEAR_QUARK_FIELD task gets <LaphEigenvaluesFileName> (the file of the
+             LapH eigenvalues, job.laph_eigenvalues_file_name): true when the installed quda_laph
+             reads that tag (commit 54bb727 or later; scripts/repo_paths.py:
+             supports_laph_eigenvalues()), see scripts/render.py:render_input_xml().
 
   How this template and those in input_file_xml_imports/ are written:
     - Each block of XML is a macro (a template function) with explicit arguments, imported
@@ -68,7 +73,7 @@
     job's smeared fields instead of recomputing them.
   #}
   {{ smear_gauge_field_task(job, ensemble, gauge_file, cfg) }}
-  {{ smear_quark_field_task(job, ensemble, gauge_file, variant, cfg) }}
+  {{ smear_quark_field_task(job, ensemble, gauge_file, variant, cfg, write_eigenvalues) }}
   {% endif %}
 
   {% if job.type == "perams" %}

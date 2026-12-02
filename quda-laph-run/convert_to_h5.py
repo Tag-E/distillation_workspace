@@ -6,7 +6,7 @@
 #     "h5py",
 # ]
 # ///
-"""Convert the binary output of one quda_laph job (eigenvectors, perambulators, generalized perambulators) to HDF5.
+"""Convert the binary output of one quda_laph job (eigenvectors, eigenvalues, (generalized) perambulators) to HDF5.
 
 You do not normally call this yourself: every perams and gen_perams job runs it right after quda_laph (with the
 yaml's h5_conversion on, the default), on all nodes of its allocation, and writes the timings into its run log. See

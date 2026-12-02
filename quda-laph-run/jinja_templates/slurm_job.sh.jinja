@@ -164,11 +164,11 @@ kill "$NVIDIA_SMI_PID" 2>/dev/null || true
 {% endif %}
 {% if h5 %}
 {#
-  Conversion of the binary files quda_laph just wrote (eigenvectors, perambulators, generalized perambulators) into
-  HDF5 files, on all nodes of the allocation - see docs/H5-conversion.md. The manifest says what to convert; it is
-  written into the job's work directory first (a quoted here-document: the shell takes its lines literally, and the
-  END_OF_H5_MANIFEST line, at the start of a line, ends it). Only after a successful quda_laph run: a file quda_laph
-  did not close cannot be read. The conversion's timings go into the run log.
+  Conversion of the binary files quda_laph just wrote (eigenvectors, eigenvalues, perambulators, generalized
+  perambulators) into HDF5 files, on all nodes of the allocation - see docs/H5-conversion.md. The manifest says
+  what to convert; it is written into the job's work directory first (a quoted here-document: the shell takes its
+  lines literally, and the END_OF_H5_MANIFEST line, at the start of a line, ends it). Only after a successful
+  quda_laph run: a file quda_laph did not close cannot be read. The conversion's timings go into the run log.
 #}
 H5_WORK_DIR={{ h5.work_dir | shell_quote }}
 H5_MODULES=({{ h5.modules | map("shell_quote") | join(" ") }})

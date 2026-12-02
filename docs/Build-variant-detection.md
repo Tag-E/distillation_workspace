@@ -16,7 +16,9 @@ XML schemas for the tasks these tools write:
 | `<Verbosity>`, `<PrintEigenvalues/>` of `SMEAR_QUARK_FIELD` | read | not read |
 
 Besides that, a build can register extra tasks that neither upstream branch has. The one these tools know is
-`LAPH_GENER_PERAMBULATORS`, for [`gen_perams` jobs](Generalized-perambulators.md).
+`LAPH_GENER_PERAMBULATORS`, for [`gen_perams` jobs](Generalized-perambulators.md). And a build can read extra tags:
+the one these tools know is `<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`, which saves the LapH eigenvalues
+([below](#the-eigenvalue-probe)).
 
 ## Probing the binary
 
@@ -77,6 +79,22 @@ without testing mode ignores the `<TestingMode>` tag.
 
 See [Generalized perambulators](Generalized-perambulators.md#which-quda_laph-builds-can-run-them).
 
+### The eigenvalue probe
+
+Since quda_laph commit `54bb727` (branch `private-work-gen-peramb`), `SMEAR_QUARK_FIELD` saves the LapH eigenvalues
+into the file named by `<LaphEigenvaluesFileName>` (the job's `laph_eigenvalues_file_name`, see
+[Job types](Job-types.md#the-laph-eigenvalue-file)). Every other build ignores that tag without a word, since
+quda_laph only reads the tags it knows: it would never write the file, and the HDF5 conversion would look for it
+in vain. So when the yaml has a `perams` or `gen_perams` job, `generate_jobs.py` probes the binary, whatever the
+variant, for `LaphEigenvaluesF`, the first 16 bytes of the tag. They occur in no other version of quda_laph
+(checked with `git grep` on every branch of the quda_laph repository and on the commit before `54bb727`).
+
+| Found | `generate_jobs.py` |
+| --- | --- |
+| yes | prints `LapH eigenvalues: saved by the perams/gen_perams jobs (…)`, writes the tag into every `SMEAR_QUARK_FIELD` task and converts the eigenvalue file to HDF5 |
+| no, `paths.production: false` | warns (`Warning: this quda_laph build cannot save the LapH eigenvalues …`) and generates the jobs without the tag and without the eigenvalue HDF5 file; everything else is as before |
+| no, `paths.production: true` | refuses, before anything is written: production data sets must have their eigenvalues |
+
 ## Overriding the detection
 
 If auto-detection cannot tell, e.g. for the private fork above, assert the layout yourself:
@@ -86,8 +104,8 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml --variant develop      #
 ```
 
 It prints `Using quda_laph schema variant override: develop (--variant, auto-detection skipped)`. This skips only
-the variant probe: the binary must still exist, and the `gen_perams` probes still run, because `--variant` says
-which XML layout the build follows, not which tasks it has. It also bypasses the safety check that the probe
+the variant probe: the binary must still exist, and the `gen_perams` probes and the eigenvalue probe still run,
+because `--variant` says which XML layout the build follows, not which tasks and tags it has. It also bypasses the safety check that the probe
 exists to provide: confirm yourself that your build's task registration and tag placement match the layout you
 assert.
 

@@ -404,6 +404,179 @@ class ConversionResultTest(ConversionTestCase):
         self.assertFalse(os.path.exists(self.tmp / "h5"))  # nothing was created for it
 
 
+class EigenvalueConversionTest(ConversionTestCase):
+    """The LapH eigenvalue file of quda_laph commit 54bb727 (kind "eigenvalues"): one IOMap file, record k = the T
+    doubles lambda_k(t), converted into the (T, Nev) data set "eigenvalues" - the transpose of the file's layout.
+
+    The unit is optional, as build_manifest() writes it: quda_laph writes the file only when it computes the
+    eigenvectors, so a missing file is "absent"; a file that is there but unusable fails the unit.
+    """
+
+    def unit(self, path, output="ev.h5"):
+        """The eigenvalue unit of `path`, as h5_manifest.build_manifest() writes it (required: false)."""
+        return {"kind": "eigenvalues", "stub": path, "output": self.out(output), "required": False}
+
+    def test_eigenvalues_are_transposed_bit_for_bit(self):
+        # Records and map in shuffled order, with checksums and junk between the records: the converter must find
+        # every level through the map. Then one worker with one task, and many workers with one task per time slice.
+        path = self.stub("eigenvalues_cfg1")
+        lam = fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, record_order="shuffled", map_order="shuffled",
+                                           checksums=True, gap_bytes=5)  # fmt: skip
+        contents = []
+        for workers, task_bytes, name in ((1, None, "ev1.h5"), (4, 1, "ev4.h5")):
+            self.assertEqual(self.convert(manifest_of([self.unit(path, name)]), workers=workers,
+                                          max_task_bytes=task_bytes), 0, self.summary())  # fmt: skip
+            plan = h5_convert.load_plan(str(self.tmp / "work"))
+            # A task is a range of time slices (rows): tiny tasks give one task per time slice.
+            self.assertEqual(len(plan["tasks"]), NT if task_bytes else 1)
+            with h5py.File(self.out(name), "r") as handle:
+                data = handle["eigenvalues"]
+                self.assertEqual(data.shape, (NT, NEV))
+                self.assertEqual(data.dtype, np.dtype("<f8"))
+                # eigenvalues[t, n] = lambda_n(t): the file's lam[n, t], every bit the same (no rounding).
+                self.assertEqual(data[()].tobytes(), np.ascontiguousarray(lam.T).astype("<f8").tobytes())
+                attrs = handle.attrs
+                self.assertEqual(attrs["axes"], "t, n")
+                self.assertEqual(attrs["precision"], "double")
+                self.assertEqual(attrs["source_stub"], path)
+                self.assertEqual(list(attrs["source_files"]), [path])
+                self.assertEqual(attrs["n_expected_records"], NEV)
+                self.assertEqual(attrs["n_missing_records"], 0)
+                self.assertTrue(attrs["complete"])
+                self.assertEqual(attrs["spot_checked_records"], NEV)  # the whole table is compared
+                self.assertEqual(attrs["converter_version"], h5_convert.CONVERTER_VERSION)
+                self.assertIn("eigenvalue of -Laplacian", attrs["stored_quantity"])
+                self.assertIn("<LaphEigenvalues>", attrs["header_xml"])
+                contents.append(data[()].tobytes())
+        self.assertEqual(contents[0], contents[1])
+        self.assertIn(f"{NT} x {NEV} eigenvalues", self.summary())
+
+    def test_converted_with_the_eigenvectors_and_then_up_to_date(self):
+        # A job's two units of a config: both converted, and a second run finds both up to date (the second job of
+        # a config sharing the eigenvectors and the eigenvalue file converts nothing again).
+        eig, path = self.stub("eig"), self.stub("eigenvalues")
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)
+        lam = fake_iomap.write_eigenvalues(path, NT, NEV, self.rng)
+        units = [{"kind": "eigenvectors", "stub": eig, "output": self.out("e.h5"), "required": True},
+                 self.unit(path)]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        with h5py.File(self.out("ev.h5"), "r") as handle:
+            self.assertTrue(np.array_equal(handle["eigenvalues"][()], lam.T))
+        mtime = os.stat(self.out("ev.h5")).st_mtime_ns
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        statuses = [unit["status"] for unit in h5_convert.load_plan(str(self.tmp / "work"))["units"]]
+        self.assertEqual(statuses, ["up_to_date", "up_to_date"])
+        self.assertEqual(os.stat(self.out("ev.h5")).st_mtime_ns, mtime)  # not written again
+
+    def test_missing_file_is_absent_and_the_job_succeeds(self):
+        # quda_laph skipped the eigensolve (the eigenvector files existed): no eigenvalue file. The unit is "absent",
+        # the summary says why and what to do, and the exit status stays 0.
+        eig = self.stub("eig")
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)
+        units = [{"kind": "eigenvectors", "stub": eig, "output": self.out("e.h5"), "required": True},
+                 self.unit(self.stub("never_written"))]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        summary = self.summary()
+        self.assertIn(
+            "absent     eigenvalues (optional)  (no eigenvalue file: quda_laph writes it only when it", summary
+        )
+        self.assertIn("remove the eigenvector files and run the job again", summary)
+        self.assertIn("Status     : ok", summary)
+        self.assertTrue(os.path.exists(self.out("e.h5")))
+        self.assertFalse(os.path.exists(self.out("ev.h5")))
+
+    def test_unusable_files_fail_the_unit(self):
+        # A file that is there must be complete and match the job: every other case fails the unit (exit status 1)
+        # with a message naming the problem, and writes no HDF5 file.
+        def other_id(path):
+            header = "<LaphEigenvectors><Level>0</Level></LaphEigenvectors>"
+            fake_iomap.write_iomap(path, fake_iomap.EIGVEC_ID, header, [((0,), b"\x00" * 8)], 4)
+
+        cases = {
+            "map start 0": lambda path: fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, map_start_zero=True),
+            "expected 'Laph--SmearedQuarkEigenvalues'": other_id,
+            f"NumberLaphEigvecs is {NEV + 1}, but the job has {NEV}":
+                lambda path: fake_iomap.write_eigenvalues(path, NT, NEV + 1, self.rng),
+            "the eigenvalues of config 2, but the job is for config 1":
+                lambda path: fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, cfg=2),
+            f"2 records, expected one per level 0 .. {NEV - 1}":
+                lambda path: fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, levels=[0, 2]),
+            # Records of another time extent: longer ones fail on their size field, shorter ones overlap.
+            f"holds {NT + 1} numbers (size field {4 + 8 * (NT + 1)}), not {NT}":
+                lambda path: fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, values_per_record=NT + 1),
+            f"the records hold fewer than {NT} numbers":
+                lambda path: fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, values_per_record=NT - 1),
+        }  # fmt: skip
+        for index, (message, write) in enumerate(cases.items()):
+            with self.subTest(message=message):
+                path = self.stub(f"bad_{index}")
+                write(path)
+                output = f"bad_{index}.h5"
+                self.assertEqual(self.convert(manifest_of([self.unit(path, output)])), h5_convert.EXIT_UNITS_FAILED)
+                self.assertIn(message, self.summary())
+                self.assertFalse(os.path.exists(self.out(output)))
+
+    def test_eigenvalues_of_other_eigenvectors_fail_the_unit(self):
+        # The eigenvector files exist (so quda_laph skipped the eigensolve, and only warned about the eigenvalue file),
+        # but the eigenvalue file is of another ensemble: it must not be converted as this job's eigenvalues.
+        eig, path = self.stub("eig"), self.stub("eigenvalues")
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)  # ensemble "test"
+        fake_iomap.write_eigenvalues(path, NT, NEV, self.rng, ensemble="other")
+        units = [{"kind": "eigenvectors", "stub": eig, "output": self.out("e.h5"), "required": True}, self.unit(path)]
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        summary = self.summary()
+        self.assertIn(f"the eigenvalues of other eigenvectors than {eig}_level.*", summary)
+        self.assertIn("GaugeConfigurationInfo/EnsembleName 'other' (eigenvectors: 'test')", summary)
+        self.assertTrue(os.path.exists(self.out("e.h5")))  # the eigenvectors themselves are fine
+        self.assertFalse(os.path.exists(self.out("ev.h5")))
+
+    def test_header_comparison_with_the_eigenvectors(self):
+        # check_eigenvalues_match_eigenvectors() compares what quda_laph compares: not the configuration's file name
+        # and format, and numbers within quda_laph's 12 significant digits.
+        eig = self.stub("eig")
+        manifest = manifest_of([{"kind": "eigenvectors", "stub": eig, "output": self.out("e.h5"), "required": True}])
+        gauge = ("<GaugeConfigurationInfo><EnsembleName>test</EnsembleName><FileName>{name}</FileName>"
+                 "<ConfigNumber>1</ConfigNumber></GaugeConfigurationInfo>")  # fmt: skip
+        smearing = "<GluonStoutSmearingInfo><LinkStapleWeight>{weight}</LinkStapleWeight></GluonStoutSmearingInfo>"
+        eigvec_header = f"<LaphEigenvectors>{gauge.format(name='/a/cfg1')}{smearing.format(weight='0.1')}" \
+                        "<Level>0</Level></LaphEigenvectors>"  # fmt: skip
+        fake_iomap.write_iomap(f"{eig}_level.0", fake_iomap.EIGVEC_ID, eigvec_header, [((0,), b"\x00" * 8)], 4)
+
+        def check(name, weight):
+            root = iomap.parse_header_xml(
+                f"<LaphEigenvalues>{gauge.format(name=name)}{smearing.format(weight=weight)}</LaphEigenvalues>", "x"
+            )
+            h5_convert.check_eigenvalues_match_eigenvectors("x", root, manifest)
+
+        check("/moved/cfg1", "0.100000000000")  # another file name, the same number: accepted
+        with self.assertRaisesRegex(h5_convert.ConversionError, "GluonStoutSmearingInfo/LinkStapleWeight '0.2'"):
+            check("/a/cfg1", "0.2")
+        # Without readable eigenvector files there is nothing to compare with: accepted.
+        os.remove(f"{eig}_level.0")
+        check("/a/cfg1", "0.2")
+
+    def test_jobs_generated_before_the_eigenvalues_still_convert(self):
+        # A manifest of version 1 (a job generated before the eigenvalue units, still waiting in the queue) is read
+        # as before; a version this converter does not know is refused with a hint which side to update.
+        eig = self.stub("eig")
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)
+        manifest = manifest_of([{"kind": "eigenvectors", "stub": eig, "output": self.out("e.h5"), "required": True}])
+        manifest["manifest_version"] = 1
+        self.assertEqual(self.convert(manifest), 0)
+        self.assertTrue(os.path.exists(self.out("e.h5")))
+        path = self.tmp / "manifest.json"
+        for version, hint in ((h5_manifest.MANIFEST_VERSION + 1, "update this repository"),
+                              (0, "generate the job again")):  # fmt: skip
+            with self.subTest(version=version):
+                path.write_text(h5_manifest.to_json(dict(manifest, manifest_version=version)))
+                with self.assertRaises(h5_convert.ConversionError) as raised:
+                    h5_convert.load_manifest(str(path))
+                self.assertIn(
+                    f"manifest version {version}, but this converter reads versions 1, 2", str(raised.exception)
+                )
+                self.assertIn(hint, str(raised.exception))
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Parallel execution, skipping, failures
 # ---------------------------------------------------------------------------------------------------------------

@@ -201,7 +201,7 @@ def warn_ignored_options(job: dict, variant: str) -> None:
                 )
 
 
-def render_input_xml(config: dict, job: dict, cfg: int, variant: str) -> str:
+def render_input_xml(config: dict, job: dict, cfg: int, variant: str, *, write_eigenvalues: bool = True) -> str:
     """Return the complete quda_laph input XML of `job` for config number `cfg`.
 
     Args:
@@ -213,6 +213,11 @@ def render_input_xml(config: dict, job: dict, cfg: int, variant: str) -> str:
         cfg: the gauge-configuration number, written as <ConfigNumber>.
         variant: the quda_laph schema variant ("develop", "ccmake_compat" or "unknown",
             see repo_paths.detect_schema_variant()); the templates adapt tag placement to it.
+        write_eigenvalues: (keyword-only) whether the SMEAR_QUARK_FIELD task of a perams or
+            gen_perams job gets <LaphEigenvaluesFileName> (job["laph_eigenvalues_file_name"]), so
+            that quda_laph writes the LapH eigenvalues to that file. generate_jobs.py passes
+            repo_paths.supports_laph_eigenvalues() of the installed build: builds before quda_laph
+            commit 54bb727 would ignore the tag. The default, True, is the current quda_laph.
 
     First prints the warnings from warn_ignored_options(), then renders
     jinja_templates/input_file.xml.jinja, then normalizes the result with _normalize_xml().
@@ -224,7 +229,12 @@ def render_input_xml(config: dict, job: dict, cfg: int, variant: str) -> str:
     warn_ignored_options(job, variant)
     template = _XML_ENV.get_template("input_file.xml.jinja")
     rendered = template.render(
-        config=config, job=job, cfg=cfg, variant=variant, testing_mode=schema.testing_mode(config)
+        config=config,
+        job=job,
+        cfg=cfg,
+        variant=variant,
+        testing_mode=schema.testing_mode(config),
+        write_eigenvalues=write_eigenvalues,
     )
     return _normalize_xml(rendered)
 
@@ -505,7 +515,8 @@ def render_run_log_info(
         job_rows.append(("H5 conversion (work dir)", str(h5_work_dir(run_dir, name))))
 
     # Every other path of the yaml, filled in for this job: the shared ones of `paths`, then the job's own (its
-    # data: gauge configuration, smeared fields, eigenvectors, perambulators, ...), labelled with their yaml keys.
+    # data: gauge configuration, smeared fields, eigenvectors, eigenvalues, perambulators, ...), labelled with their
+    # yaml keys.
     yaml_rows = []
     for spec in path_policy.PATHS_FIELDS:
         if spec.job_file:  # listed above

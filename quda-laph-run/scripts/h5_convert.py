@@ -1,4 +1,4 @@
-"""Convert quda_laph's binary output (eigenvectors, perambulators, generalized perambulators) to HDF5, in parallel.
+"""Convert quda_laph's binary output (eigenvectors, eigenvalues, (generalized) perambulators) to HDF5, in parallel.
 
 This is the code behind quda-laph-run/convert_to_h5.py, which every perams and gen_perams job runs right after
 quda_laph (jinja_templates/slurm_job.sh.jinja, scripts/h5_conversion.sh). What to convert comes from the job's
@@ -15,22 +15,24 @@ How it works: three phases, run by the orchestrator orchestrate() ("convert_to_h
     position in the file (its "offset") is known right away. Then cut the work into tasks: each task fills one
     range of the time axis of one data set - sink times of a perambulator, insertion times of a generalized
     perambulator (for every Dirac matrix at once, see split_tasks()), (time slice, eigenvector) pairs of the
-    eigenvectors. Everything goes to <work dir>/tasks.json.
+    eigenvectors, time slices of the eigenvalues. Everything goes to <work dir>/tasks.json.
  2. fill (many processes, possibly on many nodes): each worker takes its share of the tasks (a deterministic
     schedule, schedule(), computed by every worker from the same tasks.json - no MPI, no communication), reads the
     records it needs from the binary files with large positioned reads (os.pread), reorders them in memory with
     numpy and writes them into the HDF5 file with positioned writes (os.pwrite) at their offset: one write for a
-    perambulator or eigenvector task, one per Dirac matrix for a generalized perambulator (whose data set has the
-    Dirac matrix as its first axis, so each matrix's range of insertion times is its own block of the file).
+    perambulator, eigenvector or eigenvalue task, one per Dirac matrix for a generalized perambulator (whose data
+    set has the Dirac matrix as its first axis, so each matrix's range of insertion times is its own block of the
+    file).
     Bypassing h5py for the bulk data is what lets many processes write one HDF5 file at the same time (h5py alone
     allows one writer per file). The workers never import h5py. Each worker appends one JSON line per task to its
     report file.
     Tasks that failed (or never ran) are retried once, in a single process.
  3. finalize (one process): for every unit whose tasks all succeeded, compare a few random records of the HDF5
-    file with the binary files (through h5py, an end-to-end check of the offsets and the byte layout), add the
-    eigenvalues to the eigenvector file, flush it to disk and rename it to its final name - atomically, so that
-    the final name never shows a half-written file. Print a summary with the timings, and append it to the job's
-    run log. Units whose tasks failed are reported, and their temporary file is deleted.
+    file with the binary files (through h5py, an end-to-end check of the offsets and the byte layout; the whole
+    table for the small eigenvalue files), add the eigenvalues printed in the quda_laph log to the eigenvector file,
+    flush it to disk and rename it to its final name - atomically, so that the final name never shows a
+    half-written file. Print a summary with the timings, and append it to the job's run log. Units whose tasks
+    failed are reported, and their temporary file is deleted.
 
 Inside a SLURM job, plan and finalize run as one-task srun steps and fill as an srun step over all nodes of the
 allocation (a module-provided h5py may be built with MPI, which must start inside an srun step). Outside SLURM
@@ -59,7 +61,7 @@ from datetime import datetime
 import numpy as np
 
 from . import h5_manifest, iomap
-from .h5_manifest import KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBULATORS, NSPIN
+from .h5_manifest import KIND_EIGENVALUES, KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBULATORS, NSPIN
 
 # The version of the HDF5 files this module writes (their layout and conventions). It is stored in every file and
 # is part of unit_signature(): raising it makes every existing file count as out of date, so the next job converts
@@ -67,22 +69,46 @@ from .h5_manifest import KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBU
 #   1  the first version: generalized perambulators (n_t, n_gamma, Nev, Nev, 4, 4)
 #   2  generalized perambulators (n_gamma, n_t, Nev, Nev, 4, 4): the Dirac matrix first, so that every
 #      (generalized) perambulator data set ends in (times, Nev, Nev, 4, 4) (docs/H5-conversion.md#paths-and-axes)
+# The HDF5 files of the LapH eigenvalues (a new kind of file, added later) did not change any existing file, so the
+# version stayed 2: raising it would have converted every existing eigenvector and perambulator file again.
 CONVERTER_VERSION = 2
 
 # The name of the main data set of each kind, and its axes (written as the attribute "axes"). The names are those of
 # the earlier stand-alone converters of quda_laph_conversion (peramb_reader, genperamb_reader, eigvec_reader), so
-# that analysis code written for their files keeps working.
-DATASET_NAME = {KIND_EIGENVECTORS: "eigvecs", KIND_PERAMBULATORS: "peram", KIND_GEN_PERAMBULATORS: "genperamb"}
+# that analysis code written for their files keeps working. The eigenvalues had no such converter: their data set is
+# called "eigenvalues", like the (T, Nev) data set of the same numbers that finalize adds to an eigenvector file when
+# the quda_laph log prints them, so that both files are read the same way.
+DATASET_NAME = {
+    KIND_EIGENVECTORS: "eigvecs",
+    KIND_EIGENVALUES: "eigenvalues",
+    KIND_PERAMBULATORS: "peram",
+    KIND_GEN_PERAMBULATORS: "genperamb",
+}
 AXES = {
     KIND_EIGENVECTORS: "t, n, z, y, x, color",
+    KIND_EIGENVALUES: "t, n",
     KIND_PERAMBULATORS: "t_snk, n_snk, k_src, s_snk, s_src",
     KIND_GEN_PERAMBULATORS: "g, i_t, n_snk, k_src, s_snk, s_src",
 }
 # The quda_laph file ID of each kind's binary files.
 FILE_ID = {
     KIND_EIGENVECTORS: iomap.EIGVEC_FILE_ID,
+    KIND_EIGENVALUES: iomap.EIGVAL_FILE_ID,
     KIND_PERAMBULATORS: iomap.PERAMB_FILE_ID,
     KIND_GEN_PERAMBULATORS: iomap.GEN_PERAMB_FILE_ID,
+}
+
+# Why an optional unit (manifest "required": false) may have no input, for the summary line of an "absent" unit.
+# build_manifest() (scripts/h5_manifest.py) makes only units of these two kinds optional; the other kinds are
+# always required there, and a missing input of theirs is an error.
+ABSENT_MESSAGE = {
+    KIND_PERAMBULATORS: "no input files (the sink leg is written only when quda_laph inverts it)",
+    KIND_EIGENVALUES: (
+        "no eigenvalue file: quda_laph writes it only when it computes the eigenvectors, and it skips that when the "
+        "eigenvector files <smeared_quark_file_stub>_level.* exist already (its log then has a WARNING about the "
+        "eigenvalue file). To get it, remove the eigenvector files and run the job again: both are then computed and "
+        "written. (Without such a WARNING, the job ran with a quda_laph build that cannot save the eigenvalues.)"
+    ),
 }
 
 # Files of the work directory.
@@ -163,15 +189,26 @@ def default_gamma_names() -> list:
 
 
 def load_manifest(path: str) -> dict:
-    """Load a manifest (scripts/h5_manifest.py) and check its version; raises ConversionError otherwise."""
+    """Load a manifest (scripts/h5_manifest.py) and check its version; raises ConversionError otherwise.
+
+    Every version of h5_manifest.READABLE_MANIFEST_VERSIONS is accepted: version 1 (from before the eigenvalue units)
+    reads like version 2 without an eigenvalue unit, so jobs generated before an update still convert. A newer version
+    comes from a generate_jobs.py newer than this converter (this repository was taken back to an older state), an
+    older unknown one from a job generated long ago: the message says which of the two to fix.
+    """
     with open(path) as handle:
         manifest = json.load(handle)
     version = manifest.get("manifest_version")
-    if version != h5_manifest.MANIFEST_VERSION:
-        raise ConversionError(
-            f"{path}: manifest version {version!r}, but this converter reads version {h5_manifest.MANIFEST_VERSION} "
-            "- generate the job again with the current generate_jobs.py"
+    if version not in h5_manifest.READABLE_MANIFEST_VERSIONS:
+        readable = ", ".join(str(known) for known in h5_manifest.READABLE_MANIFEST_VERSIONS)
+        newer = isinstance(version, int) and not isinstance(version, bool) and version > h5_manifest.MANIFEST_VERSION
+        hint = (
+            "update this repository: the job was generated by a newer generate_jobs.py"
+            if newer
+            else "generate the job again with the current generate_jobs.py"
         )
+        raise ConversionError(f"{path}: manifest version {version!r}, but this converter reads versions {readable} - "
+                              f"{hint}")  # fmt: skip
     return manifest
 
 
@@ -464,6 +501,136 @@ def scan_eigvec_inputs(unit: dict, manifest: dict) -> dict:
     return {"inputs": inputs, "layout": layout, "header_xml": first_header}
 
 
+# The size of the uint64 size field and of the int32 count field before the T doubles of an eigenvalue record (see
+# iomap.eigenvalue_record_dtype()): lambda_k(0) is at <record position> + EIGVAL_VALUES_OFFSET.
+EIGVAL_VALUES_OFFSET = 8 + 4
+
+# The header blocks that tell whose eigenvalues a file holds - the same three infos quda_laph compares when it decides
+# whether an existing eigenvalue file matches its task (QuarkSmearingHandler::checkHeader(XMLHandler&) in
+# quark_smearing_handler.cc) - and the children of <GaugeConfigurationInfo> it does NOT compare: the configuration's
+# file name and format (GaugeConfigurationInfo::operator== in gauge_configuration_info.cc).
+EIGVAL_HEADER_BLOCKS = ("GaugeConfigurationInfo", "GluonStoutSmearingInfo", "QuarkLaphSmearingInfo")
+EIGVAL_HEADER_IGNORED = ("GaugeConfigurationInfo/FileName", "GaugeConfigurationInfo/FileFormat")
+
+
+def _smearing_header_fields(root) -> dict:
+    """Return {"Block/Tag": text} for every child of the EIGVAL_HEADER_BLOCKS of a parsed eigenvalue or eigenvector
+    header (except EIGVAL_HEADER_IGNORED), with the whitespace of the text normalized. A missing block gives no
+    entries."""
+    fields = {}
+    for block in EIGVAL_HEADER_BLOCKS:
+        element = root.find(block)
+        if element is None:
+            continue
+        for child in element:
+            key = f"{block}/{child.tag}"
+            if key not in EIGVAL_HEADER_IGNORED:
+                fields[key] = " ".join((child.text or "").split())
+    return fields
+
+
+def _same_header_value(first: str, second: str) -> bool:
+    """True if two header values are the same: as numbers within quda_laph's tolerance of 1e-12 (it writes floats
+    with 12 significant digits) when both are numbers, else as text."""
+    try:
+        a, b = float(first), float(second)
+    except ValueError:
+        return first == second
+    return abs(a - b) <= 1e-12 * max(1.0, abs(a), abs(b))
+
+
+def check_eigenvalues_match_eigenvectors(path: str, root, manifest: dict) -> None:
+    """Raise ConversionError if the eigenvalue file `path` (header `root`) belongs to other eigenvectors than the job's.
+
+    quda_laph writes the eigenvalue file only together with the eigenvectors. When it finds the eigenvector files on
+    disk it skips the eigensolve and leaves an existing eigenvalue file alone - with only a warning if that file
+    belongs to another configuration or smearing. Converting such a file would label foreign eigenvalues as this
+    config's. So its gauge configuration (without the file name and format) and its gluon and quark smearing are
+    compared with the header of the job's eigenvector files (level 0 of the manifest's eigenvector unit; a generated
+    manifest has exactly one), field by field, for the fields both headers have. Nothing is compared when the
+    eigenvector files cannot be read (that unit then fails or is reported on its own).
+    """
+    stubs = [unit["stub"] for unit in manifest["units"] if unit["kind"] == KIND_EIGENVECTORS]
+    if not stubs:
+        return
+    level0 = f"{stubs[0]}_level.0"
+    try:
+        fd = os.open(level0, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        eigvec_root = iomap.parse_header_xml(iomap.read_header(fd, level0).header_xml, level0)
+    except iomap.IOMapError:
+        return
+    finally:
+        os.close(fd)
+    ours, theirs = _smearing_header_fields(root), _smearing_header_fields(eigvec_root)
+    differing = [key for key in sorted(set(ours) & set(theirs)) if not _same_header_value(ours[key], theirs[key])]
+    if differing:
+        details = ", ".join(f"{key} {ours[key]!r} (eigenvectors: {theirs[key]!r})" for key in differing)
+        raise ConversionError(
+            f"{path}: the eigenvalues of other eigenvectors than {stubs[0]}_level.* - the headers differ in {details}"
+        )
+
+
+def scan_eigval_inputs(unit: dict, manifest: dict) -> dict:
+    """Find and check the LapH eigenvalue file of an eigenvalue unit (its plan, see plan_unit()).
+
+    The unit's "stub" is the eigenvalue file itself (quda_laph's <LaphEigenvaluesFileName>). Returns {"inputs": []}
+    if there is no such file: quda_laph writes it only when it runs the eigensolve, so plan_unit() then reports the
+    (optional) unit "absent". A file that is there must be complete and match the job, else ConversionError (or
+    IOMapError) is raised and the unit fails:
+      - a complete IOMap file of the eigenvalue file ID (iomap.open_iomap() refuses one whose map start is still 0,
+        i.e. one left by a run that stopped while writing it);
+      - its header is <LaphEigenvalues> with NumberLaphEigvecs = nev and ConfigNumber = the job's config, and its
+        gauge configuration and smearing are those of the job's eigenvector files
+        (check_eigenvalues_match_eigenvectors());
+      - one-word keys (key size 4), exactly nev records with the keys (levels) 0 .. nev-1;
+      - every record holds T doubles (checked by iomap.read_eigenvalue_records(), which reads them all: the file is
+        small).
+    Returns the input (path, size, mtime), the header and "level_offsets": for each level k, the absolute position of
+    lambda_k(0) in the file - the fill workers read lambda_k(t) at level_offsets[k] + 8 t.
+    """
+    path = unit["stub"]
+    nt, nev = unit["nt"], manifest["nev"]
+    if not os.path.isfile(path):
+        return {"inputs": []}
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        info = iomap.open_iomap(fd, path, iomap.EIGVAL_FILE_ID)
+        root = info.header_root()
+        if root.tag != "LaphEigenvalues":
+            raise ConversionError(f"{path}: the header's root is <{root.tag}>, expected <LaphEigenvalues>")
+        file_nev = iomap.xml_int(root, "QuarkLaphSmearingInfo/NumberLaphEigvecs", path)
+        if file_nev != nev:
+            raise ConversionError(f"{path}: NumberLaphEigvecs is {file_nev}, but the job has {nev}")
+        file_cfg = iomap.xml_int(root, "GaugeConfigurationInfo/ConfigNumber", path)
+        if file_cfg != manifest["cfg"]:
+            raise ConversionError(f"{path}: the eigenvalues of config {file_cfg}, but the job is for config "
+                                  f"{manifest['cfg']}")  # fmt: skip
+        # Another ensemble, Markov chain or smearing: compared with the job's eigenvector files.
+        check_eigenvalues_match_eigenvectors(path, root, manifest)
+        if info.nrec and info.keysize != 4:
+            raise ConversionError(f"{path}: key size {info.keysize}, expected 4 for the eigenvalue file")
+        keys, positions = iomap.read_map(fd, info)
+        levels = sorted(int(level) for level in keys[:, 0]) if info.nrec else []
+        if levels != list(range(nev)):
+            raise ConversionError(f"{path}: {info.nrec} records, expected one per level 0 .. {nev - 1}")
+        # Reading every record checks its size and count fields (T doubles each); the values themselves are read
+        # again by the fill workers, and compared by spot_check().
+        iomap.read_eigenvalue_records(fd, info, positions, nt)
+    finally:
+        os.close(fd)
+    # The position of each level's record: keys[i, 0] is the level of the record at positions[i].
+    position_of_level = {int(level): int(position) for level, position in zip(keys[:, 0], positions)}
+    stat = os.stat(path)
+    return {
+        "inputs": [{"path": path, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}],
+        "header_xml": info.header_xml,
+        "level_offsets": [position_of_level[level] + EIGVAL_VALUES_OFFSET for level in range(nev)],
+    }
+
+
 def _complex_type(itemsize: int, h5py):
     """Return the HDF5 type of a complex number of `itemsize` bytes: a compound {r, i} of two little-endian floats.
 
@@ -578,6 +745,19 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
                 "phase_convention": "colour 0 of site (0, 0, 0) is real and positive on every time slice (quda_laph)",
                 "eigenvalues_available": False,  # set by finalize if the quda_laph log has them
             })  # fmt: skip
+        elif kind == KIND_EIGENVALUES:
+            # The LapH eigenvalues: real numbers, written by quda_laph in double precision whatever the ensemble's
+            # cpu_precision. What they are, and how they relate to the eigenvector file (docs/H5-conversion.md).
+            attributes.update({
+                "precision": "double",
+                "extents_xyzt": np.asarray(manifest["lattice_extents"], dtype=np.int64),
+                "stored_quantity": (
+                    "lambda_n(t): the n-th eigenvalue of -Laplacian (the 3D gauge-covariant Laplacian of the "
+                    "stout-smeared links) on time slice t, in lattice units; eigenvalues[t, n] belongs to the "
+                    "eigenvector eigvecs[t, n] of the eigenvector file"
+                ),
+                "ordering": "ascending in n on every time slice (as sorted by QUDA's eigensolver)",
+            })  # fmt: skip
         else:
             attributes.update({
                 "src_time": planned["tsrc"],
@@ -656,15 +836,15 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
         # The scans get `planned`, which has everything of the unit plus the derived sizes (nev, nt, n_gamma).
         if kind == KIND_EIGENVECTORS:
             scanned = scan_eigvec_inputs(planned, manifest)
+        elif kind == KIND_EIGENVALUES:
+            scanned = scan_eigval_inputs(planned, manifest)
         else:
             scanned = scan_vector_inputs(planned, manifest, scanner)
         planned["inputs"] = scanned["inputs"]
         if not scanned["inputs"]:
             if not unit["required"]:
-                planned.update(
-                    status="absent",
-                    message="no input files (the sink leg is written only when quda_laph inverts it)",
-                )
+                # A hand-edited manifest may mark another kind optional too: then the plain message.
+                planned.update(status="absent", message=ABSENT_MESSAGE.get(kind, "no input files"))
                 return planned
             raise ConversionError(f"no binary files of the {planned['label']} found for the stub {unit['stub']}")
         shape = h5_manifest.output_shape(unit, manifest)
@@ -677,6 +857,15 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
             planned["n_planes"] = 1
             planned["lead_count"] = nt * manifest["nev"]  # one lead per (t, n): one time slice of one eigenvector
             planned["piece_bytes"] = layout.slice_bytes
+        elif kind == KIND_EIGENVALUES:
+            # (T, Nev) float64: one plane, one lead per time slice t, i.e. one row eigenvalues[t, :] of nev doubles.
+            # The binary file holds the columns (one record per level n, all t), so each task gathers its rows from
+            # every record (FillWorker._run_eigenvalues()). n_expected counts the records: one per level, all on file
+            # (scan_eigval_inputs() refuses a file without all of them), so nothing is missing.
+            planned.update(dtype="<f8", n_expected=manifest["nev"], level_offsets=scanned["level_offsets"])
+            planned["n_planes"] = 1
+            planned["lead_count"] = nt
+            planned["piece_bytes"] = manifest["nev"] * 8  # float64: 8 bytes
         else:
             planned["dtype"] = "<c16"
             # Perambulators (T, Nev, Nev, 4, 4): one plane, one lead per sink time. Generalized perambulators
@@ -865,14 +1054,16 @@ class FillWorker:
         unit = self.units[task["unit"]]
         if unit["kind"] == KIND_EIGENVECTORS:
             return self._run_eigenvectors(unit, task["lead_start"], task["lead_stop"])
+        if unit["kind"] == KIND_EIGENVALUES:
+            return self._run_eigenvalues(unit, task["lead_start"], task["lead_stop"])
         return self._run_vectors(unit, task["lead_start"], task["lead_stop"])
 
     def _write(self, unit: dict, start: int, block: np.ndarray) -> int:
         """Write the filled block of leads [start, ...) at its place in the data set, then flush it to disk.
 
         `block` (C-contiguous) holds the task's leads in every plane, plane after plane: shape (n_planes, leads, ...)
-        from _run_vectors() (n_planes = 1 for perambulators), (leads, slice_bytes) from _run_eigenvectors() (one
-        plane). In the file, plane p of the data set
+        from _run_vectors() (n_planes = 1 for perambulators), (leads, slice_bytes) from _run_eigenvectors() and
+        (leads, nev) from _run_eigenvalues() (one plane each). In the file, plane p of the data set
         starts lead_count * piece_bytes bytes after plane p - 1, so the task's leads of plane p are one contiguous
         block at dataset_offset + (p * lead_count + start) * piece_bytes: one positioned write per plane (just one
         for perambulators and eigenvectors).
@@ -941,6 +1132,27 @@ class FillWorker:
             rows = [block[t * nev + level - start] for t in range(t_first, t_last + 1)]
             iomap.preadv_exact(fd, rows, item["data_offset"] + t_first * slice_bytes, item["path"])
             bytes_read += len(rows) * slice_bytes
+        return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
+
+    def _run_eigenvalues(self, unit: dict, start: int, stop: int) -> dict:
+        """Fill leads [start, stop) of an eigenvalue data set: lead t is the row eigenvalues[t, :] of all nev levels.
+
+        The binary file stores the TRANSPOSE: record k holds lambda_k(0), ..., lambda_k(T-1) as consecutive float64
+        numbers starting at level_offsets[k] (scan_eigval_inputs()). So for each level k the task reads its stretch
+        lambda_k(start .. stop-1) - stop - start doubles in one positioned read - into a column buffer and copies it
+        into column k of the block, which then holds data[start:stop] in C order and is written with one os.pwrite
+        (_write()). Little-endian float64 ("<f8") on both sides, as in the file and in the HDF5 data set: the bytes
+        are copied unchanged, no rounding.
+        """
+        nev = unit["nev"]
+        path = unit["inputs"][0]["path"]
+        block = np.empty((stop - start, nev), dtype="<f8")
+        column = np.empty(stop - start, dtype="<f8")
+        fd, _ = self._input(path, iomap.EIGVAL_FILE_ID)  # opened and checked on first use, then kept open
+        for level, offset in enumerate(unit["level_offsets"]):
+            iomap.pread_into(fd, column, offset + start * 8, path)  # 8 bytes per float64
+            block[:, level] = column
+        bytes_read = nev * (stop - start) * 8
         return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
 
 
@@ -1030,9 +1242,12 @@ _EIGENVALUE_RE = re.compile(r"eigenvalue\[\s*(\d+)\]\(t=\s*(\d+)\)\s*=\s*([-+0-9
 def parse_eigenvalues(log_path: str, nt: int, nev: int):
     """Return (eigenvalues, None) with a (nt, nev) array from the quda_laph log, or (None, reason) if it has none.
 
-    The eigenvalues of the Laplacian are not stored in the eigenvector files: quda_laph only prints them, when the
-    yaml's smear_quark_field.print_eigenvalues is true (and only in the job that computed the eigenvectors). A
-    value printed twice counts with its last occurrence; all nt * nev must be there.
+    The eigenvalues of the Laplacian are not stored in the eigenvector files: quda_laph prints them, when the
+    yaml's smear_quark_field.print_eigenvalues is true (and only in the job that computed the eigenvectors). Since
+    quda_laph commit 54bb727 it can also write them into a binary file of their own (laph_eigenvalues_file_name),
+    which is converted as a unit of its own (kind eigenvalues, scan_eigval_inputs()); this log-based copy in the
+    eigenvector file is kept as it was. A value printed twice counts with its last occurrence; all nt * nev must
+    be there.
     """
     if not log_path or not os.path.exists(log_path):
         return None, f"no quda_laph log at {log_path}"
@@ -1102,6 +1317,24 @@ def spot_check(unit: dict, dataset, rng) -> int:
                 raise ConversionError(f"spot check: eigenvector {n}, time slice {t} differs from {item['path']}")
             checked += 1
         return checked
+    if unit["kind"] == KIND_EIGENVALUES:
+        # The whole table is tiny (nev x T doubles), so instead of a few samples EVERY value is compared. The binary
+        # file is decoded afresh - its record map, then each record through iomap.read_eigenvalue_records(), which
+        # checks the size and count fields -, not through the level_offsets the fill workers used, so that this is
+        # an independent check of the offsets and of the transposition.
+        path = unit["inputs"][0]["path"]
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, path, iomap.EIGVAL_FILE_ID)
+            keys, positions = iomap.read_map(fd, info)
+            values, _ = iomap.read_eigenvalue_records(fd, info, positions, unit["nt"])
+        finally:
+            os.close(fd)
+        expected = np.empty((unit["nt"], unit["nev"]), dtype=np.float64)
+        expected[:, keys[:, 0].astype(np.int64)] = values.T  # record i is level keys[i, 0]: column keys[i, 0]
+        if not np.array_equal(dataset[...], expected, equal_nan=True):  # a NaN copied faithfully is no error
+            raise ConversionError(f"spot check: the eigenvalues in the HDF5 file differ from {path}")
+        return unit["nev"]  # every record (one per level) was compared
     # The record map of each input file is read when that file is first drawn, and kept for the later checks of
     # this call: at most one map read per input file (<= 4, one per source spin) instead of one per check
     # (DIS-Q33). It is filled lazily, inside the loop, for two reasons: filling it draws nothing from `rng`, so the
@@ -1179,6 +1412,8 @@ def _status_text(unit: dict) -> str:
         details = "complete" if missing == 0 else f"{missing} of {unit['n_expected']} records missing -> NaN"
         if unit["kind"] == KIND_EIGENVECTORS:
             details = f"{unit['nev']} eigenvectors" + (f", {unit['note']}" if unit.get("note") else "")
+        elif unit["kind"] == KIND_EIGENVALUES:
+            details = f"{unit['nt']} x {unit['nev']} eigenvalues"
         return f"{_size(unit['bytes_out'])}, {details}"
     return unit["message"]
 

@@ -7,13 +7,23 @@
   job.smeared_quark_file_stub (placeholders filled in). quda_laph skips the work when those
   files already exist. Conventions: see the header of ../input_file.xml.jinja.
 
+  With write_eigenvalues true, the task also gets <LaphEigenvaluesFileName>: the ONE file that
+  quda_laph (commit 54bb727 or later) writes the eigenvalues of -Laplacian into, nev x T numbers
+  (job.laph_eigenvalues_file_name, always present in the resolved job: when the yaml leaves it out,
+  scripts/path_policy.py:resolve_job() fills in its production-layout default). The value is a
+  full file name, not a stub: quda_laph appends nothing. quda_laph writes the file only when it
+  runs the eigensolve (not when the eigenvector files exist already), and never overwrites it.
+  write_eigenvalues is generate_jobs.py's answer to whether the installed build reads the tag
+  (scripts/repo_paths.py:supports_laph_eigenvalues()); older builds would ignore it silently, so
+  it is left out for them. It does not depend on `variant`.
+
   Depends on the build's schema variant: only develop reads the optional <Verbosity> and
   <PrintEigenvalues/> (from the job's optional smear_quark_field block). On other builds both
   are left out, and scripts/render.py:warn_ignored_options() says so on stderr.
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 
-{% macro smear_quark_field_task(job, ensemble, gauge_file, variant, cfg) %}
+{% macro smear_quark_field_task(job, ensemble, gauge_file, variant, cfg, write_eigenvalues) %}
 {% set smear = job.get("smear_quark_field") or {} %}
 <Task>
   <Name>SMEAR_QUARK_FIELD</Name>
@@ -22,6 +32,9 @@
   <SmearedGaugeFileName>{{ job.smeared_gauge_file_name }}</SmearedGaugeFileName>
   {{ info.quark_laph_smearing_info(ensemble) }}
   <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
+  {% if write_eigenvalues %}
+  <LaphEigenvaluesFileName>{{ job.laph_eigenvalues_file_name }}</LaphEigenvaluesFileName>
+  {% endif %}
   {{ info.laph_eigen_solver_info(ensemble) }}
   {% if variant == "develop" %}
   {% if smear.get("verbosity") %}

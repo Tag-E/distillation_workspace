@@ -177,7 +177,9 @@ production mode), and, without it, which selections of source eigenvectors, inse
 refused as subsets and which are accepted as the full set, as quda_laph decides it. Finally, it checks that values
 of the wrong yaml type (a number, string or list where a mapping or list belongs: `jobs` and its entries, a perams
 task's `computation_set` and `computations`, and `inverter.mg_preconditioner`) get a one-line message, not a Python
-traceback.
+traceback. And it checks the rules of the [LapH eigenvalue file](Job-types.md#the-laph-eigenvalue-file): the key
+is optional, must be a path, may not be the smeared gauge file or an eigenvector file `<stub>_level.<k>`, and jobs
+that share an eigenvector stub must share it.
 
 ### `test_repo_paths.py`
 
@@ -186,7 +188,9 @@ The probes of the installed quda_laph binary that decide whether a job type can 
 probed names the way an optimized build stores them, stand in for real builds: a `gen_perams` job is accepted with
 the current version of `LAPH_GENER_PERAMBULATORS`, and refused, with the right message, without the task, with the
 version from before commit `beacecc`, and with the one from before commit `5a27c74`; a `perams` job runs on any
-build. It only needs Python's standard library.
+build. The [eigenvalue probe](Build-variant-detection.md#the-eigenvalue-probe) finds `<LaphEigenvaluesFileName>`
+in a build of commit `54bb727` (split or inside a message) and not in older or upstream builds. It only needs
+Python's standard library.
 
 ### `test_path_policy.py`
 
@@ -206,8 +210,9 @@ The rules about paths of `scripts/path_policy.py` (see
 - `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
   normal run (files at their yaml paths, links in `jobs/<name>/`), the single overwrite question (and that a link is
   never written through), old `jobs/<name>/` folders, a dry run, shared job files, a missing gauge configuration, a
-  production run. A generated submit script is then run for real, with a stand-in for `sbatch`, and the run log and
-  its two links are checked;
+  production run, and a quda_laph build that cannot save the LapH eigenvalues (jobs without them and a warning,
+  or a refusal in production). A generated submit script is then run for real, with a stand-in for `sbatch`, and
+  the run log and its two links are checked;
 - guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
   `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know, and the comment at the
   top of `run_details/example.yaml` and the table of [Production mode](The-run_details-yaml.md#production-mode)
@@ -246,7 +251,8 @@ The [run logs](Run-logs.md), with the real bash code, in a temporary folder whos
 ### `test_h5_manifest.py`
 
 The generation side of the [HDF5 conversion](H5-conversion.md): the manifest of each job (its HDF5 files, from
-which binary file sets, required or optional, merged computations, insertion times of forward, backward and
+which binary file sets, required or optional - the eigenvalue file only with a build that writes it -, merged
+computations, insertion times of forward, backward and
 testing-mode pairs, canonical Dirac-matrix names, relative stubs made absolute); collisions within a job and across
 a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
 `cluster.h5_tasks_per_node` / `cluster.analysis_modules`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
@@ -262,6 +268,11 @@ use the reader under test):
 - perambulators, generalized perambulators (forward, backward, subsets, other insertion times ignored) and
   eigenvectors (double and single precision): the HDF5 data equal the binary data bit for bit, with source spins 2
   and 3 negated, NaN for missing records, and the documented attributes; the eigenvalues of the log;
+- the LapH eigenvalue file: transposed into `/eigenvalues[t, n]` bit for bit (shuffled records, checksums, one or
+  many tasks), up to date on a second run, *absent* (and the job a success) when there is none, and a failed file
+  for an unfinished one, another file ID, another number of eigenvectors, time extent or config, a missing
+  level, or a header (ensemble, smearing) that differs from the job's eigenvector files; a manifest of version 1
+  (a job generated before) still converts;
 - one worker and many workers with tiny tasks give byte-identical files; the task split tiles every data set;
 - up-to-date files are skipped, changed inputs and `--force` convert again, a file of another stub is kept;
 - a failing task fails only its file (no half-written file, an older one untouched), and is retried once; a file

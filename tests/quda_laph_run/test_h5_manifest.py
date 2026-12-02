@@ -88,12 +88,14 @@ def validation_error(config: dict):
     return None
 
 
-def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR):
-    """The manifest of jobs[index] for config number cfg (the yaml must be valid)."""
+def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, write_eigenvalues: bool = True):
+    """The manifest of jobs[index] for config number cfg (the yaml must be valid). `write_eigenvalues`: whether
+    the quda_laph build saves the LapH eigenvalues (build_manifest()'s keyword of the same name)."""
     assert validation_error(config) is None, validation_error(config)
     job = config["jobs"][index]
     resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
-    return h5_manifest.build_manifest(resolved, schema.resolve_job_dir_name(job, cfg), run_dir)
+    return h5_manifest.build_manifest(resolved, schema.resolve_job_dir_name(job, cfg), run_dir,
+                                      write_eigenvalues=write_eigenvalues)  # fmt: skip
 
 
 def summary(manifest: dict) -> list:
@@ -107,7 +109,10 @@ class ManifestTest(unittest.TestCase):
     def test_production_jobs(self):
         config = load_fixture("production")
         perams = manifest_for(config, 0, 100)
-        self.assertEqual(summary(perams), [("eigenvectors", None, None, True), ("perambulators", 0, None, True),
+        # The eigenvalues come right after the eigenvectors, and are optional (quda_laph writes them only when it
+        # runs the eigensolve).
+        self.assertEqual(summary(perams), [("eigenvectors", None, None, True), ("eigenvalues", None, None, False),
+                                           ("perambulators", 0, None, True),
                                            ("perambulators", 24, None, True)])  # fmt: skip
         home = "/p/scratch/testproj/doe1/production"
         self.assertEqual(
@@ -116,10 +121,18 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(
             perams["units"][0]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5"
         )
+        # The eigenvalue file: the perams job leaves laph_eigenvalues_file_name out, so its default is used; the
+        # "stub" of an eigenvalue unit is the file itself.
+        self.assertEqual(
+            perams["units"][1]["stub"], f"{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+        )
+        self.assertEqual(
+            perams["units"][1]["output"], f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"
+        )
         # The flavor (ensemble.action.flavor, ud) is part of the perambulators' names.
-        self.assertEqual(perams["units"][1]["stub"],
+        self.assertEqual(perams["units"][2]["stub"],
                          f"{home}/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100")  # fmt: skip
-        self.assertEqual(perams["units"][2]["output"],
+        self.assertEqual(perams["units"][3]["output"],
                          f"{home}/h5_data/A653/perambulators/cfg100/tsrc24/perambulator_ud_tsrc24_ensA653_cfg100.h5")  # fmt: skip
         self.assertEqual((perams["ensemble"], perams["cfg"], perams["nev"], perams["lattice_extents"]),
                          ("A653", 100, 16, [24, 24, 24, 48]))  # fmt: skip
@@ -129,6 +142,7 @@ class ManifestTest(unittest.TestCase):
         # (0, 12) and the backward (20, 12): source times 0 and 20 required, the shared sink time 12 optional.
         self.assertEqual(summary(gen), [
             ("eigenvectors", None, None, True),
+            ("eigenvalues", None, None, False),
             ("perambulators", 0, None, True),
             ("perambulators", 12, None, False),
             ("perambulators", 20, None, True),
@@ -141,7 +155,9 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(pairs[0]["gammas"], list(schema.DEFAULT_INSERTION_GAMMAS))
         self.assertEqual(pairs[1]["output"], f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/"
                                              "gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5")  # fmt: skip
-        # Both jobs share the eigenvectors and source time 0: the same source, so no collision.
+        # Both jobs share the eigenvectors, the eigenvalue file (the gen_perams job spells its path out in full, the
+        # perams job uses the default: the same file) and source time 0: the same source, so no collision.
+        self.assertEqual(gen["units"][1]["stub"], perams["units"][1]["stub"])
         self.assertEqual(h5_manifest.colliding_outputs([perams, gen]), [])
 
     @unittest.skipUnless(h5_convert, "needs numpy (scripts/h5_convert.py imports it)")
@@ -169,7 +185,8 @@ class ManifestTest(unittest.TestCase):
 
     def test_relative_stubs_are_made_absolute(self):
         manifest = manifest_for(load_fixture("full"), 1, 2000, run_dir=Path("/scratch/full/cfg2000"))
-        self.assertEqual(manifest["units"][1]["stub"], "/scratch/full/cfg2000/quark_perambs_2000")
+        self.assertEqual(manifest["units"][1]["stub"], "/scratch/full/cfg2000/laph_eigenvalues_2000")
+        self.assertEqual(manifest["units"][2]["stub"], "/scratch/full/cfg2000/quark_perambs_2000")
         self.assertEqual(manifest["run_dir"], "/scratch/full/cfg2000")
 
     def test_no_manifest_without_conversion(self):
@@ -178,6 +195,34 @@ class ManifestTest(unittest.TestCase):
         self.assertIsNone(manifest_for(config, 2, 2000))  # merge
         set_at(config, ("h5_conversion",), False)
         self.assertIsNone(manifest_for(config, 1, 2000))  # perams, but the conversion is off
+
+    def test_no_eigenvalue_unit_when_the_build_does_not_save_them(self):
+        # generate_jobs.py passes write_eigenvalues=False for a quda_laph build without <LaphEigenvaluesFileName>:
+        # its jobs never write the file, so the manifest must not look for it. Everything else is unchanged.
+        config = load_fixture("production")
+        with_them, without = manifest_for(config, 0, 100), manifest_for(config, 0, 100, write_eigenvalues=False)
+        self.assertNotIn("eigenvalues", [unit["kind"] for unit in without["units"]])
+        self.assertEqual(without["units"], [unit for unit in with_them["units"] if unit["kind"] != "eigenvalues"])
+
+    def test_manifest_versions(self):
+        # Version 2 added the eigenvalue units; the converter still reads version 1 (jobs generated before).
+        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 2)
+        self.assertEqual(h5_manifest.MANIFEST_VERSION, 2)
+        self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2))
+        self.assertEqual(h5_manifest.KINDS, ("eigenvectors", "eigenvalues", "perambulators", "gen_perambulators"))
+
+    def test_eigenvalue_files_into_one_hdf5_file_are_refused(self):
+        # Two jobs with different eigenvalue files (allowed: they have different eigenvector stubs) whose HDF5 path
+        # has no {job}: both would write the same HDF5 file from different binary files.
+        config = load_fixture("full")
+        set_at(config, ("jobs", 3, "smeared_quark_file_stub"), "other_eigenvectors_{cfg}")
+        set_at(config, ("jobs", 3, "laph_eigenvalues_file_name"), "other_eigenvalues_{cfg}")
+        collisions = h5_manifest.colliding_outputs([manifest_for(config, 1, 2000), manifest_for(config, 3, 2000)])
+        self.assertEqual(len(collisions), 2)  # the eigenvectors and the eigenvalues
+        (output, users) = next((output, users) for output, users in collisions if "/eigenvalues/" in output)
+        self.assertTrue(output.endswith("/eigenvalue_ensens-name_cfg2000.h5"))
+        self.assertIn("eigenvalues of", users[0])
+        self.assertIn("other_eigenvalues_2000 (gen_perams_cfg2000)", users[1])
 
     def test_two_file_lists_into_one_file_are_refused(self):
         config = load_fixture("full")
@@ -209,8 +254,13 @@ class ManifestTest(unittest.TestCase):
 
     def test_shapes_sizes_and_json(self):
         manifest = manifest_for(load_fixture("production"), 1, 100)
-        eigvecs, gen = manifest["units"][0], manifest["units"][4]
+        eigvecs, eigvals, gen = manifest["units"][0], manifest["units"][1], manifest["units"][5]
         self.assertEqual(h5_manifest.output_shape(eigvecs, manifest), (48, 16, 24, 24, 24, 3))
+        # The eigenvalues: (T, Nev), the leading axes of the eigenvectors; real float64, also for a single-precision
+        # ensemble (quda_laph writes them as doubles).
+        self.assertEqual(h5_manifest.output_shape(eigvals, manifest), (48, 16))
+        self.assertEqual(h5_manifest.output_bytes(eigvals, manifest), 48 * 16 * 8)
+        self.assertEqual(h5_manifest.output_bytes(eigvals, dict(manifest, cpu_precision="single")), 48 * 16 * 8)
         # (n_gamma, n_t, Nev, Nev, 4, 4): the 16 Dirac matrices first, then the 13 insertion times 0..12.
         self.assertEqual(h5_manifest.output_shape(gen, manifest), (16, 13, 16, 16, 4, 4))
         self.assertEqual(h5_manifest.output_bytes(gen, manifest), 13 * 16 * 16 * 16 * 16 * 16)
@@ -245,6 +295,9 @@ class H5ConfigRulesTest(unittest.TestCase):
     def test_required_placeholders(self):
         cases = [
             ("h5_eigenvectors_file", "{homefolder}/e.h5", "must contain {cfg}"),
+            ("h5_eigenvalues_file", "{homefolder}/ev.h5", "must contain {cfg}"),
+            ("h5_eigenvalues_file", "{homefolder}/ev_{cfg}_{tsrc}.h5", "may not use {tsrc}"),
+            ("h5_eigenvalues_file", "{homefolder}/ev_{cfg}", "must end in '.h5'"),
             ("h5_perambulators_file", "{homefolder}/p_{cfg}.h5", "must contain {tsrc}"),
             ("h5_gen_perambulators_file", "{homefolder}/g_{cfg}_{tsrc}.h5", "must contain {tsnk}"),
             ("h5_perambulators_file", "{homefolder}/p_{cfg}_{tsrc}_{tsnk}.h5", "may not use {tsnk}"),
@@ -269,6 +322,10 @@ class H5ConfigRulesTest(unittest.TestCase):
         self.assert_refused(config, "paths.production is true, so paths.h5_eigenvectors_file must be "
                                     "'{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/"
                                     "eigenvector_ens{ensemble_name}_cfg{cfg}.h5'")  # fmt: skip
+        config = set_at(load_fixture("production"), ("paths", "h5_eigenvalues_file"), "{homefolder}/ev_{cfg}.h5")
+        self.assert_refused(config, "paths.production is true, so paths.h5_eigenvalues_file must be "
+                                    "'{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/"
+                                    "eigenvalue_ens{ensemble_name}_cfg{cfg}.h5'")  # fmt: skip
 
     def test_h5_paths_are_ignored_while_nothing_converts(self):
         bad = "relative/and/without/placeholders"
@@ -314,6 +371,7 @@ class H5ConfigRulesTest(unittest.TestCase):
         home = "/p/scratch/testproj/doe1/production"
         self.assertEqual(resolved.h5_paths, {
             "h5_eigenvectors_file": f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
+            "h5_eigenvalues_file": f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
             "h5_perambulators_file": f"{home}/h5_data/A653/perambulators/cfg100/tsrc{{tsrc}}/"
                                      "perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5",
             "h5_gen_perambulators_file": f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc{{tsrc}}/tsnk{{tsnk}}/"

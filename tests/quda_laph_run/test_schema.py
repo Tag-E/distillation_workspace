@@ -629,5 +629,105 @@ class WrongTypesTest(unittest.TestCase):
         )
 
 
+class EigenvalueFileTest(unittest.TestCase):
+    """The LapH eigenvalue file of perams and gen_perams jobs (laph_eigenvalues_file_name, quda_laph commit 54bb727).
+
+    The key is optional (its default is the production layout's path), and schema._check_eigenvalue_files() refuses
+    what quda_laph would refuse only after the queue wait (a clash with the smeared gauge file or an eigenvector
+    file), and two eigenvalue files for one eigenvector stub (the second would never be written).
+    full.yaml's perams job is jobs[1] and its gen_perams job jobs[3]; they share the eigenvector stub
+    smeared_quark_field_{cfg} and the eigenvalue file laph_eigenvalues_{cfg}, and have 32 LapH eigenvectors.
+    """
+
+    PERAMS, GEN = 1, 3
+
+    def assert_valid(self, config: dict) -> None:
+        self.assertIsNone(validation_error(config))
+
+    def assert_refused(self, config: dict, *fragments: str) -> None:
+        """Fail unless validation refuses `config` with a message containing every one of `fragments`."""
+        message = validation_error(config)
+        self.assertIsNotNone(message, "the yaml was accepted")
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+
+    def set_eigenvalue_files(self, config: dict, value) -> dict:
+        """Give both jobs of full.yaml the eigenvalue file `value` (they share the stub, so they must share it)."""
+        for job in (self.PERAMS, self.GEN):
+            config["jobs"][job]["laph_eigenvalues_file_name"] = value
+        return config
+
+    def test_the_key_is_optional(self):
+        # Left out in both jobs: the default (the production layout under the home folder) is used, and accepted.
+        config = load_fixture("full")
+        for job in (self.PERAMS, self.GEN):
+            del config["jobs"][job]["laph_eigenvalues_file_name"]
+        self.assert_valid(config)
+
+    def test_must_be_a_non_empty_path(self):
+        # Through path_policy.check_field(), like every path: yaml's None (an empty value), a number, a blank string.
+        for value in (None, 12, "  "):
+            with self.subTest(value=value):
+                config = self.set_eigenvalue_files(load_fixture("full"), value)
+                self.assert_refused(config, "jobs[1].laph_eigenvalues_file_name must be a non-empty path")
+
+    def test_may_not_be_the_smeared_gauge_file(self):
+        config = self.set_eigenvalue_files(load_fixture("full"), "smeared_gauge_field_{cfg}")
+        self.assert_refused(
+            config, "jobs[1].laph_eigenvalues_file_name ('smeared_gauge_field_{cfg}') is the same file as "
+            "jobs[1].smeared_gauge_file_name", "quda_laph aborts"
+        )  # fmt: skip
+        # Spelled differently but the same file (path_policy.comparable() normalizes "./"): refused too.
+        config = self.set_eigenvalue_files(load_fixture("full"), "./smeared_gauge_field_{cfg}")
+        self.assert_refused(config, "is the same file as jobs[1].smeared_gauge_file_name")
+
+    def test_may_not_be_an_eigenvector_file(self):
+        # <stub>_level.<k> for 0 <= k < nev (32) is an eigenvector file: refused, for the first and the last level.
+        for level in (0, 31):
+            with self.subTest(level=level):
+                config = self.set_eigenvalue_files(load_fixture("full"), f"smeared_quark_field_{{cfg}}_level.{level}")
+                self.assert_refused(
+                    config, f"is the eigenvector file of level {level} of jobs[1].smeared_quark_file_stub",
+                    "quda_laph aborts"
+                )  # fmt: skip
+        # Names quda_laph accepts next to them (it compares the spelled names): no level k < nev, or another
+        # spelling of the number, or another suffix.
+        for value in ("smeared_quark_field_{cfg}_level.32", "smeared_quark_field_{cfg}_level.05",
+                      "smeared_quark_field_{cfg}_level.eigvals", "smeared_quark_field_{cfg}"):  # fmt: skip
+            with self.subTest(value=value):
+                self.assert_valid(self.set_eigenvalue_files(load_fixture("full"), value))
+
+    def test_jobs_sharing_the_eigenvector_stub_share_the_eigenvalue_file(self):
+        # Different eigenvalue files for one eigenvector stub: refused (only the first job runs the eigensolve).
+        config = load_fixture("full")
+        config["jobs"][self.GEN]["laph_eigenvalues_file_name"] = "other_eigenvalues_{cfg}"
+        self.assert_refused(
+            config, "jobs[3].laph_eigenvalues_file_name ('other_eigenvalues_{cfg}') differs from "
+            "jobs[1].laph_eigenvalues_file_name", "share the eigenvector stub"
+        )  # fmt: skip
+        # One of them left out: its default differs from the other's written path - refused just the same.
+        config = load_fixture("full")
+        del config["jobs"][self.GEN]["laph_eigenvalues_file_name"]
+        self.assert_refused(config, "jobs[3].laph_eigenvalues_file_name (its default)", "share the eigenvector stub")
+        # With different eigenvector stubs, the jobs may have different eigenvalue files ...
+        config["jobs"][self.GEN]["smeared_quark_file_stub"] = "other_eigenvectors_{cfg}"
+        self.assert_valid(config)
+        # ... or the same one: quda_laph then writes it once and leaves it alone in the other job (same config and
+        # smearing, so the same eigenvalues).
+        self.assert_valid(self.set_eigenvalue_files(config, "laph_eigenvalues_{cfg}"))
+
+    def test_the_rules_compare_the_spelled_out_production_paths(self):
+        # production.yaml: the perams job leaves the eigenvalue file out (the layout's default, with {homefolder}),
+        # the gen_perams job spells it out in full; the two are recognized as one file.
+        self.assert_valid(load_fixture("production"))
+
+    def test_not_a_key_of_checks_and_merge_jobs(self):
+        # Only perams and gen_perams jobs have a SMEAR_QUARK_FIELD task. A checks job knows no such key, so a
+        # placeholder in it is not a path field, and it is not checked (nor written anywhere).
+        config = load_fixture("full")
+        config["jobs"][0]["laph_eigenvalues_file_name"] = "{no_such_placeholder}"
+        self.assert_valid(config)
+
+
 if __name__ == "__main__":
     unittest.main()

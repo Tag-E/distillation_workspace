@@ -92,8 +92,9 @@ lists: rebuild it from the current checkout of the branch.
 
 ## The yaml
 
-The job has the same shape as a `perams` job: `smeared_gauge_file_name`, `smeared_quark_file_stub` and an
-optional `smear_quark_field` (see [Job types](Job-types.md#keys-of-a-perams-job)), then the tasks:
+The job has the same shape as a `perams` job: `smeared_gauge_file_name`, `smeared_quark_file_stub`, the optional
+`laph_eigenvalues_file_name` and `smear_quark_field` (see [Job types](Job-types.md#keys-of-a-perams-job)), then
+the tasks:
 
 ```yaml
 - type: gen_perams
@@ -206,6 +207,7 @@ itself would raise, but only after the job had waited in the queue and done the 
 
 `SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` both skip their work when their output files already exist. Giving a
 `gen_perams` job the same `smeared_gauge_file_name`/`smeared_quark_file_stub` as a `perams` job of the same config
-(as `example.yaml` does) therefore reuses that job's LapH eigenvectors instead of recomputing them. The two jobs
+(as `example.yaml` does) therefore reuses that job's LapH eigenvectors instead of recomputing them; the two jobs
+must then share the [LapH eigenvalue file](Job-types.md#the-laph-eigenvalue-file) too. The two jobs
 share the run directory `<output_dir>/cfg<NNNN>/`. If neither job has run yet for a config, don't run them at the
 same time: one could start reading the smeared files while the other is still writing them.

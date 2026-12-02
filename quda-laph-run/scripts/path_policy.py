@@ -31,12 +31,20 @@ and everything the tools do with paths goes through it:
 
   - **HDF5 output files.** With the yaml's top-level h5_conversion true (the default), every perams and gen_perams
     job converts its binary output to HDF5 when quda_laph is done (scripts/h5_convert.py, docs/H5-conversion.md).
-    Three optional keys of `paths` say where the HDF5 files go (H5_FIELDS): one file per eigenvector set, per
-    perambulator source time {tsrc} and per generalized-perambulator pair ({tsrc}, {tsnk}). Like the job files,
-    a key that is left out gets its PRODUCTION_LAYOUT entry as its default. Their {tsrc} and {tsnk} are filled in
-    per file by scripts/h5_manifest.py, not by resolve_job(), which leaves them in place (ResolvedJob.h5_paths).
-    The fields only exist while some job converts (h5_paths_active()): with h5_conversion false, or without a
-    perams or gen_perams job, the keys are ignored. They must be absolute and end in ".h5".
+    Four optional keys of `paths` say where the HDF5 files go (H5_FIELDS): one file per eigenvector set, per
+    eigenvalue file (both: one per config), per perambulator source time {tsrc} and per generalized-perambulator pair
+    ({tsrc}, {tsnk}). Like the job files, a key that is left out gets its PRODUCTION_LAYOUT entry as its default.
+    Their {tsrc} and {tsnk} are filled in per file by scripts/h5_manifest.py, not by resolve_job(), which leaves them
+    in place (ResolvedJob.h5_paths). The fields only exist while some job converts (h5_paths_active()): with
+    h5_conversion false, or without a perams or gen_perams job, the keys are ignored. They must be absolute and end
+    in ".h5".
+
+  - **The LapH eigenvalue file.** Since quda_laph commit 54bb727, the SMEAR_QUARK_FIELD task of perams and gen_perams
+    jobs can also write the eigenvalues of the Laplacian into ONE binary file, whose full path is the tag
+    <LaphEigenvaluesFileName> (the per-job key laph_eigenvalues_file_name). Unlike every other path key of a job, it
+    is optional: left out, it gets its PRODUCTION_LAYOUT entry as its default, like the job files and the HDF5 output
+    paths (FieldSpec.layout_default). Whether the tag is written at all depends on the installed quda_laph build,
+    which generate_jobs.py probes (scripts/repo_paths.py:supports_laph_eigenvalues()); the path is checked either way.
 
   - **Folders.** quda_laph does not create folders: a stub such as /data/eigvecs/2000/eigenvector only works if
     /data/eigvecs/2000/ exists when the job runs. So generate_jobs.py creates the folder of every ABSOLUTE path a
@@ -47,10 +55,10 @@ and everything the tools do with paths goes through it:
     job runs, since one HDF5 path stands for many folders (one per {tsrc}, ...).
 
   - **Production layout.** With paths.production true, every path a job writes - the run directories
-    (paths.output_dir), the smeared gauge field, the eigenvectors, the (generalized) perambulators, their HDF5
-    files and the job files - and the home folder they are built on must follow PRODUCTION_LAYOUT below. Only the inputs, which a job
-    only reads, are left free: that is paths.gauge_config_file. Only the job types in PRODUCTION_JOB_TYPES are
-    allowed (check_production()).
+    (paths.output_dir), the smeared gauge field, the eigenvectors, the eigenvalues, the (generalized) perambulators,
+    their HDF5 files and the job files - and the home folder they are built on must follow PRODUCTION_LAYOUT below.
+    Only the inputs, which a job only reads, are left free: that is paths.gauge_config_file. Only the job types in
+    PRODUCTION_JOB_TYPES are allowed (check_production()).
 
 How the path fields are described: PATHS_FIELDS (the `paths` section), H5_FIELDS (the HDF5 output files, also in
 `paths`) and JOB_PATH_FIELDS (per job type) list each one with its *content* (what the files hold, e.g.
@@ -92,10 +100,10 @@ from pathlib import Path
 # (cfg<cfg>/perambulator_<flavor>_ens<ensemble>_cfg<cfg>.h5; not written yet). The source eigenvectors and spins
 # cost one inversion each too, but a job always computes all of them, so they are axes of the file.
 #
-# The smeared gauge field and the LapH eigenvectors do not depend on the quark action, so their names carry no
-# flavor. The file names repeat the ensemble, the config number (and the flavor, source and sink time), so that a
-# file still says what it holds once it is copied out of its folder. The config folders are named cfg<cfg> with
-# the config number as it is (cfg42), like the job files; only the run directories are zero-padded (cfg0042).
+# The smeared gauge field and the LapH eigenvectors and eigenvalues do not depend on the quark action, so their names
+# carry no flavor. The file names repeat the ensemble, the config number (and the flavor, source and sink time), so
+# that a file still says what it holds once it is copied out of its folder. The config folders are named cfg<cfg>
+# with the config number as it is (cfg42), like the job files; only the run directories are zero-padded (cfg0042).
 #
 # With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
 # key of this table must resolve to the same path as the template given here. Every path a production job writes
@@ -108,11 +116,12 @@ from pathlib import Path
 # trailing "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same
 # path spelled out in full, but must keep {cfg} exactly where the template has it.
 #
-# The entries of the six job files (input_xml ... run_log) and of the three HDF5 outputs (h5_eigenvectors ...
-# h5_gen_perambulators) are also their DEFAULTS, in production or not: a yaml that leaves out e.g.
-# paths.input_xml_file gets the path given here (see JOB_FILE_FIELDS, H5_FIELDS and PathField.value). Editing one
-# of them therefore also moves the files of every yaml that relies on the default. The other entries have no such
-# role: their yaml keys are required, in production too.
+# The entries of the six job files (input_xml ... run_log), of the four HDF5 outputs (h5_eigenvectors ...
+# h5_gen_perambulators) and of the LapH eigenvalue file (eigenvalues) are also their DEFAULTS, in production or not:
+# a yaml that leaves out e.g. paths.input_xml_file, or a job's laph_eigenvalues_file_name, gets the path given here
+# (see JOB_FILE_FIELDS, H5_FIELDS, FieldSpec.layout_default and PathField.value). Editing one of them therefore also
+# moves the files of every yaml that relies on the default. The other entries have no such role: their yaml keys are
+# required, in production too.
 #
 # To change the layout, edit the strings below. Then update the table in
 # docs/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
@@ -135,6 +144,14 @@ PRODUCTION_LAYOUT = {
     "eigenvectors": (
         "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
     ),
+    # laph_eigenvalues_file_name of perams and gen_perams jobs: the ONE file of the LapH eigenvalues (all levels and
+    # time slices; quda_laph commit 54bb727 or later, tag <LaphEigenvaluesFileName>). It is the eigenvector path above
+    # with eigenvector(s) -> eigenvalue(s): the folder eigenvectors/ -> eigenvalues/ and the name eigenvector_... ->
+    # eigenvalue_..., but a full file name, not a stub: quda_laph appends nothing to it. Also the default of the key
+    # when it is left out (FieldSpec.layout_default).
+    "eigenvalues": (
+        "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
+    ),
     # Ordinary perambulators: file_list of perams tasks, perambulator_file_list of gen_perams tasks (a stub: the
     # files are <stub>.<n>).
     "perambulators": (
@@ -147,12 +164,17 @@ PRODUCTION_LAYOUT = {
         "gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
     ),
     # The HDF5 files the conversion at the end of each perams and gen_perams job writes (scripts/h5_convert.py,
-    # docs/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_perambulators_file and
-    # h5_gen_perambulators_file. One file per eigenvector set (config), per perambulator source time {tsrc} and per
-    # generalized-perambulator pair of source time {tsrc} and sink time {tsnk}: each source (and sink) time needs
-    # inversions of its own, so it is a folder of the path, below the config (see the rule above).
+    # docs/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file and
+    # h5_gen_perambulators_file. One file per eigenvector set (config), per eigenvalue file (config), per perambulator
+    # source time {tsrc} and per generalized-perambulator pair of source time {tsrc} and sink time {tsnk}: each source
+    # (and sink) time needs inversions of its own, so it is a folder of the path, below the config (see the rule above).
     "h5_eigenvectors": (
         "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    ),
+    # The eigenvalues of a config in HDF5: the h5_eigenvectors path with eigenvector(s) -> eigenvalue(s), in the folder
+    # and in the file name.
+    "h5_eigenvalues": (
+        "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"
     ),
     "h5_perambulators": (
         "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/"
@@ -199,7 +221,7 @@ def h5_conversion_on(config: dict) -> bool:
 def h5_paths_active(config: dict) -> bool:
     """True if some job of the yaml converts its output to HDF5, so that the HDF5 path keys of `paths` are used.
 
-    That needs h5_conversion on and at least one job of a type in H5_CONVERTED_JOB_TYPES. Otherwise the three keys
+    That needs h5_conversion on and at least one job of a type in H5_CONVERTED_JOB_TYPES. Otherwise the four keys
     are not path fields at all (iter_path_fields() skips them): they are neither checked nor filled in, so e.g. a
     yaml with only checks jobs, or with h5_conversion false, is not bound by their rules.
     """
@@ -390,15 +412,20 @@ class FieldSpec:
     kind       FILE or FOLDER (see above)
     job_file   True for the six keys of `paths` that name the files of one job (JOB_FILE_FIELDS). They may use
                {job}, and they must be absolute.
-    h5_output  True for the three keys of `paths` that name the HDF5 output files (H5_FIELDS). They may use {job}
+    h5_output  True for the four keys of `paths` that name the HDF5 output files (H5_FIELDS). They may use {job}
                and the placeholders of `required_placeholders`, and they must be absolute and end in ".h5".
     required_placeholders
                placeholders the path must contain, e.g. ("cfg", "tsrc") for the perambulator HDF5 files: without
                them, the files of different configs (or source times) would overwrite each other. Only these may
                use the UNIT_PLACEHOLDERS {tsrc} and {tsnk}.
+    layout_default
+               True for a key of a JOB that may be left out, its PRODUCTION_LAYOUT entry being used instead: the LapH
+               eigenvalue file (laph_eigenvalues_file_name). Apart from being optional it is an ordinary job path:
+               the same placeholders as the other data paths of a job, and it may be relative to the run directory.
 
-    The job files and the HDF5 output paths are the only OPTIONAL path keys (`optional`): when one is left out,
-    its PRODUCTION_LAYOUT entry is used instead (see `default`). Every other path key is required.
+    The job files, the HDF5 output paths and the keys with `layout_default` are the only OPTIONAL path keys
+    (`optional`): when one is left out, its PRODUCTION_LAYOUT entry is used instead (see `default`). Every other path
+    key is required.
     """
 
     key: str
@@ -408,11 +435,13 @@ class FieldSpec:
     job_file: bool = False
     h5_output: bool = False
     required_placeholders: tuple = ()
+    layout_default: bool = False
 
     @property
     def optional(self) -> bool:
-        """True if the key may be left out of the yaml (a job file or an HDF5 output path): its default is used."""
-        return self.job_file or self.h5_output
+        """True if the key may be left out of the yaml (a job file, an HDF5 output path or a key with
+        layout_default): its default is used."""
+        return self.job_file or self.h5_output or self.layout_default
 
     @property
     def default(self):
@@ -447,14 +476,17 @@ PATHS_FIELDS = (
     FieldSpec("output_dir", "run_dirs", WRITE, FOLDER),
 ) + JOB_FILE_FIELDS
 
-# The three keys of `paths` that say where the HDF5 conversion of a job's binary output goes (see the module
+# The four keys of `paths` that say where the HDF5 conversion of a job's binary output goes (see the module
 # docstring). Kept out of PATHS_FIELDS on purpose: they are path fields only while some job converts
 # (h5_paths_active()), and they hold {tsrc}/{tsnk}, which resolve_job() leaves for scripts/h5_manifest.py to fill
-# in per output file - PATHS_FIELDS are filled in completely. All three are written by the job, so they are WRITE
+# in per output file - PATHS_FIELDS are filled in completely. All four are written by the job, so they are WRITE
 # and fixed by the production layout. Each must contain the placeholders that tell its files apart.
 H5_FIELDS = (
     # One file per config: the LapH eigenvectors of every time slice.
     FieldSpec("h5_eigenvectors_file", "h5_eigenvectors", WRITE, FILE, h5_output=True,
+              required_placeholders=("cfg",)),  # fmt: skip
+    # One file per config: the LapH eigenvalues of every time slice (converted from laph_eigenvalues_file_name).
+    FieldSpec("h5_eigenvalues_file", "h5_eigenvalues", WRITE, FILE, h5_output=True,
               required_placeholders=("cfg",)),  # fmt: skip
     # One file per config and source time: the perambulator tau(t, tsrc) of every sink time t.
     FieldSpec("h5_perambulators_file", "h5_perambulators", WRITE, FILE, h5_output=True,
@@ -465,16 +497,22 @@ H5_FIELDS = (
 )  # fmt: skip
 
 # The path keys of each job type. Every key listed here is required by scripts/schema.py's per-type checks, which
-# run before these tables are walked.
+# run before these tables are walked - except laph_eigenvalues_file_name, which may be left out (layout_default).
+#
+# laph_eigenvalues_file_name: the file SMEAR_QUARK_FIELD writes the LapH eigenvalues into (<LaphEigenvaluesFileName>,
+# quda_laph commit 54bb727 or later). The job WRITEs it, so its folder is created like that of the eigenvector stub
+# (quda_laph does not create it, and aborts before the eigensolve when it is missing).
 JOB_PATH_FIELDS = {
     "perams": (
         FieldSpec("smeared_gauge_file_name", "smeared_gauge", WRITE),
         FieldSpec("smeared_quark_file_stub", "eigenvectors", WRITE),
+        FieldSpec("laph_eigenvalues_file_name", "eigenvalues", WRITE, layout_default=True),
         FieldSpec("perambulator_tasks[].file_list.file_name_stub", "perambulators", WRITE),
     ),
     "gen_perams": (
         FieldSpec("smeared_gauge_file_name", "smeared_gauge", WRITE),
         FieldSpec("smeared_quark_file_stub", "eigenvectors", WRITE),
+        FieldSpec("laph_eigenvalues_file_name", "eigenvalues", WRITE, layout_default=True),
         FieldSpec("gen_perambulator_tasks[].file_list.file_name_stub", "gen_perambulators", WRITE),
         FieldSpec("gen_perambulator_tasks[].perambulator_file_list.file_name_stub", "perambulators", WRITE),
     ),
@@ -507,8 +545,8 @@ class PathField:
 
     @property
     def is_default(self) -> bool:
-        """True if the key is not in the yaml and its default (the PRODUCTION_LAYOUT entry of a job file or an HDF5
-        output path) is used."""
+        """True if the key is not in the yaml and its default (the PRODUCTION_LAYOUT entry of a job file, of an HDF5
+        output path or of the LapH eigenvalue file) is used."""
         return self.spec.optional and self.key not in self.parent
 
     @property
@@ -730,8 +768,10 @@ def check_component_values(config: dict) -> None:
     would end up in the shell scripts. So whenever a path uses one of them (see placeholder_users()), its value must
     pass is_safe_path_component(). A placeholder no path uses is not checked, so e.g. an ensemble name with special
     characters stays allowed as long as it only goes into the XML. Note that the default job files use
-    {ensemble_name} and {job}, and the default HDF5 output paths {ensemble_name} and {flavor}: those are only free
-    when all six job-file keys (and, while a job converts to HDF5, the three HDF5 keys) are given without them.
+    {ensemble_name} and {job}, the default HDF5 output paths {ensemble_name} and {flavor}, and the default LapH
+    eigenvalue file of perams and gen_perams jobs {ensemble_name}: those are only free when all six job-file keys
+    (and, while a job converts to HDF5, the four HDF5 keys, and the laph_eigenvalues_file_name of every perams and
+    gen_perams job) are given without them.
     """
     users = placeholder_users(config)
     for name, location in COMPONENT_PLACEHOLDERS.items():
@@ -834,7 +874,7 @@ class ResolvedJob:
                            submit_job.sh, inside the run directory
     read_absolute_dirs     (label, folder) of the absolute paths the job only reads (checks and merge inputs):
                            generate_jobs.py warns if one does not exist
-    h5_paths               the three HDF5 output paths (key of `paths` -> path), filled in except for {tsrc} and
+    h5_paths               the four HDF5 output paths (key of `paths` -> path), filled in except for {tsrc} and
                            {tsnk}, which scripts/h5_manifest.py fills in per output file; empty while no job of the
                            yaml converts to HDF5 (h5_paths_active()). Their folders are created by the converter
                            when the job runs, so they are in none of the folder lists above.
@@ -857,8 +897,9 @@ def resolve_job(config: dict, job: dict, cfg: int, generated_at: datetime, where
     """Return the paths of `job` (an entry of config["jobs"]) for config number `cfg`, filled in.
 
     Every placeholder is replaced: {cfg} by `cfg`, {date}/{timestamp} by `generated_at` (pass the same value for
-    every job of a batch), {job} by the job's name (job_key()), the others from the yaml. A job file left out of
-    the yaml gets its default (PathField.value). `config` and `job` are not modified; the result holds filled
+    every job of a batch), {job} by the job's name (job_key()), the others from the yaml. A job file (or a job's
+    laph_eigenvalues_file_name) left out of the yaml gets its default (PathField.value), which is then written into
+    the copy, so that the templates find every key. `config` and `job` are not modified; the result holds filled
     copies, which are what the templates must be rendered from. `where` (e.g. "jobs[2]") starts the labels of
     read_absolute_dirs. Only for a yaml that passed validate_config().
     """

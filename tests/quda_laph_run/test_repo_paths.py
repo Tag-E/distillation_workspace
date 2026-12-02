@@ -122,5 +122,44 @@ class LayoutProbeTest(unittest.TestCase):
                 self.assertIsNone(self.refusal(variant, "perams", exec_path))
 
 
+# The LapH eigenvalue tag as an optimized build of quda_laph commit 54bb727 holds it: only the first 16 bytes of
+# "LaphEigenvaluesFileName" stay together where it builds a std::string (xml_tag_count(), xmlreadif()), and the whole
+# tag inside the long messages of that version, which are stored in one piece.
+EIGENVALUES_TAG_PREFIX = b"LaphEigenvaluesF"
+EIGENVALUES_MESSAGE = b"SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once"
+
+
+class EigenvalueProbeTest(unittest.TestCase):
+    """supports_laph_eigenvalues() on fake binaries with and without the <LaphEigenvaluesFileName> literal."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    # The same fake binaries as LayoutProbeTest's (the function only uses self.tmp). Taken over as a plain function,
+    # not by inheritance, so that LayoutProbeTest's tests do not run a second time here.
+    fake_binary = LayoutProbeTest.fake_binary
+
+    def test_the_probe_is_the_first_16_bytes_of_the_tag(self):
+        self.assertEqual(repo_paths._literal_probe(repo_paths.LAPH_EIGENVALUES_TAG), EIGENVALUES_TAG_PREFIX)
+
+    def test_build_from_54bb727_saves_the_eigenvalues(self):
+        # The split literal alone, and the whole tag inside a message alone: either is found.
+        for piece in (EIGENVALUES_TAG_PREFIX, EIGENVALUES_MESSAGE):
+            with self.subTest(piece=piece):
+                self.assertTrue(repo_paths.supports_laph_eigenvalues(self.fake_binary(TASK_NAME, piece)))
+
+    def test_older_and_upstream_builds_do_not(self):
+        # The private branch before 54bb727 (with the gen_perams task of 5a27c74) and an upstream develop build.
+        for pieces in ((TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE), (b"LAPH_CHECK_PERAM", b"PrintCoefficient")):
+            with self.subTest(pieces=pieces):
+                self.assertFalse(repo_paths.supports_laph_eigenvalues(self.fake_binary(*pieces)))
+        # The eigenvalue FILE ID of that version alone does not count: the probe is the tag, which the input reads.
+        self.assertFalse(repo_paths.supports_laph_eigenvalues(self.fake_binary(b"Laph--SmearedQuarkEigenvalues")))
+
+
 if __name__ == "__main__":
     unittest.main()
