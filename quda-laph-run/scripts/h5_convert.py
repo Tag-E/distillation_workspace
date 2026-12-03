@@ -14,15 +14,16 @@ How it works: three phases, run by the orchestrator orchestrate() ("convert_to_h
     written. The data set is CONTIGUOUS (stored as one block of bytes, in C order) and uncompressed, so its
     position in the file (its "offset") is known right away. Then cut the work into tasks: each task fills one
     range of the time axis of one data set - sink times of a perambulator, insertion times of a generalized
-    perambulator (for every Dirac matrix at once, see split_tasks()), (time slice, eigenvector) pairs of the
-    eigenvectors, time slices of the eigenvalues. Everything goes to <work dir>/tasks.json.
+    perambulator (for every Dirac matrix and momentum at once - or, when one insertion time alone is too big for a
+    task, for a range of Dirac matrices: see split_tasks()), (time slice, eigenvector) pairs of the eigenvectors,
+    time slices of the eigenvalues. Everything goes to <work dir>/tasks.json.
  2. fill (many processes, possibly on many nodes): each worker takes its share of the tasks (a deterministic
     schedule, schedule(), computed by every worker from the same tasks.json - no MPI, no communication), reads the
     records it needs from the binary files with large positioned reads (os.pread), reorders them in memory with
     numpy and writes them into the HDF5 file with positioned writes (os.pwrite) at their offset: one write for a
-    perambulator, eigenvector or eigenvalue task, one per Dirac matrix for a generalized perambulator (whose data
-    set has the Dirac matrix as its first axis, so each matrix's range of insertion times is its own block of the
-    file).
+    perambulator, eigenvector or eigenvalue task, one per (Dirac matrix, momentum) for a generalized perambulator
+    (whose data set has the Dirac matrix and the momentum of the current as its first two axes, so each pair's range
+    of insertion times is its own block of the file).
     Bypassing h5py for the bulk data is what lets many processes write one HDF5 file at the same time (h5py alone
     allows one writer per file). The workers never import h5py. Each worker appends one JSON line per task to its
     report file.
@@ -63,15 +64,29 @@ import numpy as np
 from . import h5_manifest, iomap
 from .h5_manifest import KIND_EIGENVALUES, KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBULATORS, NSPIN
 
-# The version of the HDF5 files this module writes (their layout and conventions). It is stored in every file and
-# is part of unit_signature(): raising it makes every existing file count as out of date, so the next job converts
-# again with the new conventions.
+# The version of the HDF5 files this module writes (their layout and conventions).
 #   1  the first version: generalized perambulators (n_t, n_gamma, Nev, Nev, 4, 4)
 #   2  generalized perambulators (n_gamma, n_t, Nev, Nev, 4, 4): the Dirac matrix first, so that every
 #      (generalized) perambulator data set ends in (times, Nev, Nev, 4, 4) (docs/H5-conversion.md#paths-and-axes)
-# The HDF5 files of the LapH eigenvalues (a new kind of file, added later) did not change any existing file, so the
-# version stayed 2: raising it would have converted every existing eigenvector and perambulator file again.
-CONVERTER_VERSION = 2
+#   3  generalized perambulators (n_gamma, N_q, n_t, Nev, Nev, 4, 4): the momenta of the current (quda_laph commit
+#      5bec64d) on the second axis, listed in the new data set "momenta". The other kinds did not change.
+# The HDF5 files of the LapH eigenvalues (a new kind of file, added between 2 and 3) did not change any existing file,
+# so the version stayed 2 then.
+CONVERTER_VERSION = 3
+
+# The version in which the layout of each kind last changed. THIS is what a file of the kind stores as its
+# "converter_version" attribute, and what unit_signature() hashes - not CONVERTER_VERSION. So raising the version for
+# a change of one kind makes only the existing files of that kind count as out of date (the next job that lists them
+# converts them again, into the new layout), while the files of the other kinds, whose layout is the same, stay up to
+# date: version 3 changed the generalized perambulators only, and reconverting every eigenvector and perambulator
+# file - the largest files of all - would gain nothing. tests/quda_laph_run/test_h5_convert.py checks with frozen
+# signatures that the kinds at version 2 still hash exactly as before.
+LAYOUT_VERSION = {
+    KIND_EIGENVECTORS: 2,
+    KIND_EIGENVALUES: 2,
+    KIND_PERAMBULATORS: 2,
+    KIND_GEN_PERAMBULATORS: 3,
+}
 
 # The name of the main data set of each kind, and its axes (written as the attribute "axes"). The names are those of
 # the earlier stand-alone converters of quda_laph_conversion (peramb_reader, genperamb_reader, eigvec_reader), so
@@ -88,7 +103,7 @@ AXES = {
     KIND_EIGENVECTORS: "t, n, z, y, x, color",
     KIND_EIGENVALUES: "t, n",
     KIND_PERAMBULATORS: "t_snk, n_snk, k_src, s_snk, s_src",
-    KIND_GEN_PERAMBULATORS: "g, i_t, n_snk, k_src, s_snk, s_src",
+    KIND_GEN_PERAMBULATORS: "g, i_q, i_t, n_snk, k_src, s_snk, s_src",
 }
 # The quda_laph file ID of each kind's binary files.
 FILE_ID = {
@@ -192,7 +207,9 @@ def load_manifest(path: str) -> dict:
     """Load a manifest (scripts/h5_manifest.py) and check its version; raises ConversionError otherwise.
 
     Every version of h5_manifest.READABLE_MANIFEST_VERSIONS is accepted: version 1 (from before the eigenvalue units)
-    reads like version 2 without an eigenvalue unit, so jobs generated before an update still convert. A newer version
+    reads like version 2 without an eigenvalue unit, and the generalized-perambulator units of versions 1 and 2 (from
+    before the momenta of the current) read like version 3 units with q^2max 0, so jobs generated before an update
+    still convert. A newer version
     comes from a generate_jobs.py newer than this converter (this repository was taken back to an older state), an
     older unknown one from a job generated long ago: the message says which of the two to fix.
     """
@@ -299,8 +316,9 @@ def record_coordinates(unit: dict, keys: np.ndarray):
       k, a   the source eigenvector and the sink spin.
     `lead` is -1 for records outside the output: an insertion time or a Dirac matrix the job did not ask for (e.g.
     written by another job), or an index out of range. The output's place of a record is then [lead, :, k, a, b] for
-    a perambulator and [plane, lead, :, k, a, b] for a generalized perambulator (b = the file's source spin), with
-    the record's vector over the sink eigenvector n on the ':' axis.
+    a perambulator, with the record's vector over the sink eigenvector n on the ':' axis, and [plane, :, lead, :, k,
+    a, b] for a generalized perambulator (b = the file's source spin), with the record reshaped to (N_q, nev) - the
+    momenta of the current and the sink eigenvector - on the two ':' axes.
     """
     a, t, k = iomap.decode_spin_time_ev(keys[:, 0])
     valid = (a < NSPIN) & (k < unit["nev"])
@@ -327,15 +345,22 @@ def record_coordinates(unit: dict, keys: np.ndarray):
 def unit_signature(unit: dict, manifest: dict, inputs: list) -> str:
     """Return the "source signature" of a unit: a SHA-256 hash of everything its HDF5 file is made from.
 
-    That is the converter version, the unit (kind, stub, times, insertion times and Dirac matrices), the lattice, the
-    number of eigenvectors, the gamma_4 convention and, for each input file, its path, size and modification time
-    (which change whenever quda_laph adds records to it). It is stored in the HDF5 file; a later plan that computes
-    the same signature knows the file is up to date and skips the unit - e.g. the eigenvectors that the perams and
-    the gen_perams job of a config share are converted only by the first of the two.
+    That is the layout version of its kind (LAYOUT_VERSION), the unit (kind, stub, times, insertion times, Dirac
+    matrices and, for a generalized perambulator, q^2max of the momenta of the current), the lattice, the number of
+    eigenvectors, the gamma_4 convention and, for each input file, its path, size and modification time (which change
+    whenever quda_laph adds records to it). It is stored in the HDF5 file; a later plan that computes the same
+    signature knows the file is up to date and skips the unit - e.g. the eigenvectors that the perams and the
+    gen_perams job of a config share are converted only by the first of the two.
+
+    The payload of the kinds whose layout did not change in version 3 is exactly the one of version 2 (same keys, same
+    values), so the existing files of those kinds keep their signature and are not converted again; the momenta are
+    added for generalized perambulators only (see LAYOUT_VERSION).
     """
+    kind = unit["kind"]
     payload = {
-        "converter_version": CONVERTER_VERSION,
-        "kind": unit["kind"],
+        # The key keeps its old name: renaming it would change the hash of every kind.
+        "converter_version": LAYOUT_VERSION[kind],
+        "kind": kind,
         "stub": unit["stub"],
         "tsrc": unit.get("tsrc"),
         "tsnk": unit.get("tsnk"),
@@ -346,6 +371,10 @@ def unit_signature(unit: dict, manifest: dict, inputs: list) -> str:
         "remove_gamma4": manifest.get("remove_gamma4", True),
         "inputs": sorted([item["path"], item["size"], item["mtime_ns"]] for item in inputs),
     }
+    if kind == KIND_GEN_PERAMBULATORS:
+        # Only here: an extra key in the payload of the other kinds would change their hash. Normalized, so that a
+        # unit of a version 1 or 2 manifest (no key) and a version 3 unit with q^2max 0 give the same signature.
+        payload["max_momentum_squared"] = h5_manifest.unit_max_momentum_squared(unit)
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -375,13 +404,13 @@ def existing_output_state(path: str, signature: str, stub: str, h5py) -> str:
 
 def scan_vector_inputs(unit: dict, manifest: dict, scanner: Scanner) -> dict:
     """Find and check the binary files of a perambulator or generalized-perambulator unit (its plan, see
-    plan_unit(): the manifest's unit plus nev, nt and, for generalized perambulators, n_gamma).
+    plan_unit(): the manifest's unit plus nev, nt and, for generalized perambulators, n_gamma, the momenta and n_mom).
 
     The files of the unit's stub are matched by their header's <FileKey>: SourceTime == tsrc (and SinkTime == tsnk),
     one file per SourceSpin 1..4. Each file's header must agree with the manifest (4 spin components, nev; the
-    Dirac matrices of a generalized perambulator), and its map must be complete. Returns a dict with the inputs
-    (path, 0-based source spin b, size, mtime) and the record counts; raises ConversionError (or IOMapError) for
-    anything inconsistent.
+    Dirac matrices and the momenta of the current of a generalized perambulator), and its map must be complete.
+    Returns a dict with the inputs (path, 0-based source spin b, size, mtime) and the record counts; raises
+    ConversionError (or IOMapError) for anything inconsistent.
     """
     kind = unit["kind"]
     scan = scanner.scan(unit["stub"], FILE_ID[kind])
@@ -424,6 +453,16 @@ def scan_vector_inputs(unit: dict, manifest: dict, scanner: Scanner) -> dict:
                     f"{path}: the file's Dirac matrices {names} differ from the job's {unit['gammas']}"
                 )
             gamma_matrices = matrices
+            # The momenta of the current (quda_laph commit 5bec64d): they fix the length of every record (N_q * nev
+            # numbers) and the meaning of its momentum index, so they must be exactly the job's, in the same order.
+            # A header without them (an older file) counts as q^2max 0, as in quda_laph (iomap.insertion_momenta()).
+            q2max, momenta = iomap.insertion_momenta(root, path)
+            if q2max != unit["max_momentum_squared"] or momenta != unit["momenta"]:
+                raise ConversionError(
+                    f"{path}: the file holds the momenta of q^2max {q2max} ({len(momenta)} momenta), but the job "
+                    f"asks for insertion_momentum_squared_max {unit['max_momentum_squared']} "
+                    f"({len(unit['momenta'])} momenta) - a stub holds the files of one q^2max only"
+                )
         fd = os.open(path, os.O_RDONLY)
         try:
             info = iomap.open_iomap(fd, path, FILE_ID[kind])  # also refuses an unfinished file (map start 0)
@@ -694,7 +733,9 @@ def _common_attributes(planned: dict, manifest: dict, header_xml: str) -> dict:
     """The attributes every converted HDF5 file gets (see docs/H5-conversion.md#attributes)."""
     return {
         "format": "quda_laph output converted to HDF5 by quda-laph-run (docs/H5-conversion.md)",
-        "converter_version": CONVERTER_VERSION,
+        # The version in which the layout of this kind of file last changed (see LAYOUT_VERSION), consistent with the
+        # file's source_signature: e.g. 3 for generalized perambulators with the momentum axis, 2 for the others.
+        "converter_version": LAYOUT_VERSION[planned["kind"]],
         "ensemble": manifest["ensemble"],
         "cfg": manifest["cfg"],
         "lattice_extents": np.asarray(manifest["lattice_extents"], dtype=np.int64),
@@ -777,9 +818,18 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
                 attributes.update({
                     "snk_time": planned["tsnk"],
                     "n_gamma": planned["n_gamma"],
+                    "n_momenta": planned["n_mom"],
+                    "max_momentum_squared": planned["max_momentum_squared"],
                     "stored_quantity": (
-                        "J_G(t_snk, t, t_src) = V^dag(t_snk) M^-1(t_snk, t) G M^-1(t, t_src) V(t_src), summed over "
-                        "the time slice t = ins_times[i_t], without quda_laph's trailing gamma_4"
+                        "J_G(t_snk, t, t_src; q) = sum_x exp(-i q.x) V^dag(t_snk) M^-1(t_snk; x, t) G "
+                        "M^-1(x, t; t_src) V(t_src), summed over the sites x of the time slice t = ins_times[i_t], "
+                        "with q = 2 pi (nx/X, ny/Y, nz/Z) for (nx, ny, nz) = momenta[i_q], without quda_laph's "
+                        "trailing gamma_4"
+                    ),
+                    "momentum_phase_convention": (
+                        "exp(-i q.x) = exp(-2 pi i (nx x/X + ny y/Y + nz z/Z)) at the insertion site, x, y, z = "
+                        "global site coordinates (origin at site 0); with sink interpolators O(p) = sum_x exp(-i p.x) "
+                        "O(x), momentum conservation reads p_snk = p_src - q (quda_laph commit 5bec64d)"
                     ),
                     "default_ins_times": list(ins_times) == list(range(low, high + 1)),
                     "default_gammas": list(planned["gammas"]) == default_gamma_names(),
@@ -787,6 +837,9 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
                 handle.create_dataset("ins_times", data=np.asarray(ins_times, dtype=np.int64))
                 handle.create_dataset("gamma_names", data=np.array(planned["gammas"], dtype=h5py.string_dtype()))
                 handle.create_dataset("gamma_matrices", data=scanned["gamma_matrices"])
+                # The momenta of the current, (N_q, 3) integers (nx, ny, nz) in the order of the i_q axis - a data set,
+                # not an attribute: the loop below would turn a list attribute into strings.
+                handle.create_dataset("momenta", data=np.asarray(planned["momenta"], dtype=np.int64).reshape(-1, 3))
         for key, value in attributes.items():
             if isinstance(value, list):  # a list of strings: an array of variable-length UTF-8 strings
                 value = np.array(value, dtype=h5py.string_dtype())
@@ -832,8 +885,13 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
     }
     if kind == KIND_GEN_PERAMBULATORS:
         planned.update(ins_times=list(unit["ins_times"]), gammas=list(unit["gammas"]), n_gamma=len(unit["gammas"]))
+        # The momenta of the current, from q^2max (0 for a unit of a version 1 or 2 manifest): the i_q axis.
+        momenta = h5_manifest.unit_momenta(unit)
+        planned.update(
+            max_momentum_squared=h5_manifest.unit_max_momentum_squared(unit), momenta=momenta, n_mom=len(momenta)
+        )
     try:
-        # The scans get `planned`, which has everything of the unit plus the derived sizes (nev, nt, n_gamma).
+        # The scans get `planned`, which has everything of the unit plus the derived sizes (nev, nt, n_gamma, n_mom).
         if kind == KIND_EIGENVECTORS:
             scanned = scan_eigvec_inputs(planned, manifest)
         elif kind == KIND_EIGENVALUES:
@@ -850,7 +908,8 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
         shape = h5_manifest.output_shape(unit, manifest)
         # How the data set is cut into tasks (split_tasks()) and written (FillWorker._write()). The data set is seen
         # as n_planes "planes" of lead_count "leads" of piece_bytes bytes each, plane after plane in the file; a
-        # task fills a range of leads in every plane. lead_bytes is the size of one lead in all planes together.
+        # task fills a range of leads in every plane (for generalized perambulators: in the planes of a range of
+        # Dirac matrices). lead_bytes is the size of one lead in all planes together.
         if kind == KIND_EIGENVECTORS:
             layout = scanned["layout"]
             planned.update(dtype=layout.dtype, slice_bytes=layout.slice_bytes, n_expected=manifest["nev"])
@@ -869,15 +928,22 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
         else:
             planned["dtype"] = "<c16"
             # Perambulators (T, Nev, Nev, 4, 4): one plane, one lead per sink time. Generalized perambulators
-            # (n_gamma, n_t, Nev, Nev, 4, 4): one plane per Dirac matrix, one lead per insertion time - so a task
-            # takes a range of insertion times for EVERY Dirac matrix. That is the order in which quda_laph writes
-            # the records (per source eigenvector: insertion time, then Dirac matrix, then sink spin), so each task
-            # reads long contiguous runs of its files; a task of one Dirac matrix would read short runs scattered
-            # over the whole file instead.
-            planned["n_planes"] = 1 if kind == KIND_PERAMBULATORS else shape[0]
-            planned["lead_count"] = shape[0] if kind == KIND_PERAMBULATORS else shape[1]
+            # (n_gamma, N_q, n_t, Nev, Nev, 4, 4): one plane per (Dirac matrix g, momentum i_q), plane number
+            # g * N_q + i_q, one lead per insertion time - so a task takes a range of insertion times for EVERY Dirac
+            # matrix and momentum. That is the order in which quda_laph writes the records (per source eigenvector:
+            # insertion time, then Dirac matrix, then sink spin; each record holds all momenta), so each task reads
+            # long contiguous runs of its files; a task of one Dirac matrix would read short runs scattered over the
+            # whole file instead (split_tasks() makes such tasks only when one insertion time is too big for a task).
+            if kind == KIND_PERAMBULATORS:
+                planned["n_planes"], planned["lead_count"] = 1, shape[0]
+                n_records_per_lead = 1  # one record per (sink time, source eigenvector, sink spin, source spin)
+            else:
+                planned["n_planes"], planned["lead_count"] = shape[0] * shape[1], shape[2]
+                # One record per (insertion time, Dirac matrix, source eigenvector, sink spin, source spin), holding
+                # all N_q momenta: the expected records count the Dirac matrices, NOT the planes.
+                n_records_per_lead = planned["n_gamma"]
             planned["piece_bytes"] = manifest["nev"] * manifest["nev"] * NSPIN * NSPIN * 16  # complex128: 16 bytes
-            planned["n_expected"] = planned["n_planes"] * planned["lead_count"] * manifest["nev"] * NSPIN * NSPIN
+            planned["n_expected"] = n_records_per_lead * planned["lead_count"] * manifest["nev"] * NSPIN * NSPIN
             planned["n_missing"] = planned["n_expected"] - scanned["n_present"]
             planned["n_ignored"] = scanned["n_ignored"]
         planned["lead_bytes"] = planned["n_planes"] * planned["piece_bytes"]
@@ -908,28 +974,66 @@ def plan_unit(index: int, unit: dict, manifest: dict, scanner: Scanner, h5py, fo
 
 
 def split_tasks(units: list, nworkers: int, max_task_bytes: int) -> list:
-    """Cut the units to convert into tasks; return them as dicts {id, unit, lead_start, lead_stop, bytes}.
+    """Cut the units to convert into tasks; return them as dicts {id, unit, lead_start, lead_stop, gamma_start,
+    gamma_stop, bytes}.
 
     A task fills the leads [lead_start, lead_stop) of its unit's data set in every plane (see plan_unit()): the
     slice data[lead_start:lead_stop] of a perambulator (sink times) or of the flattened (t, n) axes of the
-    eigenvectors - one contiguous block of the file -, and data[:, lead_start:lead_stop] of a generalized
-    perambulator (insertion times, for every Dirac matrix) - one contiguous block per Dirac matrix. The task size
-    aims at TASKS_PER_WORKER tasks per worker, but at least MIN_TASK_BYTES, and never more than max_task_bytes (the
-    memory bound, which wins) - except that a task holds at least one lead (one time slice of one eigenvector, all
-    Nev x Nev x 4 x 4 numbers of one sink time, or those of one insertion time for every Dirac matrix).
+    eigenvectors - one contiguous block of the file -, and data[gamma_start:gamma_stop, :, lead_start:lead_stop] of a
+    generalized perambulator (insertion times, for the Dirac matrices [gamma_start, gamma_stop) and every momentum) -
+    one contiguous block per (Dirac matrix, momentum). gamma_start:gamma_stop is 0:1 for the other kinds, which have
+    no Dirac-matrix axis.
+
+    The task size aims at TASKS_PER_WORKER tasks per worker, but at least MIN_TASK_BYTES, and never more than
+    max_task_bytes (the memory bound, which wins) - except that a task holds at least one lead (one time slice of one
+    eigenvector, all Nev x Nev x 4 x 4 numbers of one sink time, or those of one insertion time for every Dirac matrix
+    and momentum), so normally a task covers all the Dirac matrices (gamma_start:gamma_stop = 0:n_gamma).
+
+    The one exception is a generalized perambulator whose single lead, 16 N_q Nev^2 x 256 bytes, is larger than
+    max_task_bytes, which the momenta of the current make likely (N_q = 81 for q^2max 6: 1.4 GB per lead at Nev = 64).
+    Such a unit is cut along the Dirac matrices too: one insertion time per task, and the matrices in even chunks
+    small enough for max_task_bytes (at least one matrix: one matrix of one insertion time is the smallest piece).
+    The records are keyed by the Dirac matrix, so each task asks only for its own records. In the file, quda_laph
+    writes them per (source eigenvector, insertion time) matrix after matrix, so between two runs of a task lie the
+    records of the other matrices: at least 4 records (one matrix, 4 sink spins) of 16 N_q Nev bytes each. That gap
+    is usually longer than read_vector_records()'s max_gap (64 KiB) and skipped; when it is not (small records), the
+    task reads through it, i.e. up to n_gamma / (its matrices) times the data - the price of the memory bound. This is
+    why the split is made only when the memory bound demands it, never for a better balance.
     """
     to_convert = [unit for unit in units if unit["status"] == "convert"]
     total = sum(unit["bytes_out"] for unit in to_convert)
     target = min(max_task_bytes, max(MIN_TASK_BYTES, total // max(1, nworkers * TASKS_PER_WORKER)))
     tasks = []
     for unit in to_convert:
-        per_task = max(1, min(unit["lead_count"], target // unit["lead_bytes"]))
-        for start in range(0, unit["lead_count"], per_task):
-            stop = min(unit["lead_count"], start + per_task)
-            tasks.append({"id": len(tasks), "unit": unit["id"], "lead_start": start, "lead_stop": stop,
-                          "bytes": (stop - start) * unit["lead_bytes"]})  # fmt: skip
-        covered = sum(task["lead_stop"] - task["lead_start"] for task in tasks if task["unit"] == unit["id"])
-        assert covered == unit["lead_count"], "the tasks must tile the data set exactly"
+        # .get(): the units of the other kinds (and the bare units of the tests) have no Dirac-matrix axis.
+        n_gamma = unit.get("n_gamma", 1)
+        if unit["lead_bytes"] <= max_task_bytes or n_gamma == 1:
+            # The normal case: ranges of leads, every plane.
+            per_task = max(1, min(unit["lead_count"], target // unit["lead_bytes"]))
+            for start in range(0, unit["lead_count"], per_task):
+                stop = min(unit["lead_count"], start + per_task)
+                tasks.append({"id": len(tasks), "unit": unit["id"], "lead_start": start, "lead_stop": stop,
+                              "gamma_start": 0, "gamma_stop": n_gamma,
+                              "bytes": (stop - start) * unit["lead_bytes"]})  # fmt: skip
+        else:
+            # One lead alone exceeds the memory bound: one lead per task, and the Dirac matrices in chunks.
+            gamma_bytes = unit["lead_bytes"] // n_gamma  # one Dirac matrix of one lead, all momenta
+            per_chunk = max(1, min(n_gamma, max_task_bytes // gamma_bytes))
+            n_chunks = -(-n_gamma // per_chunk)  # ceil(n_gamma / per_chunk) with integers
+            # Even chunks: the boundaries i * n_gamma // n_chunks make chunks of floor or ceil(n_gamma / n_chunks)
+            # matrices, never more than per_chunk (since n_chunks >= n_gamma / per_chunk), so the tasks are of nearly
+            # equal size, which the schedule balances best.
+            bounds = [i * n_gamma // n_chunks for i in range(n_chunks + 1)]
+            for lead in range(unit["lead_count"]):
+                for gamma_start, gamma_stop in zip(bounds[:-1], bounds[1:]):
+                    tasks.append({"id": len(tasks), "unit": unit["id"], "lead_start": lead, "lead_stop": lead + 1,
+                                  "gamma_start": gamma_start, "gamma_stop": gamma_stop,
+                                  "bytes": (gamma_stop - gamma_start) * gamma_bytes})  # fmt: skip
+        # Every (lead, Dirac matrix) of the unit exactly once: the tasks are disjoint rectangles of the (lead, matrix)
+        # grid, so they tile it when their areas add up to the grid's and none overlaps (they do not, by construction).
+        covered = sum((task["lead_stop"] - task["lead_start"]) * (task["gamma_stop"] - task["gamma_start"])
+                      for task in tasks if task["unit"] == unit["id"])  # fmt: skip
+        assert covered == unit["lead_count"] * n_gamma, "the tasks must tile the data set exactly"
     return tasks
 
 
@@ -1056,58 +1160,70 @@ class FillWorker:
             return self._run_eigenvectors(unit, task["lead_start"], task["lead_stop"])
         if unit["kind"] == KIND_EIGENVALUES:
             return self._run_eigenvalues(unit, task["lead_start"], task["lead_stop"])
-        return self._run_vectors(unit, task["lead_start"], task["lead_stop"])
+        # The task's range of Dirac matrices (split_tasks()); .get() for a task list without it: all of them.
+        gamma_start = task.get("gamma_start", 0)
+        gamma_stop = task.get("gamma_stop", unit.get("n_gamma", 1))
+        return self._run_vectors(unit, task["lead_start"], task["lead_stop"], gamma_start, gamma_stop)
 
-    def _write(self, unit: dict, start: int, block: np.ndarray) -> int:
+    def _write(self, unit: dict, start: int, block: np.ndarray, first_plane: int = 0, n_block_planes: int = 1) -> int:
         """Write the filled block of leads [start, ...) at its place in the data set, then flush it to disk.
 
-        `block` (C-contiguous) holds the task's leads in every plane, plane after plane: shape (n_planes, leads, ...)
-        from _run_vectors() (n_planes = 1 for perambulators), (leads, slice_bytes) from _run_eigenvectors() and
-        (leads, nev) from _run_eigenvalues() (one plane each). In the file, plane p of the data set
-        starts lead_count * piece_bytes bytes after plane p - 1, so the task's leads of plane p are one contiguous
-        block at dataset_offset + (p * lead_count + start) * piece_bytes: one positioned write per plane (just one
-        for perambulators and eigenvectors).
+        `block` (C-contiguous) holds the task's leads in `n_block_planes` consecutive planes, starting at plane
+        `first_plane` of the data set, plane after plane: shape (n_gamma_task, N_q, leads, ...) from _run_vectors()
+        (its planes are first_plane = gamma_start * N_q onwards; N_q = n_gamma_task = 1 for perambulators),
+        (leads, slice_bytes) from _run_eigenvectors() and (leads, nev) from _run_eigenvalues() (one plane each, the
+        defaults). In the file, plane p of the data set starts lead_count * piece_bytes bytes after plane p - 1, so the
+        task's leads of plane p are one contiguous block at dataset_offset + (p * lead_count + start) * piece_bytes:
+        one positioned write per plane (just one for perambulators, eigenvectors and eigenvalues).
         """
         fd = self._output(unit["temp"])
         # reshape gives a view (no copy) with one row per plane, each row the plane's bytes of this task.
-        planes = block.reshape(unit["n_planes"], -1)
+        planes = block.reshape(n_block_planes, -1)
         written = 0
-        for p in range(unit["n_planes"]):
-            offset = unit["dataset_offset"] + (p * unit["lead_count"] + start) * unit["piece_bytes"]
-            written += iomap.pwrite_all(fd, planes[p], offset, unit["temp"])
+        for index in range(n_block_planes):
+            plane = first_plane + index  # the plane's number in the whole data set
+            offset = unit["dataset_offset"] + (plane * unit["lead_count"] + start) * unit["piece_bytes"]
+            written += iomap.pwrite_all(fd, planes[index], offset, unit["temp"])
         os.fsync(fd)  # on disk before the task is reported "ok"
         return written
 
-    def _run_vectors(self, unit: dict, start: int, stop: int) -> dict:
-        """Fill leads [start, stop) of a perambulator or generalized-perambulator data set, in every plane.
+    def _run_vectors(self, unit: dict, start: int, stop: int, gamma_start: int = 0, gamma_stop: int = 1) -> dict:
+        """Fill leads [start, stop) of a perambulator or generalized-perambulator data set, in the planes of the Dirac
+        matrices [gamma_start, gamma_stop) (all momenta of each).
 
-        block[plane, lead - start, n, k, a, b] = record (a, t, k[, g]) of the file of source spin b, element n (see
-        record_coordinates() for lead and plane) - minus that for b = 2, 3 when gamma_4 is removed (quda_laph stores
-        [tau gamma_4], and gamma_4 = diag(1, 1, -1, -1) in the Dirac-Pauli basis, so tau = [tau gamma_4] on source
-        spins 0, 1 and -[tau gamma_4] on 2, 3). Records that are not on file stay NaN. For perambulators the plane
-        axis has length 1, and the block is exactly data[start:stop].
+        block[plane - gamma_start, i_q, lead - start, n, k, a, b] = record (a, t, k[, g]) of the file of source spin b,
+        element i_q * nev + n (see record_coordinates() for lead and plane; a perambulator has one plane and one
+        "momentum", N_q = 1) - minus that for b = 2, 3 when gamma_4 is removed (quda_laph stores [tau gamma_4], and
+        gamma_4 = diag(1, 1, -1, -1) in the Dirac-Pauli basis, so tau = [tau gamma_4] on source spins 0, 1 and
+        -[tau gamma_4] on 2, 3). Records that are not on file stay NaN (for every momentum). For perambulators the
+        block is exactly data[start:stop], with two axes of length 1 in front.
         """
-        nev, n_planes = unit["nev"], unit["n_planes"]
-        block = np.empty((n_planes, stop - start, nev, nev, NSPIN, NSPIN), dtype=np.complex128)
+        nev = unit["nev"]
+        n_mom = unit.get("n_mom", 1)  # the momenta of the current: 1 for perambulators, which have none
+        n_gammas = gamma_stop - gamma_start
+        block = np.empty((n_gammas, n_mom, stop - start, nev, nev, NSPIN, NSPIN), dtype=np.complex128)
         block.fill(complex(np.nan, np.nan))
         bytes_read = 0
         for item in unit["inputs"]:
             lead, plane, k, a, positions = self._record_places(unit, item["path"])
-            # np.flatnonzero gives the indices of the records whose lead lies in this task's range.
-            chosen = np.flatnonzero((lead >= start) & (lead < stop))
+            # np.flatnonzero gives the indices of the records whose lead and Dirac matrix lie in this task's ranges.
+            chosen = np.flatnonzero((lead >= start) & (lead < stop) & (plane >= gamma_start) & (plane < gamma_stop))
             if chosen.size == 0:
                 continue
             fd, info = self._input(item["path"], FILE_ID[unit["kind"]])
-            values, nread = iomap.read_vector_records(fd, info, positions[chosen], nev)
+            values, nread = iomap.read_vector_records(fd, info, positions[chosen], n_mom * nev)
             bytes_read += nread
             spin = item["spin"]
             if unit["remove_gamma4"] and spin >= 2:
                 np.negative(values, out=values)  # exact: only the sign bits change
             # Advanced indexing: the index arrays (plane, lead, k, a) and the integer spin select one entry per record,
-            # and the ':' takes the whole sink-eigenvector axis. Since the ':' separates the index arrays, numpy puts
-            # the records' axis first, so the target has the shape of `values`, (records, nev).
-            block[plane[chosen], lead[chosen] - start, :, k[chosen], a[chosen], spin] = values
-        return {"bytes_read": bytes_read, "bytes_written": self._write(unit, start, block)}
+            # and the two ':' take the whole momentum and sink-eigenvector axes. Since the ':' separate the index
+            # arrays, numpy puts the records' axis first, so the target has the shape (records, N_q, nev) - that of
+            # each record reshaped to (N_q, nev), since quda_laph stores entry i_q * nev + n (a view, no copy).
+            target = values.reshape(-1, n_mom, nev)
+            block[plane[chosen] - gamma_start, :, lead[chosen] - start, :, k[chosen], a[chosen], spin] = target
+        written = self._write(unit, start, block, first_plane=gamma_start * n_mom, n_block_planes=n_gammas * n_mom)
+        return {"bytes_read": bytes_read, "bytes_written": written}
 
     def _run_eigenvectors(self, unit: dict, start: int, stop: int) -> dict:
         """Fill leads [start, stop) of an eigenvector data set: lead j is time slice t = j // nev of eigenvector
@@ -1353,17 +1469,22 @@ def spot_check(unit: dict, dataset, rng) -> int:
         pick = int(rng.integers(positions.size))
         # info holds no file descriptor (only what the file's prefix and map header say), so it can be used with
         # this newly opened one. Only the one record is read.
+        # A generalized-perambulator record holds all N_q momenta of the current (n_mom; 1 for a perambulator).
+        n_mom = unit.get("n_mom", 1)
         fd = os.open(item["path"], os.O_RDONLY)
         try:
-            values, _ = iomap.read_vector_records(fd, info, positions[pick : pick + 1], unit["nev"])
+            values, _ = iomap.read_vector_records(fd, info, positions[pick : pick + 1], n_mom * unit["nev"])
         finally:
             os.close(fd)
         expected = values[0] * (-1 if unit["remove_gamma4"] and item["spin"] >= 2 else 1)
         spin, sink_spin, source_ev = item["spin"], int(a[pick]), int(k[pick])
         if unit["kind"] == KIND_PERAMBULATORS:
             stored = dataset[int(lead[pick]), :, source_ev, sink_spin, spin]
-        else:  # [Dirac matrix g, insertion-time position i_t, ...]
-            stored = dataset[int(plane[pick]), int(lead[pick]), :, source_ev, sink_spin, spin]
+        else:
+            # [Dirac matrix g, every momentum i_q, insertion-time position i_t, every sink eigenvector n, ...]: shape
+            # (N_q, nev), compared with the record laid out the same way (entry i_q * nev + n).
+            stored = dataset[int(plane[pick]), :, int(lead[pick]), :, source_ev, sink_spin, spin]
+            expected = expected.reshape(n_mom, unit["nev"])
         if not np.array_equal(stored, expected, equal_nan=True):
             raise ConversionError(f"spot check: a record of {item['path']} differs in the HDF5 file")
         checked += 1

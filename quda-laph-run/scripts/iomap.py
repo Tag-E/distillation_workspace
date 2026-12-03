@@ -24,9 +24,12 @@ The container, byte by byte (all integers little-endian; offsets are absolute by
                          nrec uint64 record positions (relative to byte 33) | [uint32 checksum] | 'E'
 
 The record VALUES of the four kinds:
-  - perambulators ("Laph--QuarkPeramb") and generalized perambulators ("Laph--QuarkGenPeramb"): a vector over the
-    SINK LapH eigenvector n, written as int32 nev followed by nev complex128 numbers (two float64: real, imaginary),
-    so size = 4 + 16*nev;
+  - perambulators ("Laph--QuarkPeramb"): a vector over the SINK LapH eigenvector n, written as int32 nev followed by
+    nev complex128 numbers (two float64: real, imaginary), so size = 4 + 16*nev;
+  - generalized perambulators ("Laph--QuarkGenPeramb"): the same for every momentum of the inserted current, one
+    after the other: int32 N_q*nev followed by N_q*nev complex128 numbers, entry iq*nev + n for momentum iq (the
+    position in the header's <InsertionMomenta> list) and sink eigenvector n, so size = 4 + 16*N_q*nev (quda_laph
+    commit 5bec64d; files written before it have no <InsertionMomenta> and N_q = 1, i.e. exactly the old records);
   - eigenvectors ("Laph--SmearedQuarkLevelFile"): a whole lattice field, 6 x uint32 (4, Nx, Ny, Nz, Nt,
     bytes_per_site) followed by the field, site by site in lexicographic order x + Nx*(y + Ny*(z + Nz*t)) with the 3
     colours innermost, complex128 (48 bytes per site) or complex64 (24 bytes per site);
@@ -45,6 +48,8 @@ Which file holds what is written in each file's XML header, under <FileKey> (per
 SourceSpin; generalized: SourceTime, SinkTime and SourceSpin) or <Level> (eigenvectors); the eigenvalue file's
 header <LaphEigenvalues> has the infos of the gauge configuration and the smearing, but no key. The numeric
 suffix of a perambulator file (<stub>.<n>) says nothing about its content: quda_laph takes the lowest free number.
+The header of a generalized perambulator file also lists the inserted Dirac matrices (<InsertionGammas>, read by
+insertion_gammas()) and the momenta of the current (<InsertionMomenta>, read by insertion_momenta()).
 """
 
 import os
@@ -400,6 +405,49 @@ def insertion_gammas(root: ET.Element, where: str):
     return names, np.array(matrices, dtype=np.complex128)
 
 
+def insertion_momenta(root: ET.Element, where: str):
+    """Return (q2max, momenta) of the <InsertionMomenta> block of a generalized perambulator header.
+
+    q2max    the <MaxMomentumSquared>: all integer momenta n with n^2 <= q2max were computed
+    momenta  list of [nx, ny, nz] (ints), in the order of their momentum index iq (record entry iq*nev + n): the
+             <Components> of each <Momentum>, whose <Index> must be its position
+
+    quda_laph writes the block since commit 5bec64d, as the last child of the header, after <InsertionGammas>
+    (GenPerambulatorHandler::outputInsertionMomenta()). A header WITHOUT it was written before the momenta existed:
+    zero momentum only, with records of nev numbers, which quda_laph itself reads as q2max = 0 - so this returns
+    (0, [[0, 0, 0]]) for it, exactly what a q2max = 0 file of today holds. Raises IOMapError, naming `where`, for a
+    block that contradicts itself (several blocks, <NumMomenta> not the number of <Momentum> entries, an <Index> out
+    of place, components that are not three integers, a momentum with n^2 > q2max). Whether the momenta are the
+    ones the job asked for is the caller's check (scripts/h5_convert.py:scan_vector_inputs()).
+    """
+    blocks = root.findall("InsertionMomenta")
+    if not blocks:
+        return 0, [[0, 0, 0]]
+    if len(blocks) > 1:
+        raise IOMapError(f"{where}: the header has {len(blocks)} <InsertionMomenta> blocks")
+    block = blocks[0]
+    q2max = xml_int(block, "MaxMomentumSquared", where)
+    entries = block.findall("Momentum")
+    count = xml_int(block, "NumMomenta", where)
+    if count != len(entries) or count == 0:
+        raise IOMapError(f"{where}: <NumMomenta> is {count}, but the header lists {len(entries)} <Momentum> entries")
+    momenta = []
+    for position, entry in enumerate(entries):
+        if xml_int(entry, "Index", where) != position:
+            raise IOMapError(f"{where}: <Momentum> number {position} has <Index> {entry.findtext('Index')}")
+        text = entry.findtext("Components") or ""
+        try:
+            components = [int(word) for word in text.split()]
+        except ValueError:
+            components = []  # not integers: reported just below, like a wrong count
+        if len(components) != 3:
+            raise IOMapError(f"{where}: the <Components> of momentum {position} are {text!r}, not three integers")
+        if sum(n * n for n in components) > q2max:
+            raise IOMapError(f"{where}: momentum {position} {components} has n^2 > MaxMomentumSquared {q2max}")
+        momenta.append(components)
+    return q2max, momenta
+
+
 # A canonical Dirac-matrix name, as in the headers and in the yaml (scripts/schema.py:_canonical_gamma_name()):
 # factors gamma1..gamma5 separated by single spaces, or "1".
 _GAMMA_NAME_RE = re.compile(r"1|gamma[1-5]( gamma[1-5])*")
@@ -415,26 +463,30 @@ def is_gamma_name(name: str) -> bool:
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def vector_record_dtype(nev: int, has_checksums: bool) -> np.dtype:
+def vector_record_dtype(n_values: int, has_checksums: bool) -> np.dtype:
     """The numpy "structured" dtype of one (generalized) perambulator record, from its size field on.
 
-    A structured dtype describes a C struct: here uint64 size, int32 count, nev complex128 values and, with
-    checksums, a uint32. numpy packs the fields without padding (as the file does), so
-    np.frombuffer(bytes, dtype=this) reads back-to-back records directly as an array of these structs.
+    A structured dtype describes a C struct: here uint64 size, int32 count, `n_values` complex128 values (nev for a
+    perambulator, N_q*nev for a generalized perambulator) and, with checksums, a uint32. numpy packs the fields
+    without padding (as the file does), so np.frombuffer(bytes, dtype=this) reads back-to-back records directly as an
+    array of these structs.
     """
-    fields = [("size", "<u8"), ("count", "<i4"), ("values", "<c16", (nev,))]
+    fields = [("size", "<u8"), ("count", "<i4"), ("values", "<c16", (n_values,))]
     if has_checksums:
         fields.append(("checksum", "<u4"))
     return np.dtype(fields)
 
 
 def read_vector_records(
-    fd: int, info: IOMapFile, positions: np.ndarray, nev: int, max_gap: int = 64 << 10, max_run: int = 256 << 20
+    fd: int, info: IOMapFile, positions: np.ndarray, n_values: int, max_gap: int = 64 << 10, max_run: int = 256 << 20
 ):
     """Read the (generalized) perambulator records at the absolute `positions`; return (values, bytes_read).
 
-    values      complex128 numpy array of shape (len(positions), nev): values[i] is the vector over the sink
-                eigenvector n of the record at positions[i] (same order as `positions`)
+    n_values    the complex numbers each record holds: nev for a perambulator, N_q*nev for a generalized
+                perambulator (all N_q momenta of the current, momentum index first; see the module docstring)
+    values      complex128 numpy array of shape (len(positions), n_values): values[i] is the record at positions[i]
+                (same order as `positions`) - for a perambulator its vector over the sink eigenvector n, for a
+                generalized perambulator values[i].reshape(N_q, nev)[iq, n]
     bytes_read  how many bytes were read from the file (the records, plus the small gaps read through)
 
     The records are read in large sequential pieces instead of one by one: sorted by position, records that lie
@@ -444,13 +496,13 @@ def read_vector_records(
     block of sink times are short runs separated by the records of the other sink times - read through, those
     would multiply the data read by the number of blocks. Within a piece, each stretch of back-to-back records is
     decoded in one np.frombuffer call with the structured dtype of vector_record_dtype(). Every record's size and
-    count fields are checked against nev.
+    count fields are checked against n_values.
     """
     count = len(positions)
-    values = np.empty((count, nev), dtype=np.complex128)
+    values = np.empty((count, n_values), dtype=np.complex128)
     if count == 0:
         return values, 0
-    record_dtype = vector_record_dtype(nev, info.has_checksums)
+    record_dtype = vector_record_dtype(n_values, info.has_checksums)
     record_size = record_dtype.itemsize
     order = np.argsort(positions, kind="stable")  # indices that sort the positions
     sorted_positions = positions[order]
@@ -487,10 +539,11 @@ def read_vector_records(
             records = np.frombuffer(
                 buffer, dtype=record_dtype, count=chunk_stop - chunk_first, offset=int(relative[chunk_first])
             )
-            if np.any(records["size"] != 4 + 16 * nev) or np.any(records["count"] != nev):
+            if np.any(records["size"] != 4 + 16 * n_values) or np.any(records["count"] != n_values):
                 raise IOMapError(
-                    f"{info.path}: a record does not hold {nev} complex numbers (size/count field mismatch) - the "
-                    "file does not match NumberLaphEigvecs, or it is damaged"
+                    f"{info.path}: a record does not hold {n_values} complex numbers (size/count field mismatch) - "
+                    "the file does not match NumberLaphEigvecs (times the number of momenta of the current, for "
+                    "generalized perambulators), or it is damaged"
                 )
             # The values go back to the caller's order: order[i] is where sorted record i came from.
             values[order[first + chunk_first : first + chunk_stop]] = records["values"]

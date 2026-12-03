@@ -54,6 +54,12 @@ laph_eigenvalues_file_name (by default the production-layout path), if the insta
 later, probed from the binary). An older build gets a warning and jobs without it; in production it is refused - see
 docs/Build-variant-detection.md#the-eigenvalue-probe.
 
+The gen_perams tasks project the generalized perambulators onto the momenta of the inserted current, all n with
+n^2 <= insertion_momentum_squared_max (required in production), if the installed quda_laph can (commit 5bec64d or
+later, probed from the binary). The script prints q^2max and the number of momenta; an older build is refused for a
+task with q^2max > 0 and in production, and otherwise gets a warning - see
+docs/Build-variant-detection.md#the-momentum-probe.
+
 With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
 perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
 eigenvalues, perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the
@@ -222,6 +228,70 @@ def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
         file=sys.stderr,
     )
     return False
+
+
+def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
+    """Check that the installed quda_laph computes the momenta the gen_perams tasks ask for; print them.
+
+    Since quda_laph commit 5bec64d, LAPH_GENER_PERAMBULATORS projects the generalized perambulators onto the momenta
+    of the inserted current: all integer n with n^2 <= q^2max, the task's insertion_momentum_squared_max
+    (<InsertionMomentumSquaredMax>, 0 when left out). Older builds of the task ignore the tag without a word and
+    compute zero momentum only. So the installed binary is probed (repo_paths.supports_insertion_momenta(), whatever
+    --variant says), and:
+      - no gen_perams job in the yaml: nothing to check, no message;
+      - the build reads the tag: one line with q^2max and the number of momenta N_q of the tasks (the files, binary
+        and HDF5, grow by N_q);
+      - it does not, with paths.production true: refused (exit) - production requires the key (scripts/schema.py),
+        and its files must carry the momenta in their header;
+      - it does not, and a task asks for q^2max > 0: refused, since the build would silently write zero momentum only
+        (and the HDF5 conversion would then refuse the files, whose header lacks the momenta);
+      - it does not, otherwise: a warning on stderr; the jobs compute zero momentum only, as asked (a tag with 0 is
+        ignored by such a build, with the same result).
+    Called after repo_paths.require_task_supported(), so a build without the task at all is refused by that first,
+    with the clearer message.
+    """
+    gen_tasks = [
+        (f"jobs[{index}].gen_perambulator_tasks[{j}]", task)
+        for index, job in enumerate(config["jobs"])
+        if job["type"] == "gen_perams"
+        for j, task in enumerate(job["gen_perambulator_tasks"])
+    ]
+    if not gen_tasks:
+        return
+    # q^2max of each task (0 when left out, see schema.insertion_momentum_squared_max()).
+    values = [(where, schema.insertion_momentum_squared_max(task["computation_set"])) for where, task in gen_tasks]
+    if repo_paths.supports_insertion_momenta(quda_exec):
+        # One entry per distinct value, e.g. "q^2max = 6 (81 momenta)": the files grow by the number of momenta.
+        summary = ", ".join(
+            f"q^2max = {value} ({len(h5_manifest.insertion_momentum_list(value))} momenta)"
+            for value in sorted({value for _, value in values})
+        )
+        print(f"Momenta of the current (gen_perams): {summary} (this quda_laph build reads "
+              "<InsertionMomentumSquaredMax>)")  # fmt: skip
+        return
+    hint = (
+        f"(<InsertionMomentumSquaredMax> is not in {quda_exec}). Rebuild quda_laph from commit 5bec64d or later of "
+        "its private-work-gen-peramb branch - see docs/Build-variant-detection.md#the-momentum-probe"
+    )
+    if config["paths"]["production"]:
+        fail(
+            yaml_path,
+            "paths.production is true, but this quda_laph build cannot project the generalized perambulators onto "
+            f"the momenta of the current {hint}",
+        )
+    for where, value in values:
+        if value > 0:
+            fail(
+                yaml_path,
+                f"{where}.computation_set.insertion_momentum_squared_max is {value}, but this quda_laph build ignores "
+                f"it and would compute zero momentum only {hint}",
+            )
+    print(
+        "Warning: this quda_laph build cannot project the generalized perambulators onto momenta (no "
+        "<InsertionMomentumSquaredMax>; quda_laph commit 5bec64d or later needed) - the gen_perams jobs compute zero "
+        "momentum only, as their yaml asks.",
+        file=sys.stderr,
+    )
 
 
 def warn_testing_mode() -> None:
@@ -432,6 +502,10 @@ def main():
     # when probing for gen_perams' task.
     for job_type in dict.fromkeys(job["type"] for job in job_templates):
         repo_paths.require_task_supported(variant, job_type, quda_exec)
+    # The momenta of the generalized perambulators (quda_laph commit 5bec64d): refused if the build cannot compute
+    # what the yaml asks for, and in production without such a build. After the task checks above, so that a build
+    # without LAPH_GENER_PERAMBULATORS at all gets that message instead.
+    momentum_support(config, yaml_path, quda_exec)
 
     # Two jobs (or two files of one job) at the same path would overwrite each other - e.g. a job-file path of the
     # yaml without {cfg} or {job}. The defaults never collide.

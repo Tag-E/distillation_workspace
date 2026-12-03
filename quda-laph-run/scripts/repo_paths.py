@@ -43,6 +43,13 @@ binary file named by the optional tag <LaphEigenvaluesFileName>. Every other bui
 without a word (quda_laph only reads the tags it knows), so it would never write the file that the
 HDF5 conversion then looks for. generate_jobs.py therefore asks supports_laph_eigenvalues() and
 writes the tag only for a build that reads it (see that function, and docs/Build-variant-detection.md).
+
+The last probe is for the LAPH_GENER_PERAMBULATORS task again: since quda_laph commit 5bec64d it
+projects the generalized perambulators onto the momenta of the inserted current, selected by the
+optional <InsertionMomentumSquaredMax> of <ComputationSet>. Older builds of the task ignore that tag
+and compute zero momentum only, which is what a yaml without the key asks for anyway. So this is not a
+layout probe that refuses every older build: generate_jobs.py asks supports_insertion_momenta() and
+refuses only a task that asks for momenta (and, in production, every gen_perams job).
 """
 
 import os
@@ -284,6 +291,32 @@ def supports_laph_eigenvalues(exec_path: Path) -> bool:
     change it.
     """
     return binary_contains(exec_path, LAPH_EIGENVALUES_TAG)
+
+
+# The <ComputationSet> tag of LAPH_GENER_PERAMBULATORS that selects the momenta of the inserted current (quda_laph
+# commit 5bec64d, "Add momentum projection at the current to the generalized perambulators"). The tag is in the
+# binary as the argument of xml_tag_count() and xmlread() in GenPerambulatorHandler::selectInsertionMomentumSqMax() -
+# std::string constructions, the case _literal_probe() describes - and inside several messages of that version (e.g.
+# "More than one <InsertionMomentumSquaredMax> tag in <ComputationSet>"). Its first 16 bytes, "InsertionMomentu",
+# occur in no other version: checked with git grep on every branch of the quda_laph checkout and its remotes
+# (develop, ccmake_compat, main, private-work, upstream/sc25, upstream/sparse_grid, ...) and on 5bec64d^, the commit
+# before it, with 0 hits each. (The class InsertionMomentumPhases of the same commit shares the prefix, which does not
+# matter: it is not in any older build either.) A build that lacks them ignores the tag and computes zero momentum
+# only, writing files without the <InsertionMomenta> header block.
+INSERTION_MOMENTA_TAG = "InsertionMomentumSquaredMax"
+
+
+def supports_insertion_momenta(exec_path: Path) -> bool:
+    """Return True if the quda_laph binary at `exec_path` projects the generalized perambulators onto momenta.
+
+    That is the case from quda_laph commit 5bec64d on, whose LAPH_GENER_PERAMBULATORS task reads
+    <InsertionMomentumSquaredMax> (see INSERTION_MOMENTA_TAG for why its literal is a reliable sign). Earlier builds of
+    the task silently ignore the tag and compute zero momentum only. Never exits: generate_jobs.py decides what to do
+    with the answer (go on; warn; or refuse a task that asks for momenta, and every gen_perams job in production - see
+    its momentum_support()). Like the probes of require_task_supported(), it does not depend on the schema variant,
+    so --variant does not change it.
+    """
+    return binary_contains(exec_path, INSERTION_MOMENTA_TAG)
 
 
 def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:

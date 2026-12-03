@@ -9,7 +9,8 @@
 # With production: true, each path below must be exactly the one shown: written with the
 # placeholders as here, or spelled out in full (the same file either way, e.g.
 # /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
-# allowed, testing_mode must be false, and h5_conversion true.
+# allowed, testing_mode must be false, h5_conversion true, and every gen_perams task must give
+# computation_set.insertion_momentum_squared_max (the momenta of the current, an axis of its files).
 # The six job files (paths.input_xml_file ... paths.run_log_stub), the four HDF5 files
 # (paths.h5_eigenvectors_file ... paths.h5_gen_perambulators_file) and the LapH eigenvalue file of
 # perams and gen_perams jobs (laph_eigenvalues_file_name) also get these paths as their DEFAULTS
@@ -89,6 +90,8 @@ verbosity: none
 # insertion time between source_time and sink_time and all 16 Dirac matrices
 # gamma1^i gamma2^j gamma3^k gamma4^l. Keep it false for real runs: the selection keys marked
 # "testing_mode: true only" below are then left out, or must select exactly the full set.
+# (insertion_momentum_squared_max, the momenta of the current, is not such a selection: it is
+# allowed in every mode.)
 # true allows subsets (e.g. for a short test run): every perams/gen_perams task gets
 # <TestingMode>true</TestingMode>, and generate_jobs.py warns that the output files may not hold
 # the full set. Refused with paths.production: true. See docs/The-run_details-yaml.md#testing-mode.
@@ -373,9 +376,10 @@ jobs:
             max_file_number: 1000
 
   - type: gen_perams
-    # Generalized perambulators J_G(t_f,t,t_i) = V^dag(t_f) M^-1(t_f,t) G M^-1(t,t_i) V(t_i):
-    # a Dirac matrix G inserted on time slice t between source time t_i and sink time t_f
-    # (quda_laph task LAPH_GENER_PERAMBULATORS), plus the ordinary perambulators computed with
+    # Generalized perambulators
+    #   J_G(t_f,t,t_i;q) = sum_x exp(-i q.x) V^dag(t_f) M^-1(t_f;x,t) G M^-1(x,t;t_i) V(t_i):
+    # a Dirac matrix G with momentum q inserted on time slice t between source time t_i and
+    # sink time t_f (quda_laph task LAPH_GENER_PERAMBULATORS), plus the ordinary perambulators computed with
     # the same inversions (see perambulator_file_list below). This task only exists on
     # quda_laph branches that add it - generate_jobs.py checks the installed binary for it
     # (in its version that also writes the ordinary perambulators) and refuses otherwise.
@@ -441,6 +445,19 @@ jobs:
           # eigenvectors per tile (1 .. number_laph_eigvecs).
           num_sinks_in_project_batch: 8
           num_eigs_in_project_batch: 8
+          # REQUIRED with paths.production: true (optional otherwise, default 0). The momenta of
+          # the inserted current, all integer n = (nx, ny, nz) with n^2 <= this value: q = 2 pi n/L,
+          # phase exp(-i q.x) at the insertion site x (quda_laph commit 5bec64d). An integer >= 0,
+          # in units of (2 pi/L)^2: 0, 1, ..., 6 give 1, 7, 19, 27, 33, 57, 81 momenta, all in the
+          # same files (an axis of the HDF5 file, not a path); 0 is zero momentum only. Not a
+          # subset: allowed in every mode. The momenta cost no extra inversion, but the contraction
+          # time and the file size grow with their number - here 16 x 81 x 13 x 32 x 32 x 4 x 4
+          # complex numbers, 4.4 GB, per computation. Needs 2*floor(sqrt(value)) < L in each spatial
+          # direction (no aliasing). The value is part of the file headers: every task writing the
+          # same file_name_stub must use the same value, and files already written with another
+          # value need another stub (quda_laph aborts otherwise). See
+          # docs/Generalized-perambulators.md#momenta-of-the-current.
+          insertion_momentum_squared_max: 6
           # testing_mode: true only - the inserted Dirac matrices G. Without this key (the
           # default) quda_laph uses all 16 G = gamma1^i gamma2^j gamma3^k gamma4^l, stored with
           # gamma index g = i + 2j + 4k + 8l. Each entry is a product of factors read left to

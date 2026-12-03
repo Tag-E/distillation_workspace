@@ -236,7 +236,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg2000",
  "job_type": "perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2000/perams_cfg2000.log",
  "remove_gamma4": true,
@@ -537,6 +537,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionMomentumSquaredMax>3</InsertionMomentumSquaredMax>
       <InsertionGammas>
         <Gamma>gamma4</Gamma>
         <Gamma>gamma3 gamma5</Gamma>
@@ -630,7 +631,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg2000",
  "job_type": "gen_perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2000/gen_perams_cfg2000.log",
  "remove_gamma4": true,
@@ -660,6 +661,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 3,
    "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2000.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2000/quark_gen_perambs_2000",
@@ -1073,7 +1075,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg2004",
  "job_type": "perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2004/perams_cfg2004.log",
  "remove_gamma4": true,
@@ -1374,6 +1376,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionMomentumSquaredMax>3</InsertionMomentumSquaredMax>
       <InsertionGammas>
         <Gamma>gamma4</Gamma>
         <Gamma>gamma3 gamma5</Gamma>
@@ -1467,7 +1470,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg2004",
  "job_type": "gen_perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2004/gen_perams_cfg2004.log",
  "remove_gamma4": true,
@@ -1497,6 +1500,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 3,
    "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2004.h5",
    "required": true,
    "stub": "/fake/scratch/full/cfg2004/quark_gen_perambs_2004",

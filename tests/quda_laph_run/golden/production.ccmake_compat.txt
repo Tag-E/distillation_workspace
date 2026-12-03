@@ -171,7 +171,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg0100",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_quda_laph_log.log",
  "remove_gamma4": true,
@@ -468,6 +468,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionMomentumSquaredMax>6</InsertionMomentumSquaredMax>
       <Computation>
         <SourceTime>0</SourceTime>
         <SinkTime>12</SinkTime>
@@ -549,7 +550,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0100",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_quda_laph_log.log",
  "remove_gamma4": true,
@@ -586,6 +587,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma1", "gamma2", "gamma1 gamma2", "gamma3", "gamma1 gamma3", "gamma2 gamma3", "gamma1 gamma2 gamma3", "gamma4", "gamma1 gamma4", "gamma2 gamma4", "gamma1 gamma2 gamma4", "gamma3 gamma4", "gamma1 gamma3 gamma4", "gamma2 gamma3 gamma4", "gamma1 gamma2 gamma3 gamma4"],
    "ins_times": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg100.h5",
    "required": true,
    "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100",
@@ -596,6 +598,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma1", "gamma2", "gamma1 gamma2", "gamma3", "gamma1 gamma3", "gamma2 gamma3", "gamma1 gamma2 gamma3", "gamma4", "gamma1 gamma4", "gamma2 gamma4", "gamma1 gamma2 gamma4", "gamma3 gamma4", "gamma1 gamma3 gamma4", "gamma2 gamma3 gamma4", "gamma1 gamma2 gamma3 gamma4"],
    "ins_times": [12, 13, 14, 15, 16, 17, 18, 19, 20],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5",
    "required": true,
    "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100",
@@ -944,7 +947,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg0104",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_quda_laph_log.log",
  "remove_gamma4": true,
@@ -1241,6 +1244,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <NumSinksBeforeProject>8</NumSinksBeforeProject>
       <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+      <InsertionMomentumSquaredMax>6</InsertionMomentumSquaredMax>
       <Computation>
         <SourceTime>0</SourceTime>
         <SinkTime>12</SinkTime>
@@ -1322,7 +1326,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0104",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_quda_laph_log.log",
  "remove_gamma4": true,
@@ -1359,6 +1363,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma1", "gamma2", "gamma1 gamma2", "gamma3", "gamma1 gamma3", "gamma2 gamma3", "gamma1 gamma2 gamma3", "gamma4", "gamma1 gamma4", "gamma2 gamma4", "gamma1 gamma2 gamma4", "gamma3 gamma4", "gamma1 gamma3 gamma4", "gamma2 gamma3 gamma4", "gamma1 gamma2 gamma3 gamma4"],
    "ins_times": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg104.h5",
    "required": true,
    "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104",
@@ -1369,6 +1374,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma1", "gamma2", "gamma1 gamma2", "gamma3", "gamma1 gamma3", "gamma2 gamma3", "gamma1 gamma2 gamma3", "gamma4", "gamma1 gamma4", "gamma2 gamma4", "gamma1 gamma2 gamma4", "gamma3 gamma4", "gamma1 gamma3 gamma4", "gamma2 gamma3 gamma4", "gamma1 gamma2 gamma3 gamma4"],
    "ins_times": [12, 13, 14, 15, 16, 17, 18, 19, 20],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc20/tsnk12/gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg104.h5",
    "required": true,
    "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104",

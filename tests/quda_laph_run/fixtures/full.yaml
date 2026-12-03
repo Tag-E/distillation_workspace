@@ -10,7 +10,9 @@
 #     example.yaml only shows as comments): every perambulator task gets
 #     <TestingMode>true</TestingMode>, and the selection tags are written as given;
 #   - a LapH eigenvalue file (laph_eigenvalues_file_name) written out as a bare relative file name,
-#     the same in both jobs, since they share the eigenvector stub (scripts/schema.py requires that).
+#     the same in both jobs, since they share the eigenvector stub (scripts/schema.py requires that);
+#   - momenta of the current outside production (insertion_momentum_squared_max 3: 27 momenta), next to
+#     testing-mode subsets of the Dirac matrices (the momenta are not a subset: allowed in every mode).
 #
 # The paths below never have to exist: the test only renders text from them.
 # Changing a VALUE here changes the expected output, so after an intentional change rerun
@@ -216,6 +218,7 @@ jobs:
           num_sinks_before_project: 8
           num_sinks_in_project_batch: 8
           num_eigs_in_project_batch: 8
+          insertion_momentum_squared_max: 3
           insertion_gammas: ["gamma4", "gamma3 gamma5", "1"]
           computations:
             - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}

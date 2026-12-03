@@ -372,6 +372,15 @@ perambulators of a config go to one file list, so there is nothing to merge.)
 `h5_conversion` must be `true` (or left out): every production data set is also converted to HDF5
 ([HDF5 conversion](H5-conversion.md)). `h5_conversion: false` together with `production: true` is refused.
 
+Every `gen_perams` task must give `computation_set.insertion_momentum_squared_max`, the
+[momenta of the current](Generalized-perambulators.md#momenta-of-the-current) (0 for zero momentum only), so that
+every production run states which momenta it computes; outside production the key may be left out (quda_laph then
+uses 0). The momenta are an axis of the files, not a part of their paths. Since the generalized-perambulator stub is
+fixed, all the `gen_perams` tasks of a production yaml must use the same value; and since the value is part of the
+file headers, changing it for an ensemble whose files exist makes quda_laph abort: move those files away first. The
+installed quda_laph must read the key (commit `5bec64d` or later, see
+[the momentum probe](Build-variant-detection.md#the-momentum-probe)).
+
 A path matches when it names the same file. It may be written with the placeholders, as in the table, or spelled
 out (`/p/scratch/my_project/doe1/production/binary_data/A653/…`, `perambulator_ud_…`), and a doubled or trailing
 `/` makes no difference.
@@ -465,6 +474,9 @@ top-level key `testing_mode`, a yaml boolean:
 More about it:
 
 - It is refused in [production mode](#production-mode).
+- The momenta of the current of a `gen_perams` task (`insertion_momentum_squared_max`) are not a selection: they are a
+  physics choice, allowed in every mode, and required in production (see
+  [Generalized perambulators](Generalized-perambulators.md#momenta-of-the-current)).
 - `checks` jobs do not depend on it: `LAPH_CHECK_PERAMBULATORS` only reads files, so it may check any subset, and
   each of its checks still names its eigenvectors. `merge` jobs have no selection at all.
 - quda_laph builds without testing mode (upstream `develop` and `ccmake_compat`) ignore the tag, and compute
@@ -566,8 +578,9 @@ The checks cover:
 - every required `ensemble` key, the lattice extents, the number of eigenvectors, `exponential_clover`, and the
   eigensolver block when a job needs it;
 - for every job: its type, its `slurm` block, and its task blocks (see [Job types](Job-types.md#perams-jobs));
-- that generalized perambulator stubs differ from ordinary ones (see
-  [Generalized perambulators](Generalized-perambulators.md#rules));
+- that generalized perambulator stubs differ from ordinary ones, that `insertion_momentum_squared_max` is given in
+  production mode, an integer ≥ 0 without aliasing on the lattice, and the same for all the tasks that write one
+  generalized-perambulator stub (see [Generalized perambulators](Generalized-perambulators.md#rules));
 - that the LapH eigenvalue file of each `perams` and `gen_perams` job is neither its smeared gauge file nor one of
   its eigenvector files, and is shared by the jobs that share the eigenvector stub (see
   [Job types](Job-types.md#the-laph-eigenvalue-file));

@@ -13,7 +13,8 @@
 #     verbosity "full" that does not trigger one;
 #   - gen_perams tasks with use_multi_src_inverter false and absent, insertion_times lists,
 #     an unquoted integer gamma (1), no/explicit/ranged source indices, report_gflops, a job
-#     without smear_quark_field and without slurm.time (-> the "00:10:00" default);
+#     without smear_quark_field and without slurm.time (-> the "00:10:00" default), and
+#     insertion_momentum_squared_max written as 0 (the tag with 0) and left out (no tag);
 #   - testing_mode true (subsets everywhere), including a backward gen computation
 #     (source_time > sink_time) that selects nothing, i.e. the full default set even in
 #     testing mode (no insertion-time or eigvec tags written);
@@ -201,6 +202,7 @@ jobs:
           num_sinks_before_project: 16
           num_sinks_in_project_batch: 16
           num_eigs_in_project_batch: 16
+          insertion_momentum_squared_max: 0
           insertion_gammas: [1, "gamma0 gamma5", gammax]
           computations:
             - {source_time: 3, sink_time: 9, insertion_times: [4, 5, 8]}

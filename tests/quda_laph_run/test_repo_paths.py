@@ -9,6 +9,9 @@ this order:
   3. "TestingMode" (quda_laph commit 5a27c74: the full set by default, subsets only in testing mode - the generated
      XML leaves out <InsertionGammas> and the insertion times, which older builds of the task reject).
 'perams' jobs need none of these: every build computes all eigenvectors by default and ignores <TestingMode>.
+Two more probes never refuse a job type by themselves; generate_jobs.py decides from their answer: the LapH eigenvalue
+tag of quda_laph commit 54bb727 (repo_paths.supports_laph_eigenvalues()) and the momentum tag of commit 5bec64d
+(repo_paths.supports_insertion_momenta()).
 
 No real build is needed: the tests write small fake "binaries" that hold the probed literals the way an optimized
 build stores them (only the first 16 bytes of a long literal are guaranteed to be in one piece, see
@@ -159,6 +162,51 @@ class EigenvalueProbeTest(unittest.TestCase):
                 self.assertFalse(repo_paths.supports_laph_eigenvalues(self.fake_binary(*pieces)))
         # The eigenvalue FILE ID of that version alone does not count: the probe is the tag, which the input reads.
         self.assertFalse(repo_paths.supports_laph_eigenvalues(self.fake_binary(b"Laph--SmearedQuarkEigenvalues")))
+
+
+# The momentum tag as an optimized build of quda_laph commit 5bec64d holds it: only the first 16 bytes of
+# "InsertionMomentumSquaredMax" stay together where it builds a std::string (xml_tag_count(), xmlread()), and the whole
+# tag inside the long messages of that version, which are stored in one piece.
+MOMENTA_TAG_PREFIX = b"InsertionMomentu"
+MOMENTA_MESSAGE = b"More than one <InsertionMomentumSquaredMax> tag in <ComputationSet>"
+
+
+class MomentumProbeTest(unittest.TestCase):
+    """supports_insertion_momenta() on fake binaries with and without the <InsertionMomentumSquaredMax> literal."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    fake_binary = LayoutProbeTest.fake_binary  # as in EigenvalueProbeTest
+
+    def test_the_probe_is_the_first_16_bytes_of_the_tag(self):
+        self.assertEqual(repo_paths._literal_probe(repo_paths.INSERTION_MOMENTA_TAG), MOMENTA_TAG_PREFIX)
+
+    def test_build_from_5bec64d_computes_momenta(self):
+        # The split literal alone, and the whole tag inside a message alone: either is found.
+        for piece in (MOMENTA_TAG_PREFIX, MOMENTA_MESSAGE):
+            with self.subTest(piece=piece):
+                binary = self.fake_binary(TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE, EIGENVALUES_MESSAGE, piece)
+                self.assertTrue(repo_paths.supports_insertion_momenta(binary))
+
+    def test_older_and_upstream_builds_do_not(self):
+        # The private branch at 54bb727 (gen_perams task with eigenvalues, before the momenta), an upstream develop
+        # build, and a binary with only the word "Insertion" of the older tags (e.g. <InsertionGammas>).
+        for pieces in ((TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE, EIGENVALUES_MESSAGE),
+                       (b"LAPH_CHECK_PERAM", b"PrintCoefficient"), (TASK_NAME, b"InsertionGammas")):  # fmt: skip
+            with self.subTest(pieces=pieces):
+                self.assertFalse(repo_paths.supports_insertion_momenta(self.fake_binary(*pieces)))
+
+    def test_it_is_not_a_layout_probe(self):
+        # A build before 5bec64d still runs gen_perams jobs (at zero momentum): require_task_supported() must not
+        # refuse it - generate_jobs.momentum_support() decides, from what the yaml asks for.
+        binary = self.fake_binary(TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE)
+        with contextlib.redirect_stderr(io.StringIO()):
+            repo_paths.require_task_supported("develop", "gen_perams", binary)  # no SystemExit
 
 
 if __name__ == "__main__":

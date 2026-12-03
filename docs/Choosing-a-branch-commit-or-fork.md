@@ -146,8 +146,11 @@ the layout, so the branch itself can have any name.
 
 This works as long as the branch keeps `develop`'s CMake layout and adds its code either to `.cc` files that
 already exist or to the explicit `target_sources` list in `source/CMakeLists.txt` (the list is not globbed). The
-generalized-perambulator branch does the former: it changes no CMake file, and puts its code in
-`perambulator_handler.cc` and `task_quark_perambulators.cc`.
+generalized-perambulator branch does both: it puts most of its code in `perambulator_handler.cc` and
+`task_quark_perambulators.cc`, and since commit `5bec64d` (the momenta of the current) it also adds
+`gen_perambulator_kernels.cc` to that list. The build scripts need no change for it: CMake picks the file up from
+the list, and its only library call, the BLAS routine `cblas_zgemm`, comes from the FlexiBLAS that the build
+already links (`-DCBLAS_LIB`, `-DCBLAS_INC` in `build-quda-laph.sh`).
 
 QUDA does not need rebuilding either: that branch calls the same QUDA functions as the existing perambulator
 code. A branch that needs QUDA features the current QUDA build leaves out would fail when quda_laph is linked; in

@@ -18,6 +18,13 @@
   (<PerambulatorFileListInfo>) and <ComputationSet> the two LapH-projection batch sizes.
   Builds from before that commit can't read this layout; scripts/repo_paths.py refuses them.
 
+  Since quda_laph commit 5bec64d the generalized perambulators are also projected onto the
+  momenta q of the inserted current,
+    J_G(t_f, t, t_i; q) = sum_x exp(-i q.x) V^dag(t_f) M^-1(t_f; x,t) G M^-1(x,t; t_i) V(t_i),
+  for all integer n = L q / (2 pi) with n^2 <= <InsertionMomentumSquaredMax> (in <ComputationSet>,
+  written when the yaml gives insertion_momentum_squared_max). Older builds ignore that tag and
+  compute zero momentum only; generate_jobs.py refuses them for a value > 0 and in production.
+
   It also follows quda_laph commit 5a27c74: without <InsertionGammas>, insertion times or source
   eigenvector tags, each computation covers the full set (all 16 Dirac matrices, every time
   between source and sink, all eigenvectors), so those tags are only written when the yaml gives

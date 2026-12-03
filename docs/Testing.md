@@ -179,7 +179,11 @@ of the wrong yaml type (a number, string or list where a mapping or list belongs
 task's `computation_set` and `computations`, and `inverter.mg_preconditioner`) get a one-line message, not a Python
 traceback. And it checks the rules of the [LapH eigenvalue file](Job-types.md#the-laph-eigenvalue-file): the key
 is optional, must be a path, may not be the smeared gauge file or an eigenvector file `<stub>_level.<k>`, and jobs
-that share an eigenvector stub must share it.
+that share an eigenvector stub must share it. And the rules of the
+[momenta of the current](Generalized-perambulators.md#momenta-of-the-current), `insertion_momentum_squared_max`:
+required in production mode only, allowed with and without testing mode, an integer ≥ 0 (not a yaml bool), no
+aliasing in any spatial direction (143 accepted and 144 refused on 24³), one value per generalized-perambulator stub
+(a left-out key counting as 0), and the tag in the XML right after `<NumEigsInProjectBatch>`, only when given.
 
 ### `test_repo_paths.py`
 
@@ -189,7 +193,9 @@ probed names the way an optimized build stores them, stand in for real builds: a
 the current version of `LAPH_GENER_PERAMBULATORS`, and refused, with the right message, without the task, with the
 version from before commit `beacecc`, and with the one from before commit `5a27c74`; a `perams` job runs on any
 build. The [eigenvalue probe](Build-variant-detection.md#the-eigenvalue-probe) finds `<LaphEigenvaluesFileName>`
-in a build of commit `54bb727` (split or inside a message) and not in older or upstream builds. It only needs
+in a build of commit `54bb727` (split or inside a message) and not in older or upstream builds; the
+[momentum probe](Build-variant-detection.md#the-momentum-probe) likewise finds `<InsertionMomentumSquaredMax>` in a
+build of commit `5bec64d` and not in older ones, and does not make `gen_perams` jobs refused on those. It only needs
 Python's standard library.
 
 ### `test_path_policy.py`
@@ -210,8 +216,10 @@ The rules about paths of `scripts/path_policy.py` (see
 - `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
   normal run (files at their yaml paths, links in `jobs/<name>/`), the single overwrite question (and that a link is
   never written through), old `jobs/<name>/` folders, a dry run, shared job files, a missing gauge configuration, a
-  production run, and a quda_laph build that cannot save the LapH eigenvalues (jobs without them and a warning,
-  or a refusal in production). A generated submit script is then run for real, with a stand-in for `sbatch`, and
+  production run, a quda_laph build that cannot save the LapH eigenvalues (jobs without them and a warning,
+  or a refusal in production), and the momenta of the current (printed with their number, written into the XML
+  and the manifest; with a build from before commit `5bec64d`, a refusal for q²max > 0 and in production, and a
+  warning at zero momentum). A generated submit script is then run for real, with a stand-in for `sbatch`, and
   the run log and its two links are checked;
 - guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
   `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know, and the comment at the
@@ -253,8 +261,10 @@ The [run logs](Run-logs.md), with the real bash code, in a temporary folder whos
 The generation side of the [HDF5 conversion](H5-conversion.md): the manifest of each job (its HDF5 files, from
 which binary file sets, required or optional - the eigenvalue file only with a build that writes it -, merged
 computations, insertion times of forward, backward and
-testing-mode pairs, canonical Dirac-matrix names, relative stubs made absolute); collisions within a job and across
-a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
+testing-mode pairs, canonical Dirac-matrix names, the q²max of the momenta of the current - 0 when left out, refused
+when one pair has two values -, relative stubs made absolute); the port of quda_laph's list of momenta (its order
+for q²max 1, the counts 1, 7, 19, 27, 33, 57, 81, …, closed under q → −q) and the shapes and sizes with the momentum
+axis; collisions within a job and across a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
 `cluster.h5_tasks_per_node` / `cluster.analysis_modules`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
 manifest's JSON; and, where numpy is installed, that the converter's own list of the 16 default Dirac matrices
 equals the one of `scripts/schema.py`.
@@ -265,20 +275,31 @@ The conversion itself, on binary files written byte by byte by `tests/quda_laph_
 use the reader under test):
 
 - the IOMap reader: shuffled records, gaps, checksums, unsorted maps, short reads; broken files are refused;
-- perambulators, generalized perambulators (forward, backward, subsets, other insertion times ignored) and
-  eigenvectors (double and single precision): the HDF5 data equal the binary data bit for bit, with source spins 2
-  and 3 negated, NaN for missing records, and the documented attributes; the eigenvalues of the log;
+  records of another length are refused; the `<InsertionMomenta>` header block is read (none means zero momentum)
+  and every self-contradicting block is refused;
+- perambulators, generalized perambulators (forward, backward, subsets, other insertion times ignored; files from
+  before quda_laph commit `5bec64d` as one momentum, and files with 7 momenta of the current, each at its index
+  `i_q`, NaN for every momentum of a missing record) and eigenvectors (double and single precision): the HDF5 data
+  equal the binary data bit for bit, with source spins 2 and 3 negated, NaN for missing records, and the documented
+  attributes (the data set `momenta`); files with other momenta than the job's fail only their own HDF5 file; the
+  eigenvalues of the log;
 - the LapH eigenvalue file: transposed into `/eigenvalues[t, n]` bit for bit (shuffled records, checksums, one or
   many tasks), up to date on a second run, *absent* (and the job a success) when there is none, and a failed file
   for an unfinished one, another file ID, another number of eigenvectors, time extent or config, a missing
   level, or a header (ensemble, smearing) that differs from the job's eigenvector files; a manifest of version 1
   (a job generated before) still converts;
-- one worker and many workers with tiny tasks give byte-identical files; the task split tiles every data set;
+- one worker and many workers with tiny tasks give byte-identical files, also when the tasks of a generalized
+  perambulator split its Dirac matrices (one insertion time above the memory bound); the task split tiles every
+  data set, cuts along the Dirac matrices in even chunks only for the memory bound, never for a unit without them;
+- the source signatures: frozen values of converter version 2 for the eigenvector, eigenvalue and perambulator
+  files (which version 3 must not convert again), and a changed one for the generalized perambulators, the same for
+  a unit of a version 2 manifest and one with q²max 0;
 - up-to-date files are skipped, changed inputs and `--force` convert again, a file of another stub is kept;
 - a failing task fails only its file (no half-written file, an older one untouched), and is retried once; a file
   that fails while it is being created in the plan phase leaves no temporary file behind;
 - the spot check at the end of the conversion reads the record map of each input file only once, checks the same
-  records for the same seed, and finds data that differ from the binary files;
+  records for the same seed, and finds data that differ from the binary files, also in the last momentum of a
+  record only;
 - `scripts/h5_conversion.sh` and `scripts/run_log.sh` with a fake `module` and a fake `srun` that starts the
   requested number of processes: the run log's conversion block and Result lines, and the job's exit status;
 - the command `scripts/h5_conversion.sh` prints to convert again by hand, pasted into a new bash: python3 gets the

@@ -925,12 +925,13 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         return config
 
     def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: str = None,
-                 eigenvalues: bool = True):  # fmt: skip
+                 eigenvalues: bool = True, momenta: bool = True):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 
         `answer` is what the overwrite question gets typed in (None: the question must not be asked).
-        `eigenvalues` is what the probe of the (mocked) quda_laph build answers: whether it reads
-        <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()).
+        `eigenvalues` and `momenta` are what the probes of the (mocked) quda_laph build answer: whether it reads
+        <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()) and <InsertionMomentumSquaredMax>
+        (repo_paths.supports_insertion_momenta()).
         """
         quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
         argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
@@ -949,6 +950,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                 mock.patch.object(generate_jobs.repo_paths, "detect_schema_variant", return_value="develop"), \
                 mock.patch.object(generate_jobs.repo_paths, "require_task_supported", return_value=None), \
                 mock.patch.object(generate_jobs.repo_paths, "supports_laph_eigenvalues", return_value=eigenvalues), \
+                mock.patch.object(generate_jobs.repo_paths, "supports_insertion_momenta", return_value=momenta), \
                 mock.patch.object(generate_jobs, "datetime") as fake_datetime, \
                 mock.patch("getpass.getuser", return_value=login), \
                 mock.patch("builtins.input", side_effect=fake_input), \
@@ -1204,9 +1206,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                       "</LaphEigenvaluesFileName>", xml)  # fmt: skip
         self.assertIn(f'"output": "{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"', script)
 
-    def test_production_refuses_a_build_without_eigenvalues(self):
-        # production.yaml, as in test_production_run (only the folders it may create are moved into the temporary
-        # folder), with a quda_laph build that cannot write the LapH eigenvalues: refused before anything is written.
+    def run_production(self, **probes):
+        """Run generate_jobs.main() on production.yaml, as in test_production_run (only the folders it may create are
+        moved into the temporary folder), with the (mocked) build probes `probes` (see run_main()); return what
+        run_main() returns."""
         layout_home = str(self.tmp / "scratch" / "{account}" / "{userid}" / "production")
         config = load_fixture("production")
         set_at(config, ("paths", "homefolder"), layout_home)
@@ -1219,12 +1222,68 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                                   (("paths", "h5_perambulators_file"), "h5_perambulators")):  # fmt: skip
             set_at(config, location, path_policy.PRODUCTION_LAYOUT[content])
         with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"homefolder": layout_home}):
-            stdout, stderr, status = self.run_main(self.write_yaml(config), eigenvalues=False)
+            return self.run_main(self.write_yaml(config), **probes)
+
+    def test_production_refuses_a_build_without_eigenvalues(self):
+        # A quda_laph build that cannot write the LapH eigenvalues: refused before anything is written.
+        stdout, stderr, status = self.run_production(eigenvalues=False)
         self.assertEqual(status, 1)
         self.assertIn("paths.production is true, but this quda_laph build cannot save the LapH eigenvalues", stderr)
         self.assertIn("commit 54bb727", stderr)
         self.assertFalse((self.tmp / "scratch").exists())  # nothing was created
         self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_production_refuses_a_build_without_momenta(self):
+        # A quda_laph build from before commit 5bec64d cannot project the generalized perambulators onto the momenta
+        # of the current, which production requires (insertion_momentum_squared_max): refused before anything is
+        # written - even for a value of 0, so that production files always carry the momenta in their header.
+        stdout, stderr, status = self.run_production(momenta=False)
+        self.assertEqual(status, 1)
+        self.assertIn("paths.production is true, but this quda_laph build cannot project the generalized "
+                      "perambulators onto the momenta of the current", stderr)  # fmt: skip
+        self.assertIn("commit 5bec64d", stderr)
+        self.assertIn("docs/Build-variant-detection.md#the-momentum-probe", stderr)
+        self.assertFalse((self.tmp / "scratch").exists())
+        self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_momenta_are_printed_and_written(self):
+        # A build that reads <InsertionMomentumSquaredMax>: one line with q^2max and the number of momenta, and the
+        # tag in the input XML of the gen_perams job (full.yaml asks for q^2max 3: 27 momenta).
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()))
+        self.assertIsNone(status, stderr)
+        self.assertIn("Momenta of the current (gen_perams): q^2max = 3 (27 momenta)", stdout)
+        xml = (self.home / "input_xml" / "ens-name" / "cfg2000_gen_perams_input_xml.xml").read_text()
+        self.assertIn("<InsertionMomentumSquaredMax>3</InsertionMomentumSquaredMax>", xml)
+        script = (self.home / "slurm_job" / "ens-name" / "cfg2000_gen_perams_slurm_job.sh").read_text()
+        self.assertIn('"max_momentum_squared": 3', script)  # in the manifest of the HDF5 conversion
+
+    def test_a_build_without_momenta_is_refused_for_momenta(self):
+        # Outside production, a build from before 5bec64d would silently compute zero momentum only, although the
+        # yaml asks for q^2max 3: refused, before anything is written.
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), momenta=False)
+        self.assertEqual(status, 1)
+        self.assertIn("jobs[3].gen_perambulator_tasks[0].computation_set.insertion_momentum_squared_max is 3, but "
+                      "this quda_laph build ignores it and would compute zero momentum only", stderr)  # fmt: skip
+        self.assertIn("commit 5bec64d", stderr)
+        self.assertFalse((self.tmp / "jobs").exists())
+        self.assertFalse((self.home / "input_xml").exists())
+
+    def test_a_build_without_momenta_gets_zero_momentum_jobs(self):
+        # ... but at zero momentum (the key 0, or left out) such a build computes what the yaml asks for: a warning,
+        # and the jobs. A tag with 0 is harmless for it (it ignores the tag, and 0 is the default anyway).
+        for value in (0, None):
+            with self.subTest(value=value):
+                config = self.config()
+                computation_set = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]
+                if value is None:
+                    del computation_set["insertion_momentum_squared_max"]
+                else:
+                    computation_set["insertion_momentum_squared_max"] = value
+                stdout, stderr, status = self.run_main(self.write_yaml(config), "--overwrite", momenta=False)
+                self.assertIsNone(status, stderr)
+                self.assertIn("Warning: this quda_laph build cannot project the generalized perambulators onto "
+                              "momenta", stderr)  # fmt: skip
+                self.assertNotIn("Momenta of the current", stdout)
 
     def test_a_build_without_eigenvalues_gets_jobs_without_them(self):
         # Outside production, a quda_laph build that cannot write the LapH eigenvalues (one before commit 54bb727,

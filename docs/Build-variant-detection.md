@@ -17,8 +17,9 @@ XML schemas for the tasks these tools write:
 
 Besides that, a build can register extra tasks that neither upstream branch has. The one these tools know is
 `LAPH_GENER_PERAMBULATORS`, for [`gen_perams` jobs](Generalized-perambulators.md). And a build can read extra tags:
-the one these tools know is `<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`, which saves the LapH eigenvalues
-([below](#the-eigenvalue-probe)).
+the ones these tools know are `<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`, which saves the LapH eigenvalues
+([below](#the-eigenvalue-probe)), and `<InsertionMomentumSquaredMax>` of `LAPH_GENER_PERAMBULATORS`, which selects the
+momenta of the inserted current ([below](#the-momentum-probe)).
 
 ## Probing the binary
 
@@ -95,6 +96,27 @@ variant, for `LaphEigenvaluesF`, the first 16 bytes of the tag. They occur in no
 | no, `paths.production: false` | warns (`Warning: this quda_laph build cannot save the LapH eigenvalues …`) and generates the jobs without the tag and without the eigenvalue HDF5 file; everything else is as before |
 | no, `paths.production: true` | refuses, before anything is written: production data sets must have their eigenvalues |
 
+### The momentum probe
+
+Since quda_laph commit `5bec64d` (branch `private-work-gen-peramb`), `LAPH_GENER_PERAMBULATORS` projects the
+generalized perambulators onto the momenta of the inserted current, selected by `<InsertionMomentumSquaredMax>` (the
+task's `computation_set.insertion_momentum_squared_max`, see
+[Generalized perambulators](Generalized-perambulators.md#momenta-of-the-current)). Earlier builds of the task ignore
+that tag without a word and compute zero momentum only. That is not wrong as such: it is what a yaml without the key,
+or with 0, asks for. So unlike the [`gen_perams` probes](#the-gen_perams-probes) above, this probe does not refuse the
+job type: when the yaml has a `gen_perams` job, `generate_jobs.py` probes the binary, whatever the variant, for
+`InsertionMomentu`, the first 16 bytes of the tag, and decides from what the yaml asks for. They occur in no other
+version of quda_laph (checked with `git grep` on every branch of the quda_laph repository and on the commit before
+`5bec64d`). The check runs after the `gen_perams` probes, so a build without the task at all gets that message
+first.
+
+| Found | `generate_jobs.py` |
+| --- | --- |
+| yes | prints `Momenta of the current (gen_perams): q^2max = 6 (81 momenta) (…)`, one entry per value of the yaml |
+| no, a task asks for `insertion_momentum_squared_max` > 0 | refuses, before anything is written: the build would compute zero momentum only |
+| no, `paths.production: true` | refuses, before anything is written: production files must carry the momenta in their header (and production requires the key) |
+| no, otherwise | warns (`Warning: this quda_laph build cannot project the generalized perambulators onto momenta …`) and generates the jobs, which compute zero momentum only; a tag with 0 is ignored by such a build |
+
 ## Overriding the detection
 
 If auto-detection cannot tell, e.g. for the private fork above, assert the layout yourself:
@@ -104,7 +126,8 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml --variant develop      #
 ```
 
 It prints `Using quda_laph schema variant override: develop (--variant, auto-detection skipped)`. This skips only
-the variant probe: the binary must still exist, and the `gen_perams` probes and the eigenvalue probe still run,
+the variant probe: the binary must still exist, and the `gen_perams` probes, the eigenvalue probe and the momentum
+probe still run,
 because `--variant` says which XML layout the build follows, not which tasks and tags it has. It also bypasses the safety check that the probe
 exists to provide: confirm yourself that your build's task registration and tag placement match the layout you
 assert.

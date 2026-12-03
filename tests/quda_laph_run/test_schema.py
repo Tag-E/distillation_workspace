@@ -481,6 +481,110 @@ class TestingModeTest(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# The momenta of the current: insertion_momentum_squared_max (quda_laph commit 5bec64d)
+# ---------------------------------------------------------------------------
+
+MOMENTUM_KEY = "insertion_momentum_squared_max"
+
+
+class InsertionMomentumTest(TestingModeTest):
+    """computation_set.insertion_momentum_squared_max of gen_perams tasks: q^2max of the momenta of the current.
+
+    Required in production, optional elsewhere (default 0: quda_laph's own), an integer >= 0 without aliasing on the
+    lattice, allowed in every mode, and one value per generalized-perambulator stub. production.yaml (24^3 x 48) has
+    6, quda_laph's sample value; its gen_perams computation set is PROD_GEN_CS. (A subclass of TestingModeTest for its
+    assert_valid()/assert_refused(); its own tests run here a second time, which does no harm.)
+    """
+
+    def test_required_in_production_only(self):
+        self.assert_valid(load_fixture("production"))
+        config = without(load_fixture("production"), PROD_GEN_CS + (MOMENTUM_KEY,))
+        self.assert_refused(
+            config,
+            f"{GEN_CS_LABEL}: missing required key '{MOMENTUM_KEY}' - it is required in production mode",
+            "docs/Generalized-perambulators.md#momenta-of-the-current",
+        )
+        # Outside production it may be left out: quda_laph's default, 0 (zero momentum only).
+        config["paths"]["production"] = False
+        self.assert_valid(config)
+        self.assertEqual(schema.insertion_momentum_squared_max(node_at(config, PROD_GEN_CS)), 0)
+        self.assertEqual(schema.insertion_momentum_squared_max(node_at(load_fixture("production"), PROD_GEN_CS)), 6)
+
+    def test_allowed_in_testing_mode_and_zero_is_fine(self):
+        # Not a subset of anything: testing mode neither needs nor restricts it.
+        for testing in (False, True):
+            for value in (0, 1, 6):
+                with self.subTest(testing=testing, value=value):
+                    config = production_off(testing)
+                    node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = value
+                    self.assert_valid(config)
+
+    def test_wrong_values_are_refused(self):
+        # A yaml bool is refused although Python counts True as 1; so are negative numbers, floats and strings.
+        for value in (-1, True, False, 2.0, "6", None, [6]):
+            with self.subTest(value=value):
+                config = load_fixture("production")
+                node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = value
+                self.assert_refused(config, f"{GEN_CS_LABEL}.{MOMENTUM_KEY} must be an integer >= 0", repr(value))
+
+    def test_aliasing_is_refused_per_direction(self):
+        # The components run up to nmax = floor(sqrt(q^2max)), and quda_laph needs 2 nmax < L in X, Y and Z: on the
+        # 24^3 lattice nmax <= 11, i.e. q^2max <= 143 (= 12^2 - 1).
+        config = load_fixture("production")
+        node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 143
+        self.assert_valid(config)
+        node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 144
+        self.assert_refused(config, "= 144 is too large for the lattice", "direction X of extent 24",
+                            "quda_laph needs 2 * 12 < 24")  # fmt: skip
+        # Each spatial direction on its own (the time extent does not matter): Z of extent 8 allows nmax <= 3.
+        for extents, direction in (([24, 24, 8, 48], "Z"), ([24, 8, 24, 48], "Y")):
+            with self.subTest(extents=extents):
+                config = load_fixture("production")
+                config["ensemble"]["lattice_extents"] = extents  # the jobs' npartitions still divide them
+                node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 15  # nmax 3: fine
+                self.assert_valid(config)
+                node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 16  # nmax 4: 2 * 4 >= 8
+                self.assert_refused(config, f"direction {direction} of extent 8")
+
+    def test_one_value_per_generalized_stub(self):
+        # Two tasks writing the same stub with different q^2max: the momenta are part of the headers, so quda_laph
+        # would abort on the second. Refused, also when one of them leaves the key out (which counts as 0).
+        config = production_off()
+        tasks = node_at(config, ("jobs", 1, "gen_perambulator_tasks"))
+        tasks.append(copy.deepcopy(tasks[0]))
+        self.assert_valid(config)  # the same value twice
+        tasks[1]["computation_set"][MOMENTUM_KEY] = 2
+        self.assert_refused(
+            config,
+            f"jobs[1].gen_perambulator_tasks[1].computation_set.{MOMENTUM_KEY} is 2, but "
+            "jobs[1].gen_perambulator_tasks[0] writes the same generalized-perambulator stub",
+            "with 6",
+        )
+        del tasks[1]["computation_set"][MOMENTUM_KEY]
+        self.assert_refused(config, f"{MOMENTUM_KEY} is 0, but", "(a left-out key counts as 0)")
+        # With its own stub, the second task may use any value.
+        tasks[1]["file_list"]["file_name_stub"] = "/elsewhere/gen_{cfg}"
+        self.assert_valid(config)
+
+    def test_template_writes_the_tag_only_when_given(self):
+        # <InsertionMomentumSquaredMax> right after <NumEigsInProjectBatch>, as in quda_laph's sample input; no tag
+        # when the key is left out, so that quda_laph's default (0) applies.
+        config = load_fixture("production")
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 100, datetime(2026, 1, 1))
+        xml = render.render_input_xml(resolved.config, resolved.job, 100, "develop")
+        # \s* allows the indentation between the two lines.
+        self.assertRegex(
+            xml,
+            r"<NumEigsInProjectBatch>8</NumEigsInProjectBatch>\s*<InsertionMomentumSquaredMax>6</InsertionMomentumSquaredMax>\s*<Computation>",
+        )
+        self.assertEqual(xml.count("<InsertionMomentumSquaredMax>"), 1)
+        config = without(production_off(), PROD_GEN_CS + (MOMENTUM_KEY,))
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 100, datetime(2026, 1, 1))
+        self.assertNotIn("InsertionMomentumSquaredMax", render.render_input_xml(resolved.config, resolved.job, 100,
+                                                                                "develop"))  # fmt: skip
+
+
+# ---------------------------------------------------------------------------
 # Values of the wrong yaml type (a number, string or list where a mapping or list belongs)
 # ---------------------------------------------------------------------------
 

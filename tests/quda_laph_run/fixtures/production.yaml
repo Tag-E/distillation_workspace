@@ -14,7 +14,9 @@
 #     file set, the eigenvalue file and source time 0 of the perambulators (one HDF5 file each, converted by
 #     whichever job runs first), and the gen_perams job's sink times (12) are optional perambulator source times;
 #   - the LapH eigenvalue file (laph_eigenvalues_file_name): left out in the perams job (its production-layout
-#     default is used), spelled out in full in the gen_perams job (both must be accepted).
+#     default is used), spelled out in full in the gen_perams job (both must be accepted);
+#   - the momenta of the current (insertion_momentum_squared_max, required in production): 6, i.e. 81 momenta,
+#     the value of quda_laph's own aux/input_gen_perambulators_A653.xml on the same 24^3 lattice.
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
@@ -124,6 +126,7 @@ jobs:
           num_sinks_before_project: 8
           num_sinks_in_project_batch: 8
           num_eigs_in_project_batch: 8
+          insertion_momentum_squared_max: 6
           computations:
             - {source_time: 0, sink_time: 12}
             - {source_time: 20, sink_time: 12, insertion_time_min: 12, insertion_time_max: 20, index_min: 0, index_max: 15}

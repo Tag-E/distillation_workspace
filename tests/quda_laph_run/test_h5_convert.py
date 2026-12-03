@@ -90,6 +90,9 @@ REFERENCE_REPO = Path(os.environ.get("QUDA_LAPH_CONVERSION_DIR", REPO_ROOT.paren
 EXTENTS = [2, 2, 2, 6]
 NT, NEV = EXTENTS[3], 3
 GAMMAS3 = ["1", "gamma4", "gamma3 gamma5"]
+# The 7 momenta of the current of q^2max 1, in quda_laph's order (insertionMomentumList() of commit 5bec64d: by n^2,
+# then lexicographically by (nx, ny, nz)), written out here so that the fake files do not depend on the converter.
+MOMENTA_Q1 = [[0, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [1, 0, 0]]
 
 
 def manifest_of(units, log=""):
@@ -252,6 +255,44 @@ class IOMapReaderTest(ConversionTestCase):
             _, keys, values, _ = self.read_all(path)
         self.assertEqual(values.shape, (20, NEV))
 
+    def test_records_of_another_length_are_refused(self):
+        # A record holds n_values complex numbers: nev for a perambulator, N_q * nev for a generalized perambulator.
+        # Reading a record with the wrong count fails with a message naming both possible causes. (One record only:
+        # read as longer than they are, several records would overlap, which is refused before.)
+        path, _ = self.write_records()
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            info = iomap.open_iomap(fd, path, iomap.PERAMB_FILE_ID)
+            _, positions = iomap.read_map(fd, info)
+            with self.assertRaisesRegex(iomap.IOMapError, r"does not hold 21 complex numbers .* number of momenta"):
+                iomap.read_vector_records(fd, info, positions[:1], 7 * NEV)
+        finally:
+            os.close(fd)
+
+    def test_insertion_momenta_of_a_header(self):
+        # The <InsertionMomenta> block of quda_laph commit 5bec64d, as fake_iomap writes it; a header without it is
+        # read as zero momentum only (q^2max 0), as quda_laph itself reads such an older file.
+        def root_of(block):
+            return iomap.parse_header_xml(f"<GenPerambulatorHandlerDataFile>{block}</GenPerambulatorHandlerDataFile>",
+                                          "header")  # fmt: skip
+
+        self.assertEqual(iomap.insertion_momenta(root_of(""), "f"), (0, [[0, 0, 0]]))
+        block = fake_iomap.momentum_block(1, MOMENTA_Q1)
+        self.assertEqual(iomap.insertion_momenta(root_of(block), "f"), (1, MOMENTA_Q1))
+        # Every kind of self-contradicting block is refused, naming the file.
+        broken = [
+            (block + block, "2 <InsertionMomenta> blocks"),
+            (block.replace("<NumMomenta>7<", "<NumMomenta>6<"), "<NumMomenta> is 6, but the header lists 7"),
+            (block.replace("<Index>3<", "<Index>4<"), "number 3 has <Index> 4"),
+            (block.replace("<Components>0 0 -1<", "<Components>0 -1<"), "not three integers"),
+            (block.replace("<Components>0 0 -1<", "<Components>0 0 x<"), "not three integers"),
+            (block.replace("<MaxMomentumSquared>1<", "<MaxMomentumSquared>0<"), r"n\^2 > MaxMomentumSquared 0"),
+            (block.replace("<MaxMomentumSquared>1</MaxMomentumSquared>", ""), "no <MaxMomentumSquared>"),
+        ]
+        for text, fragment in broken:
+            with self.subTest(fragment=fragment), self.assertRaisesRegex(iomap.IOMapError, "^f: .*" + fragment):
+                iomap.insertion_momenta(root_of(text), "f")
+
 
 # ---------------------------------------------------------------------------------------------------------------
 # Conversion results
@@ -320,15 +361,22 @@ class ConversionResultTest(ConversionTestCase):
             {"kind": "gen_perambulators", "stub": stub, "tsrc": 4, "tsnk": 2, "ins_times": [2, 4],
              "gammas": GAMMAS3, "output": self.out("g42.h5"), "required": True},
         ]  # fmt: skip
+        # The files are as quda_laph wrote them before commit 5bec64d (no <InsertionMomenta>, records of nev numbers),
+        # and the units have no max_momentum_squared, as in a manifest of version 1 or 2: both count as q^2max 0, so
+        # the data set gets a momentum axis of length 1, the momentum (0, 0, 0).
         self.assertEqual(self.convert(manifest_of(units), workers=3, max_task_bytes=1), 0, self.summary())
         with h5py.File(self.out("g14.h5"), "r") as handle:
             data = handle["genperamb"]
-            self.assertEqual(data.shape, (3, 4, NEV, NEV, 4, 4))  # (n_gamma, n_t, ...): the Dirac matrix first
-            self.assertEqual(handle.attrs["axes"], "g, i_t, n_snk, k_src, s_snk, s_src")
+            # (n_gamma, N_q, n_t, ...): the Dirac matrix first, then the momentum of the current
+            self.assertEqual(data.shape, (3, 1, 4, NEV, NEV, 4, 4))
+            self.assertEqual(handle.attrs["axes"], "g, i_q, i_t, n_snk, k_src, s_snk, s_src")
             self.assertTrue(np.array_equal(data[()], fake_iomap.expected_without_gamma4(raw_fwd)))
             self.assertEqual(handle["ins_times"][()].tolist(), [1, 2, 3, 4])
             self.assertEqual([name.decode() for name in handle["gamma_names"][()]], GAMMAS3)
             self.assertTrue(np.array_equal(handle["gamma_matrices"][()], fake_iomap.gamma_matrices(GAMMAS3)))
+            self.assertEqual(handle["momenta"][()].tolist(), [[0, 0, 0]])
+            self.assertEqual((handle.attrs["n_momenta"], handle.attrs["max_momentum_squared"]), (1, 0))
+            self.assertEqual(handle.attrs["converter_version"], 3)  # the layout with the momentum axis
             self.assertEqual((handle.attrs["src_time"], handle.attrs["snk_time"]), (1, 4))
             self.assertTrue(handle.attrs["default_ins_times"])
             self.assertFalse(handle.attrs["default_gammas"])
@@ -338,7 +386,78 @@ class ConversionResultTest(ConversionTestCase):
             self.assertTrue(np.array_equal(handle["genperamb"][()], expected, equal_nan=True))
             self.assertFalse(handle.attrs["default_ins_times"])  # 2, 4 instead of 2, 3, 4
             self.assertEqual(handle.attrs["n_missing_records"], 2 * NEV * 4)  # g = 2, b = 0: (i_t, k, a)
-            self.assertTrue(np.isnan(handle["genperamb"][2, :, :, :, :, 0]).all())  # Dirac matrix 2, source spin 0
+            # Dirac matrix 2, source spin 0: every momentum, insertion time, eigenvector and sink spin
+            self.assertTrue(np.isnan(handle["genperamb"][2, :, :, :, :, :, 0]).all())
+
+    def test_generalized_perambulators_with_momenta(self):
+        # Files of quda_laph commit 5bec64d with q^2max 1: 7 momenta, every record holds 7 * nev numbers (entry
+        # iq * nev + n). Forward pair 1 -> 3 complete; backward pair 3 -> 1 without the records of Dirac matrix 1 and
+        # source spin 3 (as in testing mode). The data set must hold every momentum at its index i_q, and NaN for all
+        # momenta of a missing record. (The converter does not look at aliasing: the tiny lattice of the fake files
+        # would not allow these momenta in quda_laph, which is irrelevant for reading them.)
+        stub = self.stub("genq")
+        raw_fwd, number = fake_iomap.write_gen_perambulators(stub, 1, 3, [1, 2, 3], GAMMAS3, NEV, self.rng,
+                                                             momenta=MOMENTA_Q1, record_order="shuffled",
+                                                             checksums=True)  # fmt: skip
+        raw_bwd, _ = fake_iomap.write_gen_perambulators(stub, 3, 1, [1, 2, 3], GAMMAS3, NEV, self.rng,
+                                                        first_number=number, momenta=MOMENTA_Q1,
+                                                        keep=lambda a, t, k, g, b: not (g == 1 and b == 3))  # fmt: skip
+        units = [
+            {"kind": "gen_perambulators", "stub": stub, "tsrc": 1, "tsnk": 3, "ins_times": [1, 2, 3],
+             "gammas": GAMMAS3, "max_momentum_squared": 1, "output": self.out("g13.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": stub, "tsrc": 3, "tsnk": 1, "ins_times": [1, 2, 3],
+             "gammas": GAMMAS3, "max_momentum_squared": 1, "output": self.out("g31.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units), workers=2), 0, self.summary())
+        with h5py.File(self.out("g13.h5"), "r") as handle:
+            data = handle["genperamb"]
+            self.assertEqual(data.shape, (3, 7, 3, NEV, NEV, 4, 4))
+            self.assertTrue(np.array_equal(data[()], fake_iomap.expected_without_gamma4(raw_fwd)))
+            self.assertEqual(handle["momenta"][()].tolist(), MOMENTA_Q1)
+            self.assertEqual(handle["momenta"].dtype, np.int64)
+            self.assertEqual((handle.attrs["n_momenta"], handle.attrs["max_momentum_squared"]), (7, 1))
+            self.assertIn("exp(-i q.x)", handle.attrs["momentum_phase_convention"])
+            self.assertIn("momenta[i_q]", handle.attrs["stored_quantity"])
+            self.assertEqual(handle.attrs["n_expected_records"], 3 * 3 * NEV * 4 * 4)  # records, not momenta
+            self.assertTrue(handle.attrs["complete"])
+            self.assertEqual(handle.attrs["spot_checked_records"], h5_convert.SPOT_CHECKS)
+        with h5py.File(self.out("g31.h5"), "r") as handle:
+            data = handle["genperamb"][()]
+            self.assertTrue(np.array_equal(data, fake_iomap.expected_without_gamma4(raw_bwd), equal_nan=True))
+            self.assertEqual(handle.attrs["n_missing_records"], 3 * NEV * 4)  # g = 1, b = 3: (i_t, k, a)
+            self.assertTrue(np.isnan(data[1, :, :, :, :, :, 3]).all())  # every momentum of the missing records
+            self.assertFalse(np.isnan(data[1, :, :, :, :, :, :3]).any())  # and nothing else of that matrix
+
+    def test_wrong_momenta_fail_the_unit_only(self):
+        # The momenta of the files must be those the job asks for: other files (another q^2max, or files from before
+        # the momenta, which count as q^2max 0) are refused by the plan, for that unit only.
+        old, new = self.stub("old"), self.stub("new")
+        fake_iomap.write_gen_perambulators(old, 1, 2, [1, 2], GAMMAS3, NEV, self.rng)  # no <InsertionMomenta>
+        fake_iomap.write_gen_perambulators(new, 1, 2, [1, 2], GAMMAS3, NEV, self.rng, momenta=MOMENTA_Q1)
+        peram = self.stub("peram")
+        fake_iomap.write_perambulators(peram, 1, NT, NEV, self.rng)
+        units = [
+            {"kind": "perambulators", "stub": peram, "tsrc": 1, "output": self.out("p.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": old, "tsrc": 1, "tsnk": 2, "ins_times": [1, 2], "gammas": GAMMAS3,
+             "max_momentum_squared": 1, "output": self.out("g_old.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": new, "tsrc": 1, "tsnk": 2, "ins_times": [1, 2], "gammas": GAMMAS3,
+             "max_momentum_squared": 0, "output": self.out("g_new.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), h5_convert.EXIT_UNITS_FAILED)
+        self.assertTrue(os.path.exists(self.out("p.h5")))
+        self.assertFalse(os.path.exists(self.out("g_old.h5")))
+        self.assertFalse(os.path.exists(self.out("g_new.h5")))
+        summary = self.summary()
+        self.assertIn("holds the momenta of q^2max 0 (1 momenta), but the job asks for", summary)
+        self.assertIn("holds the momenta of q^2max 1 (7 momenta), but the job asks for", summary)
+        self.assertIn("Status     : FAILED - 2 of 3 HDF5 file(s)", summary)
+        # The same momenta under another q^2max in the header (a file that contradicts itself is not the job's) are
+        # refused too: the header's q^2max is compared as well as the list.
+        other = self.stub("other")
+        fake_iomap.write_gen_perambulators(other, 1, 2, [1, 2], GAMMAS3, NEV, self.rng, momenta=MOMENTA_Q1, q2max=2)
+        unit = dict(units[2], stub=other, max_momentum_squared=1, output=self.out("g_other.h5"))
+        self.assertEqual(self.convert(manifest_of([unit])), h5_convert.EXIT_UNITS_FAILED)
+        self.assertIn("holds the momenta of q^2max 2 (7 momenta)", self.summary())
 
     def test_wrong_dirac_matrices_fail_the_unit_only(self):
         stub = self.stub("gen")
@@ -444,7 +563,10 @@ class EigenvalueConversionTest(ConversionTestCase):
                 self.assertEqual(attrs["n_missing_records"], 0)
                 self.assertTrue(attrs["complete"])
                 self.assertEqual(attrs["spot_checked_records"], NEV)  # the whole table is compared
-                self.assertEqual(attrs["converter_version"], h5_convert.CONVERTER_VERSION)
+                # The layout version of the eigenvalue files, which version 3 (the momenta of the generalized
+                # perambulators) did not change: 2, as before, so that existing files stay up to date.
+                self.assertEqual(attrs["converter_version"], h5_convert.LAYOUT_VERSION["eigenvalues"])
+                self.assertEqual(attrs["converter_version"], 2)
                 self.assertIn("eigenvalue of -Laplacian", attrs["stored_quantity"])
                 self.assertIn("<LaphEigenvalues>", attrs["header_xml"])
                 contents.append(data[()].tobytes())
@@ -572,7 +694,7 @@ class EigenvalueConversionTest(ConversionTestCase):
                 with self.assertRaises(h5_convert.ConversionError) as raised:
                     h5_convert.load_manifest(str(path))
                 self.assertIn(
-                    f"manifest version {version}, but this converter reads versions 1, 2", str(raised.exception)
+                    f"manifest version {version}, but this converter reads versions 1, 2, 3", str(raised.exception)
                 )
                 self.assertIn(hint, str(raised.exception))
 
@@ -586,9 +708,12 @@ class ParallelTest(ConversionTestCase):
     """Many workers and many small tasks give exactly the same files as one worker with big tasks."""
 
     def test_one_and_many_workers_give_identical_data(self):
-        peram, gen, eig = self.stub("peram"), self.stub("gen"), self.stub("eig")
+        peram, gen, genq, eig = self.stub("peram"), self.stub("gen"), self.stub("genq"), self.stub("eig")
         fake_iomap.write_perambulators(peram, 2, NT, NEV, self.rng)
         fake_iomap.write_gen_perambulators(gen, 2, 5, [2, 3, 4, 5], GAMMAS3, NEV, self.rng)
+        # With 7 momenta of the current, and some records missing (NaN for all their momenta).
+        fake_iomap.write_gen_perambulators(genq, 4, 2, [2, 3, 4], GAMMAS3, NEV, self.rng, momenta=MOMENTA_Q1,
+                                           keep=lambda a, t, k, g, b: (a + t + k + g + b) % 5 != 0)  # fmt: skip
         fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng)
         datasets = {}
         for workers, task_bytes in ((1, None), (7, 1)):
@@ -598,19 +723,49 @@ class ParallelTest(ConversionTestCase):
                  "required": True},
                 {"kind": "gen_perambulators", "stub": gen, "tsrc": 2, "tsnk": 5, "ins_times": [2, 3, 4, 5],
                  "gammas": GAMMAS3, "output": self.out(f"g{workers}.h5"), "required": True},
+                {"kind": "gen_perambulators", "stub": genq, "tsrc": 4, "tsnk": 2, "ins_times": [2, 3, 4],
+                 "gammas": GAMMAS3, "max_momentum_squared": 1, "output": self.out(f"q{workers}.h5"),
+                 "required": True},
             ]  # fmt: skip
             self.assertEqual(self.convert(manifest_of(units), workers=workers, max_task_bytes=task_bytes), 0)
             plan = h5_convert.load_plan(str(self.tmp / "work"))
             datasets[workers] = []
-            for kind, name in (("e", "eigvecs"), ("p", "peram"), ("g", "genperamb")):
+            for kind, name in (("e", "eigvecs"), ("p", "peram"), ("g", "genperamb"), ("q", "genperamb")):
                 with h5py.File(self.out(f"{kind}{workers}.h5"), "r") as handle:
                     datasets[workers].append(handle[name][()])
+            if workers == 1:
+                # Big tasks: every generalized perambulator in one task, for all its Dirac matrices.
+                gen_tasks = [task for task in plan["tasks"] if task["unit"] >= 2]
+                self.assertEqual([(task["gamma_start"], task["gamma_stop"]) for task in gen_tasks], [(0, 3), (0, 3)])
             if workers == 7:
-                # Tiny tasks: one task per lead (one time slice of one eigenvector, one sink time, one insertion time
-                # for all Dirac matrices at once - see h5_convert.plan_unit()).
-                self.assertEqual(len(plan["tasks"]), NT * NEV + NT + 4)
+                # Tiny tasks: one task per lead (one time slice of one eigenvector, one sink time) - and since one
+                # insertion time of all Dirac matrices is above the (1 byte) memory bound, one task per insertion
+                # time and Dirac matrix for the generalized perambulators (see h5_convert.split_tasks()).
+                self.assertEqual(len(plan["tasks"]), NT * NEV + NT + 4 * 3 + 3 * 3)
         for one, many in zip(datasets[1], datasets[7]):
             self.assertEqual(one.tobytes(), many.tobytes())
+        self.assertTrue(np.isnan(datasets[1][3]).any())  # the missing records are there, as NaN
+
+    def test_split_tasks_cuts_a_lead_along_the_dirac_matrices_only_for_memory(self):
+        # A generalized perambulator whose one lead (insertion time) holds 16 Dirac matrices of 100 bytes each: with
+        # max_task_bytes 1000 a lead (1600 bytes) does not fit, so it is cut into even chunks of Dirac matrices
+        # (16 = 8 + 8: two chunks of at most 1000 // 100 = 10). With max_task_bytes 1600 it fits, and a task keeps
+        # every matrix - even when the balance target is smaller, which would only multiply the data read.
+        unit = {"id": 0, "status": "convert", "lead_count": 3, "lead_bytes": 1600, "bytes_out": 4800, "n_gamma": 16}
+        with mock.patch.object(h5_convert, "MIN_TASK_BYTES", 1):
+            split = h5_convert.split_tasks([unit], nworkers=8, max_task_bytes=1000)
+            whole = h5_convert.split_tasks([unit], nworkers=8, max_task_bytes=1600)
+        self.assertEqual(sorted((t["lead_start"], t["lead_stop"], t["gamma_start"], t["gamma_stop"]) for t in split),
+                         [(lead, lead + 1, start, stop) for lead in range(3) for start, stop in ((0, 8), (8, 16))])  # fmt: skip
+        self.assertTrue(all(t["bytes"] == 800 <= 1000 for t in split))
+        self.assertEqual([(t["lead_start"], t["lead_stop"], t["gamma_start"], t["gamma_stop"], t["bytes"]) for t in whole],
+                         [(lead, lead + 1, 0, 16, 1600) for lead in range(3)])  # fmt: skip
+        # Uneven counts still give even chunks (never more than max_task_bytes allows): 16 matrices, at most 3 per
+        # task -> 6 chunks of 2 or 3.
+        with mock.patch.object(h5_convert, "MIN_TASK_BYTES", 1):
+            uneven = h5_convert.split_tasks([unit], nworkers=1, max_task_bytes=300)
+        sizes = [t["gamma_stop"] - t["gamma_start"] for t in uneven if t["lead_start"] == 0]
+        self.assertEqual((sum(sizes), len(sizes), max(sizes) <= 3, min(sizes) >= 2), (16, 6, True, True))
 
     def test_split_tasks_tiles_and_schedule_balances(self):
         units = [
@@ -627,12 +782,54 @@ class ParallelTest(ConversionTestCase):
             self.assertEqual(ranges[-1][1], unit["lead_count"])
             for (_, stop), (start, _) in zip(ranges, ranges[1:]):
                 self.assertEqual(stop, start)
+        # A unit without a Dirac-matrix axis is never cut along one, even when a lead is above the memory bound
+        # (unit 2: 1000 bytes per lead, bound 250): its tasks are one lead each, with the one "matrix" 0:1.
+        self.assertEqual({(t["gamma_start"], t["gamma_stop"]) for t in tasks}, {(0, 1)})
+        self.assertEqual([t["bytes"] for t in tasks if t["unit"] == 2], [1000, 1000, 1000])
         self.assertFalse([t for t in tasks if t["unit"] == 1])
         shares = h5_convert.schedule(tasks, 3)
         self.assertEqual(sorted(t["id"] for share in shares for t in share), [t["id"] for t in tasks])
         loads = sorted(sum(t["bytes"] for t in share) for share in shares)
         self.assertLessEqual(loads[-1] - loads[0], max(t["bytes"] for t in tasks))
         self.assertEqual(h5_convert.schedule(tasks, 3), shares)  # deterministic: every worker computes the same
+
+
+class SignatureTest(unittest.TestCase):
+    """unit_signature() decides which existing HDF5 files are up to date: converter version 3 (the momenta of the
+    generalized perambulators) must make the old generalized-perambulator files out of date, and nothing else."""
+
+    MANIFEST = {"lattice_extents": [2, 2, 2, 6], "nev": 3}
+    INPUTS = [{"path": "/b/x.1", "size": 100, "mtime_ns": 5}, {"path": "/b/x.0", "size": 90, "mtime_ns": 4}]
+    GEN = {"kind": "gen_perambulators", "stub": "/b/g", "tsrc": 1, "tsnk": 4, "ins_times": [1, 2, 3, 4],
+           "gammas": ["1", "gamma4"]}  # fmt: skip
+
+    def signature(self, unit):
+        return h5_convert.unit_signature(unit, self.MANIFEST, self.INPUTS)
+
+    @unittest.skipUnless(HAVE_H5, "needs numpy and h5py")
+    def test_the_other_kinds_keep_their_signatures(self):
+        # Frozen: computed with the converter of version 2 (commit 05f672a), for the same units, manifest and inputs.
+        # Equal hashes mean that every existing eigenvector, eigenvalue and perambulator file stays up to date.
+        frozen = {
+            ("eigenvectors", "/b/e", None): "bb7c007c03a3ba908e8b82a0edf1e130095bab2f7459c9c51436533f10d05dba",
+            ("eigenvalues", "/b/ev", None): "4a1bac58798ace7a9bb1867564f3d42a0cf969dc301c4032e33eaf46b8864068",
+            ("perambulators", "/b/p", 1): "946b260cc5d389b47d34f68e04a0cdfd7ca2b74d562b09e7f82af2de7b9fd946",
+        }
+        for (kind, stub, tsrc), expected in frozen.items():
+            unit = {"kind": kind, "stub": stub} if tsrc is None else {"kind": kind, "stub": stub, "tsrc": tsrc}
+            with self.subTest(kind=kind):
+                self.assertEqual(self.signature(unit), expected)
+
+    @unittest.skipUnless(HAVE_H5, "needs numpy and h5py")
+    def test_generalized_perambulators_are_converted_again_once(self):
+        # The same unit had this signature with converter version 2: its file must now count as out of date.
+        version_2 = "837d83ca3ef9a11b491f551e4eb6ea614257efbab1a46762b710b19c18c6b9d5"
+        self.assertNotEqual(self.signature(self.GEN), version_2)
+        # A unit of a version 1/2 manifest (no max_momentum_squared) is the same as one with q^2max 0: a job generated
+        # before the update converts into the same file as one generated after it, without converting it twice.
+        self.assertEqual(self.signature(self.GEN), self.signature(dict(self.GEN, max_momentum_squared=0)))
+        # Another q^2max is another file content.
+        self.assertNotEqual(self.signature(self.GEN), self.signature(dict(self.GEN, max_momentum_squared=1)))
 
 
 class SkipAndForceTest(ConversionTestCase):
@@ -788,6 +985,24 @@ class SpotCheckTest(ConversionTestCase):
             wrong = np.zeros_like(handle[self.unit["dataset"]][()])  # [()] reads the whole data set into numpy
         with self.assertRaisesRegex(h5_convert.ConversionError, "spot check"):
             h5_convert.spot_check(self.unit, wrong, np.random.default_rng(1000))
+
+    def test_every_momentum_of_a_record_is_compared(self):
+        # Since quda_laph commit 5bec64d a record holds every momentum of the current: the spot check reads it whole
+        # (7 * nev numbers) and compares it with all momenta of its place in the data set. A difference in the LAST
+        # momentum only must be found, and the unchanged data must pass.
+        stub = self.stub("genq")
+        fake_iomap.write_gen_perambulators(stub, 2, 3, [2, 3], GAMMAS3, NEV, self.rng, momenta=MOMENTA_Q1)
+        units = [{"kind": "gen_perambulators", "stub": stub, "tsrc": 2, "tsnk": 3, "ins_times": [2, 3],
+                  "gammas": GAMMAS3, "max_momentum_squared": 1, "output": self.out("q.h5"), "required": True}]  # fmt: skip
+        self.assertEqual(self.convert(manifest_of(units)), 0, self.summary())
+        (unit,) = h5_convert.load_plan(str(self.tmp / "work"))["units"]
+        self.assertEqual(unit["n_mom"], 7)
+        with h5py.File(self.out("q.h5"), "r") as handle:
+            data = handle["genperamb"][()]
+        self.assertEqual(h5_convert.spot_check(unit, data, np.random.default_rng(5)), h5_convert.SPOT_CHECKS)
+        data[:, 6] += 1.0  # momentum index 6, (1, 0, 0), of every record
+        with self.assertRaisesRegex(h5_convert.ConversionError, "spot check"):
+            h5_convert.spot_check(unit, data, np.random.default_rng(5))
 
 
 class EigenvalueParserTest(ConversionTestCase):
@@ -1062,8 +1277,11 @@ class RealDataTest(ConversionTestCase):
                                               time_first=True)  # fmt: skip
         with h5py.File(self.out("g.h5"), "r") as handle:
             # The reference gives (i_t, g, ...) with time_first=True; the HDF5 files are (g, i_t, ...) since
-            # converter version 2: np.swapaxes exchanges the first two axes.
-            self.assertTrue(np.array_equal(handle["genperamb"][()], np.swapaxes(block["genperamb"], 0, 1)))
+            # converter version 2: np.swapaxes exchanges the first two axes. Since version 3 they have the momentum
+            # of the current as their second axis, of length 1 for these files (written before quda_laph commit
+            # 5bec64d, so zero momentum only): [:, 0] takes that one momentum.
+            self.assertEqual(handle["genperamb"].shape[1], 1)
+            self.assertTrue(np.array_equal(handle["genperamb"][:, 0], np.swapaxes(block["genperamb"], 0, 1)))
             self.assertTrue(np.array_equal(handle["gamma_matrices"][()], gscan["gamma_matrices"]))
 
     @unittest.skipUnless(os.environ.get("H5_TEST_REAL_EIGENVECTORS"), "set H5_TEST_REAL_EIGENVECTORS=1 (1.3 GB)")

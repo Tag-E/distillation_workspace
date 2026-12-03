@@ -325,9 +325,10 @@ class CommandLineTest(TempFolderTest):
                               lattice.perambulator(0))  # fmt: skip
         self.p3 = write_peram(self.data / "perambulators" / "tsrc3" / "perambulator_ud_tsrc3.h5", 3,
                               lattice.perambulator(3))  # fmt: skip
-        # A generalized perambulator and an eigenvector file: not perambulators, skipped.
+        # A generalized perambulator (n_gamma, N_q, n_t, Nev, Nev, 4, 4) and an eigenvector file: not perambulators,
+        # skipped.
         with h5py.File(self.data / "gen_perambulator_ud_tsrc0_tsnk3.h5", "w") as handle:
-            handle.create_dataset("genperamb", data=np.zeros((1, 4, NEV, NEV, 4, 4), dtype=complex))
+            handle.create_dataset("genperamb", data=np.zeros((1, 7, 4, NEV, NEV, 4, 4), dtype=complex))
         with h5py.File(self.data / "eigenvector.h5", "w") as handle:
             handle.create_dataset("eigvecs", data=np.zeros((NT, NEV, 2, 2, 2, 3), dtype=complex))
         # An unfinished file of the converter: hidden, never looked at (it is not even an HDF5 file).

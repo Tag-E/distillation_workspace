@@ -12,8 +12,9 @@ What is tested
 --------------
   - the manifest of each job (which HDF5 files it converts, from which binary file sets): the units of perams and
     gen_perams jobs, required and optional source times, merged computations, insertion times (default, subsets,
-    backward pairs), Dirac matrices, relative stubs made absolute, no manifest for checks/merge jobs or with
-    h5_conversion false;
+    backward pairs), Dirac matrices, the momenta of the current (q^2max, the port of quda_laph's momentum list, the
+    7-axis shape and size), relative stubs made absolute, no manifest for checks/merge jobs or with h5_conversion
+    false;
   - collisions: two binary file sets into one HDF5 file, within a job (refused by build_manifest()) and across the
     jobs of a batch (colliding_outputs()); shared files of the same source are fine;
   - the yaml rules (schema.validate_config()): h5_conversion a boolean and true in production; the HDF5 paths:
@@ -205,10 +206,11 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(without["units"], [unit for unit in with_them["units"] if unit["kind"] != "eigenvalues"])
 
     def test_manifest_versions(self):
-        # Version 2 added the eigenvalue units; the converter still reads version 1 (jobs generated before).
-        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 2)
-        self.assertEqual(h5_manifest.MANIFEST_VERSION, 2)
-        self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2))
+        # Version 2 added the eigenvalue units, version 3 the momenta of the generalized perambulators; the converter
+        # still reads versions 1 and 2 (jobs generated before).
+        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 3)
+        self.assertEqual(h5_manifest.MANIFEST_VERSION, 3)
+        self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2, 3))
         self.assertEqual(h5_manifest.KINDS, ("eigenvectors", "eigenvalues", "perambulators", "gen_perambulators"))
 
     def test_eigenvalue_files_into_one_hdf5_file_are_refused(self):
@@ -231,6 +233,58 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(h5_manifest.H5ManifestError,
                                     "2 different binary file sets would be converted into the same HDF5 file"):  # fmt: skip
             manifest_for(config, 1, 2000)
+
+    def test_momenta_of_the_current(self):
+        # Every generalized-perambulator unit records the task's q^2max (insertion_momentum_squared_max): 3 in the
+        # full fixture; left out (as in a yaml without the key), it is 0 - quda_laph's default, zero momentum only.
+        config = load_fixture("full")
+        gen_units = [unit for unit in manifest_for(config, 3, 2000)["units"] if unit["kind"] == "gen_perambulators"]
+        self.assertTrue(gen_units)
+        self.assertEqual({unit["max_momentum_squared"] for unit in gen_units}, {3})
+        del config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["insertion_momentum_squared_max"]
+        gen_units = [unit for unit in manifest_for(config, 3, 2000)["units"] if unit["kind"] == "gen_perambulators"]
+        self.assertEqual({unit["max_momentum_squared"] for unit in gen_units}, {0})
+        # Only the number is stored, not the list of momenta (it follows from the number); the other kinds of unit
+        # have no such key.
+        for unit in manifest_for(load_fixture("full"), 3, 2000)["units"]:
+            self.assertNotIn("momenta", unit)
+            self.assertEqual("max_momentum_squared" in unit, unit["kind"] == "gen_perambulators")
+
+    def test_one_pair_with_two_q2max_is_refused(self):
+        # The last guard (schema.py refuses two values for one stub before): one pair of one file set computed by two
+        # tasks with different q^2max cannot be one HDF5 file - nor one binary file set.
+        config = load_fixture("full")
+        task = copy.deepcopy(config["jobs"][3]["gen_perambulator_tasks"][0])
+        task["computation_set"]["insertion_momentum_squared_max"] = 1
+        config["jobs"][3]["gen_perambulator_tasks"].append(task)
+        resolved = path_policy.resolve_job(config, config["jobs"][3], 2000, GENERATED_AT, where="jobs[3]")
+        with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different insertion_momentum_squared_max"):
+            h5_manifest.build_manifest(resolved, "gen_perams_cfg2000", RUN_DIR)
+
+    def test_insertion_momentum_list(self):
+        # The port of quda_laph's insertionMomentumList() (gen_perambulator_kernels.cc, commit 5bec64d): by n^2,
+        # then lexicographically by the signed components (nx, ny, nz). q^2max 1, as quda_laph lists it:
+        self.assertEqual(h5_manifest.insertion_momentum_list(1),
+                         [[0, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [1, 0, 0]])  # fmt: skip
+        # The numbers of momenta that quda_laph documents (N_q = 1, 7, 19, 27, 33, 57, 81 for q^2max 0..6), and 7
+        # (no integer vector has n^2 = 7) and 8.
+        counts = [len(h5_manifest.insertion_momentum_list(q2max)) for q2max in range(9)]
+        self.assertEqual(counts, [1, 7, 19, 27, 33, 57, 81, 81, 93])
+        for q2max in range(9):
+            momenta = h5_manifest.insertion_momentum_list(q2max)
+            with self.subTest(q2max=q2max):
+                self.assertEqual(momenta[0], [0, 0, 0])
+                self.assertEqual(len({tuple(n) for n in momenta}), len(momenta))  # no momentum twice
+                self.assertTrue(all(sum(c * c for c in n) <= q2max for n in momenta))
+                # Closed under q -> -q (the phase convention gives p_snk = p_src - q; the record at -q gives + q).
+                self.assertEqual({tuple(n) for n in momenta}, {tuple(-c for c in n) for n in momenta})
+                squares = [sum(c * c for c in n) for n in momenta]
+                self.assertEqual(squares, sorted(squares))
+        # Units of a version 1 or 2 manifest have no q^2max: zero momentum only.
+        self.assertEqual(h5_manifest.unit_momenta({"kind": "gen_perambulators"}), [[0, 0, 0]])
+        for bad in (-1, True, 1.0, "2", None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                h5_manifest.insertion_momentum_list(bad)
 
     def test_one_pair_with_two_lists_of_dirac_matrices_is_refused(self):
         config = load_fixture("full")
@@ -261,9 +315,14 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(h5_manifest.output_shape(eigvals, manifest), (48, 16))
         self.assertEqual(h5_manifest.output_bytes(eigvals, manifest), 48 * 16 * 8)
         self.assertEqual(h5_manifest.output_bytes(eigvals, dict(manifest, cpu_precision="single")), 48 * 16 * 8)
-        # (n_gamma, n_t, Nev, Nev, 4, 4): the 16 Dirac matrices first, then the 13 insertion times 0..12.
-        self.assertEqual(h5_manifest.output_shape(gen, manifest), (16, 13, 16, 16, 4, 4))
-        self.assertEqual(h5_manifest.output_bytes(gen, manifest), 13 * 16 * 16 * 16 * 16 * 16)
+        # (n_gamma, N_q, n_t, Nev, Nev, 4, 4): the 16 Dirac matrices first, then the 81 momenta of q^2max 6, then the
+        # 13 insertion times 0..12.
+        self.assertEqual(gen["max_momentum_squared"], 6)
+        self.assertEqual(h5_manifest.output_shape(gen, manifest), (16, 81, 13, 16, 16, 4, 4))
+        self.assertEqual(h5_manifest.output_bytes(gen, manifest), 16 * 81 * 13 * 16 * 16 * 16 * 16)
+        # A unit without the key (version 1 or 2 manifest): one momentum.
+        old = {key: value for key, value in gen.items() if key != "max_momentum_squared"}
+        self.assertEqual(h5_manifest.output_shape(old, manifest), (16, 1, 13, 16, 16, 4, 4))
         single = dict(manifest, cpu_precision="single")
         self.assertEqual(h5_manifest.output_bytes(eigvecs, single), 48 * 16 * 24**3 * 3 * 8)
         count, total = h5_manifest.total_output_bytes([manifest, manifest])  # shared files count once

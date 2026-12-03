@@ -41,7 +41,7 @@ The conversion runs only after quda_laph succeeded: a file that quda_laph did no
 cannot be read. `checks` and `merge` jobs convert nothing.
 
 An HDF5 file that is already up to date is skipped: same binary files (path, size and modification time), same
-converter version. So the eigenvectors (and eigenvalues) that the `perams` and the `gen_perams` job of a config
+layout version of its kind (the attribute `converter_version`, see [Versions](#versions)). So the eigenvectors (and eigenvalues) that the `perams` and the `gen_perams` job of a config
 share are converted by whichever job ends first, and the other job only reports them "up to date". When quda_laph adds records to a file
 set (a later job computes more source eigenvectors into it), its HDF5 file is converted again.
 
@@ -55,7 +55,8 @@ Where each parameter goes, in the path of a file or inside it, follows one rule:
   (folder `tsnk<t>/`). So one HDF5 file holds one batch of inversions: those of one source time (4·Nev of them, one
   per source eigenvector and source spin) or, for a generalized perambulator, those of one source and one sink time.
 - **The file holds what is cheap.** Everything that a batch yields at no extra inversion cost is an axis inside the
-  file: the sink times, the insertion times, the Dirac matrices, the eigenvector indices and the spins. (The source
+  file: the sink times, the insertion times, the Dirac matrices, the momenta of the current (quda_laph applies their
+  phase in the contraction, after the inversions), the eigenvector indices and the spins. (The source
   eigenvectors and spins cost one inversion each too, but a job always computes all of them for its source times,
   and production allows nothing else, so they belong to the batch.)
 
@@ -65,11 +66,12 @@ Every (generalized) perambulator data set therefore ends in the same axes, (time
 | Data set | Shape | Its times |
 | --- | --- | --- |
 | `/peram` | (T, Nev, Nev, 4, 4) | the sink times 0 … T-1 |
-| `/genperamb` | (n_gamma, n_t, Nev, Nev, 4, 4) | the n_t insertion times of `/ins_times` |
+| `/genperamb` | (n_gamma, N_q, n_t, Nev, Nev, 4, 4) | the n_t insertion times of `/ins_times` |
 
-The Dirac matrix of a generalized perambulator comes first, so `genperamb[g]` has the shape of a perambulator, with
-the insertion times in place of the sink times. (HDF5 files of converter version 1, the attribute
-`converter_version`, had the Dirac matrix second; a job with the current converter converts them again.)
+The Dirac matrix and the momentum of the current of a generalized perambulator come first, so `genperamb[g, i_q]`
+has the shape of a perambulator, with the insertion times in place of the sink times. With the 16 default matrices
+and the default insertion times that is (16, N_q, |t_snk − t_src| + 1, Nev, Nev, 4, 4). All N_q momenta of a
+(source, sink) pair are in its one file: they are not part of the path.
 
 **Planned: merged files.** The files of one config are kept in the folders `tsrc<t>/` (and `tsnk<t>/`) right next
 to the place of a future file that merges them, which will have the source (and sink) times as further leading
@@ -130,14 +132,25 @@ attributes `precision`, `extents_xyzt` and `ordering` complete it; `n_expected_r
 
 | Data set | Shape | Content |
 | --- | --- | --- |
-| `/genperamb` | (n_gamma, n_t, Nev, Nev, 4, 4) | `genperamb[g, i, n, k, a, b]` = $`{J_{\Gamma_g}(t_f, t, t_i)^{nk}_{ab}}`$ at the insertion time `t = ins_times[i]`, with $`{t_i}`$ = `src_time` and $`{t_f}`$ = `snk_time`: Dirac matrix `g`, insertion time `i`, then the axes of a perambulator |
+| `/genperamb` | (n_gamma, N_q, n_t, Nev, Nev, 4, 4) | `genperamb[g, q, i, n, k, a, b]` = $`{J_{\Gamma_g}(t_f, t, t_i; \vec q)^{nk}_{ab}}`$ at the insertion time `t = ins_times[i]` and the momentum $`{\vec q = 2\pi\, \vec n / L}`$ with $`{\vec n}`$ = `momenta[q]`, with $`{t_i}`$ = `src_time` and $`{t_f}`$ = `snk_time`: Dirac matrix `g`, momentum `q`, insertion time `i`, then the axes of a perambulator |
 | `/ins_times` | (n_t,) | the insertion times, sorted |
 | `/gamma_names` | (n_gamma,) | the inserted Dirac matrices, e.g. `gamma1 gamma2` |
 | `/gamma_matrices` | (n_gamma, 4, 4) | their matrices, as quda_laph wrote them into the file headers (row: sink-side spin) |
+| `/momenta` | (N_q, 3) | the momenta of the current, integers $`{(n_x, n_y, n_z)}`$, in quda_laph's order: by $`{\vec n^2}`$, then lexicographically; `momenta[0]` is always (0, 0, 0) |
 
 ```math
-J_\Gamma(t_f, t, t_i)^{nk}_{ab} = \sum_{\vec x} \left[ V^\dagger(t_f)\, M^{-1}(t_f; \vec x, t)\, \Gamma\, M^{-1}(\vec x, t; t_i)\, V(t_i) \right]^{nk}_{ab}
+J_\Gamma(t_f, t, t_i; \vec q)^{nk}_{ab} = \sum_{\vec x} e^{-i \vec q \cdot \vec x} \left[ V^\dagger(t_f)\, M^{-1}(t_f; \vec x, t)\, \Gamma\, M^{-1}(\vec x, t; t_i)\, V(t_i) \right]^{nk}_{ab} ,
+\qquad \vec q = 2\pi \left( \frac{n_x}{L_x}, \frac{n_y}{L_y}, \frac{n_z}{L_z} \right)
 ```
+
+with $`{\vec x}`$ the global coordinates of the insertion site. The momenta are all integer $`{\vec n}`$ with
+$`{\vec n^2 \le q^2_\mathrm{max}}`$, the task's `insertion_momentum_squared_max` (attributes
+`max_momentum_squared` and `n_momenta`; N_q = 1, 7, 19, 27, 33, 57, 81 for 0 … 6; see
+[Generalized perambulators](Generalized-perambulators.md#momenta-of-the-current)). quda_laph keeps all of them in
+each record (entry $`{i_q N_\mathrm{ev} + n}`$), which the conversion lays out on the second axis. Files written
+before quda_laph commit `5bec64d` hold zero momentum only: their HDF5 file has N_q = 1 and `momenta` = [[0, 0, 0]].
+With sink interpolators $`{O(\vec p) = \sum_{\vec x} e^{-i \vec p \cdot \vec x} O(\vec x)}`$, momentum
+conservation reads $`{\vec p_f = \vec p_i - \vec q}`$ (attribute `momentum_phase_convention`).
 
 By default (and always in production) the insertion times are every time from $`{\min(t_i, t_f)}`$ to
 $`{\max(t_i, t_f)}`$, both included, so $`{n_t = |t_f - t_i| + 1}`$; for a backward pair ($`{t_f < t_i}`$) that is
@@ -169,14 +182,32 @@ Every file has these attributes, besides those named above:
 | `stored_quantity` | the formula of the stored numbers |
 | `gamma_basis`, `spin_indexing`, `gamma4_removed` | the conventions (perambulators) |
 | `src_time`, `snk_time`, `n_gamma` | source and sink time, number of Dirac matrices |
+| `n_momenta`, `max_momentum_squared`, `momentum_phase_convention` | the momenta of the current (generalized perambulators) |
 | `complete`, `n_missing_records`, `n_expected_records`, `missing_value` | missing records |
 | `header_xml` | the XML header of one of the binary files: smearing, action, gauge configuration |
 | `source_stub`, `source_files`, `source_signature` | the binary files it was made from (for the eigenvalues, `source_stub` is the eigenvalue file itself), and their fingerprint (for the up-to-date check) |
-| `converter_version`, `converted_at`, `job_name`, `slurm_job_id`, `spot_checked_records` | how and when it was made |
+| `converter_version`, `converted_at`, `job_name`, `slurm_job_id`, `spot_checked_records` | how and when it was made (`converter_version`: the layout version of the file's kind, see [Versions](#versions)) |
 
 The data set and attribute names are those of the earlier stand-alone converters of the `quda_laph_conversion`
 repository (`--h5-dir` output), so analysis code written for those files keeps working (but `/eigvecs` is now
-time-first, `/genperamb` has the Dirac matrix first, and the gamma_4 is removed).
+time-first, `/genperamb` has the Dirac matrix first and the momentum of the current second, and the gamma_4 is
+removed).
+
+### Versions
+
+The attribute `converter_version` is the version in which the layout of the file's kind last changed. It is part of
+the fingerprint `source_signature`, so a file whose kind changed its layout counts as out of date, and the next job
+that lists it converts it again, into the new layout:
+
+| Version | Change | Kinds at this version |
+| --- | --- | --- |
+| 1 | the first version: `/genperamb` (n_t, n_gamma, Nev, Nev, 4, 4) | none any more |
+| 2 | `/genperamb` (n_gamma, n_t, Nev, Nev, 4, 4): the Dirac matrix first; later, the new eigenvalue files | eigenvectors, eigenvalues, perambulators |
+| 3 | `/genperamb` (n_gamma, N_q, n_t, Nev, Nev, 4, 4): the momenta of the current (quda_laph commit `5bec64d`), and the data set `/momenta` | generalized perambulators |
+
+Only the generalized perambulators changed in version 3, so only their existing HDF5 files are converted again (each
+by the next job that lists it, or by hand, see [Converting again by hand](#converting-again-by-hand)); the
+eigenvector, eigenvalue and perambulator files keep version 2 and stay up to date.
 
 ### Reading the files
 
@@ -190,7 +221,9 @@ with h5py.File("perambulator_ud_tsrc12_ensA653_cfg2000.h5", "r") as f:
     print(f.attrs["src_time"], f.attrs["complete"])
 
 with h5py.File("gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5", "r") as f:
-    J_g3 = f["genperamb"][3]         # one Dirac matrix: (n_t, Nev, Nev, 4, 4), like a perambulator
+    momenta = f["momenta"][()]       # (N_q, 3): the integer momenta n of the current, q = 2 pi n / L
+    q = int(np.flatnonzero((momenta == [0, 0, 1]).all(axis=1))[0])  # the index of n = (0, 0, 1)
+    J_g3 = f["genperamb"][3, q]      # one Dirac matrix and momentum: (n_t, Nev, Nev, 4, 4), like a perambulator
     times = f["ins_times"][()]       # the insertion time of each J_g3[i]
 
 with h5py.File("eigenvalue_ensA653_cfg2000.h5", "r") as f:
@@ -222,8 +255,9 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
 
 1. The script writes the job's manifest into its work directory, `<run dir>/h5_conversion/<job name>/manifest.json`.
    The manifest is JSON, written into the script by `generate_jobs.py` (`scripts/h5_manifest.py`): the binary file
-   sets of the job, and the HDF5 file each one goes to. Its version is 2 since the eigenvalue files were added;
-   the converter still reads version 1, so jobs generated before still convert.
+   sets of the job, and the HDF5 file each one goes to. Its version is 3 since the generalized perambulators record
+   their `max_momentum_squared` (2 added the eigenvalue files); the converter still reads versions 1 and 2, whose
+   generalized perambulators count as zero momentum only, so jobs generated before still convert.
 2. If quda_laph succeeded, it calls `run_h5_conversion` (`scripts/h5_conversion.sh`): `module load` of
    `cluster.h5_modules` (only now, so that they cannot change quda_laph's environment), a check that `python3` can
    import numpy and h5py, then `convert_to_h5.py run`. If quda_laph failed, the conversion is skipped.
@@ -232,16 +266,18 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
    1. **plan** (one process): find the binary files of every HDF5 file (by the `<FileKey>` in their headers: the
       numbers `<stub>.<n>` say nothing about the content), read their record maps, count the missing records, skip
       the files that are up to date, and create each other HDF5 file under a temporary name next to its final
-      place, with all its metadata and its big data set allocated but not yet written. Then cut the work into
-      tasks: each task fills one range of the time axis of one data set (a range of sink times, of insertion
-      times for every Dirac matrix, of (time slice, eigenvector) pairs, or of the time slices of the eigenvalues).
+      place, with all its metadata and its big data set allocated but not yet written. The header of every
+      generalized-perambulator file must list the momenta the job asked for (`<InsertionMomenta>`; none means zero
+      momentum only), or that HDF5 file fails. Then cut the work into tasks: each task fills one range of the time
+      axis of one data set (a range of sink times, of insertion times for every Dirac matrix and momentum, of (time
+      slice, eigenvector) pairs, or of the time slices of the eigenvalues).
    2. **fill** (`h5_tasks_per_node` processes on every node): each process takes its share of the tasks, reads the
       records it needs with large positioned reads, reorders them in memory (numpy), and writes its slice with
-      positioned writes at the slice's place in the HDF5 file: one write, or one per Dirac matrix for a generalized
-      perambulator (the Dirac matrix is the first axis of its data set, so the task's insertion times are one block
-      per matrix). A task takes every Dirac matrix of its insertion times because quda_laph writes the records in
+      positioned writes at the slice's place in the HDF5 file: one write, or one per (Dirac matrix, momentum) for a
+      generalized perambulator (they are the first two axes of its data set, so the task's insertion times are one
+      block per pair). A task takes every Dirac matrix of its insertion times because quda_laph writes the records in
       that order (per source eigenvector: insertion time, then Dirac matrix), so the reads stay long and
-      contiguous. Tasks that failed are tried once more.
+      contiguous; each record holds every momentum. Tasks that failed are tried once more.
    3. **finalize** (one process): for every HDF5 file whose tasks all succeeded, compare a few random records with
       the binary files (through h5py; every value, for the small eigenvalue files), add the eigenvalues of the
       quda_laph log to the eigenvector file, flush the file to disk and give it its final name.
@@ -263,7 +299,11 @@ Why it is built this way:
   is killed leaves no half-written file behind, and an existing older file stays as it was until the new one
   replaces it.
 - **Memory bound.** A task holds at most `--max-task-bytes` (1 GiB) of output in memory, plus about as much while
-  reading, so 16 processes per node use at most about 32 GB.
+  reading, so 16 processes per node use at most about 32 GB. A task holds at least one time slice, which for a
+  generalized perambulator is 16 × N_q × Nev² × 4 × 4 × 16 bytes (1.4 GB for N_q = 81 and Nev = 64): when that is more
+  than the bound, the tasks of that file also split the Dirac matrices (one insertion time, a few matrices, all
+  momenta each). Only one matrix of one insertion time cannot be split, so the bound holds up to N_q × Nev² × 256
+  bytes ≤ 1 GiB, i.e. Nev ≈ 227 at N_q = 81.
 
 The work directory keeps `manifest.json`, `tasks.json` (the plan), `phases.json` (the timings), `reports/` (one line
 per task: worker, node, bytes, seconds, error) and `summary.txt`.
@@ -339,7 +379,9 @@ python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<j
   walltime ends during the conversion, nothing is broken: convert again by hand.
 - **Disk space.** The HDF5 files hold the same numbers as the binary files (complex128; the eigenvectors in their
   own precision; the eigenvalues, about 1 MB per config, in float64), so the conversion about doubles the space of
-  the data. The temporary files of a conversion that
+  the data. The generalized perambulators grow with the number of momenta of the current: 16 × N_q × n_t × Nev² × 16
+  complex numbers per (source, sink) pair, e.g. 4.4 GB for N_q = 81, n_t = 13 and Nev = 32;
+  `generate_jobs.py` prints the total of the batch. The temporary files of a conversion that
   was killed are removed by the next conversion of the same file.
 - **Measured** on a workstation (local disk, data in the page cache, so this shows the converter's own speed,
   not a parallel file system's): 3.2 GB of eigenvectors (32³×64, Nev 32) in 2.5 s with 1 process and 1.5 s with
@@ -357,6 +399,8 @@ python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<j
 | `… the record map is missing (map start 0)` | A binary file was not closed: quda_laph was killed while writing it. Run the job again (quda_laph keeps the records already on file). |
 | `… exists and was converted from another stub …; it is not overwritten` | Another binary file set was converted to the same HDF5 file earlier (e.g. by a yaml with other stubs). Move the old file away, or convert by hand with `--force`. |
 | `… the file's Dirac matrices … differ from the job's` | The generalized perambulator files hold another list of Dirac matrices than the job asked for (an earlier testing-mode job). Use another file list. |
+| `… the file holds the momenta of q^2max … but the job asks for insertion_momentum_squared_max …` | The generalized perambulator files were written with other momenta of the current than the job asked for: another `insertion_momentum_squared_max`, or (`q^2max 0 (1 momenta)`) by a quda_laph build from before commit `5bec64d`, which ignores the key. Rebuild quda_laph (see [the momentum probe](Build-variant-detection.md#the-momentum-probe)), or use another file list. |
+| `… a record does not hold … complex numbers (size/count field mismatch)` | A record of a binary file has another length than NumberLaphEigvecs (times the number of momenta, for generalized perambulators) says: the file is damaged, or its header does not describe its records. |
 | `absent  eigenvalues (optional)  (no eigenvalue file: …)` | Not an error: quda_laph found the eigenvector files of the config on disk and skipped the eigensolve, so it wrote no eigenvalue file (they were computed before the eigenvalues were saved). To get them, remove the eigenvector files and run the job again. See [Job types](Job-types.md#the-laph-eigenvalue-file). |
 | `… the eigenvalues of config …, but the job is for config …`, `… NumberLaphEigvecs is …`, `… the eigenvalues of other eigenvectors than …` | The eigenvalue file at `laph_eigenvalues_file_name` belongs to another config, number of eigenvectors, ensemble or smearing than the job's eigenvector files (a path without `{cfg}`?). quda_laph never overwrites it: move it away, fix the path, and run the job again. |
 | `… HDF5 file(s) would be written from different binary files` (from `generate_jobs.py`) | Two jobs (or two tasks) compute the same source time (or pair) into different file lists, and the HDF5 path cannot tell them apart. Use one file list, or put `{job}` into the HDF5 path. |

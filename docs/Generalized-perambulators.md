@@ -1,13 +1,17 @@
 # Generalized perambulators
 
-A `gen_perams` job computes **generalized perambulators**: a local, zero-momentum Dirac matrix
-$`{\Gamma}`$ inserted on a time slice $`{t}`$ between the source time $`{t_i}`$ and the sink time $`{t_f}`$,
+A `gen_perams` job computes **generalized perambulators**: a local Dirac matrix $`{\Gamma}`$ inserted at the site
+$`{(\vec x, t)}`$, on a time slice $`{t}`$ between the source time $`{t_i}`$ and the sink time $`{t_f}`$, and
+projected onto a three-momentum $`{\vec q}`$ of the inserted current,
 
 ```math
-J_\Gamma(t_f, t, t_i) = V^\dagger(t_f)\, M^{-1}(t_f, t)\, \Gamma\, M^{-1}(t, t_i)\, V(t_i) ,
+J_\Gamma(t_f, t, t_i; \vec q) = \sum_{\vec x} e^{-i \vec q \cdot \vec x}\,
+  V^\dagger(t_f)\, M^{-1}(t_f; \vec x, t)\, \Gamma\, M^{-1}(\vec x, t; t_i)\, V(t_i) ,
 ```
 
-where $`{M}`$ is the Dirac matrix and $`{V(t)}`$ holds the LapH eigenvectors on time slice $`{t}`$. Each job runs
+where $`{M}`$ is the Dirac matrix and $`{V(t)}`$ holds the LapH eigenvectors on time slice $`{t}`$. At
+$`{\vec q = 0}`$ this is the zero-momentum generalized perambulator of Peardon et al. (Eq. 22); the momenta are
+described [below](#momenta-of-the-current). Each job runs
 quda_laph's `LAPH_GENER_PERAMBULATORS` task, once per entry of `gen_perambulator_tasks`, after the same two
 smearing tasks as a [`perams` job](Job-types.md#perams-jobs).
 
@@ -52,18 +56,64 @@ Dirac-Pauli basis; every file header holds the list with the 4×4 matrices. Thes
 is ±1 or ±i times one of them. A computation thus writes
 
 ```math
-(\lvert t_f - t_i \rvert + 1) \times 16 \times N_\mathrm{ev} \times N_\mathrm{ev} \times 4 \times 4
+16 \times N_q \times (\lvert t_f - t_i \rvert + 1) \times N_\mathrm{ev} \times N_\mathrm{ev} \times 4 \times 4
 ```
 
-complex numbers of generalized perambulators, with $`{N_\mathrm{ev}}`$ = `number_laph_eigvecs`. The inversions do
-not depend on the number of times and matrices, but the host memory of the sink leg grows with the number of
-insertion times; quda_laph prints it in the log.
+complex numbers of generalized perambulators, with $`{N_\mathrm{ev}}`$ = `number_laph_eigvecs` and $`{N_q}`$ the
+number of [momenta of the current](#momenta-of-the-current) (1 at zero momentum). The inversions do not depend on
+the number of times, matrices and momenta, but the host memory of the sink leg grows with the number of insertion
+times; quda_laph prints it in the log.
 
 **Selecting less is for tests only.** The keys `insertion_gammas`, `insertion_times` (or `insertion_time_min`/
 `insertion_time_max`) and `indices` (or `index_min`/`index_max`) select a subset, which quda_laph honours only in
 testing mode, so they need the top-level [`testing_mode: true`](The-run_details-yaml.md#testing-mode). Without it,
 they are accepted only when they select exactly the default set (see [Rules](#rules)), and a real run simply leaves
 them out.
+
+## Momenta of the current
+
+Since quda_laph commit `5bec64d`, the inserted current carries a three-momentum. The task's
+`computation_set.insertion_momentum_squared_max`, $`{q^2_\mathrm{max}}`$ (written as
+`<InsertionMomentumSquaredMax>`), selects every integer vector $`{\vec n = (n_x, n_y, n_z)}`$ with
+$`{\vec n^2 \le q^2_\mathrm{max}}`$, the momentum being
+
+```math
+\vec q = 2\pi \left( \frac{n_x}{L_x}, \frac{n_y}{L_y}, \frac{n_z}{L_z} \right), \qquad
+e^{-i \vec q \cdot \vec x} = e^{-2\pi i \, (n_x x / L_x + n_y y / L_y + n_z z / L_z)} ,
+```
+
+with $`{\vec x}`$ the global coordinates of the insertion site (origin at site 0). The number of momenta
+$`{N_q}`$ is:
+
+| $`{q^2_\mathrm{max}}`$ | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| $`{N_q}`$ | 1 | 7 | 19 | 27 | 33 | 57 | 81 |
+
+- **All momenta in one file.** The momenta cost no inversion of their own: quda_laph applies the phase in the
+  contraction, after the inversions. So they are not a key of the output files, nor of their HDF5 conversion: every
+  record holds all $`{N_q}`$ momenta (entry $`{i_q N_\mathrm{ev} + n}`$), and every HDF5 file has them as an axis,
+  `genperamb[g, i_q, i_t, n, k, a, b]` (see [H5 conversion](H5-conversion.md#the-hdf5-files)), with the list in its
+  data set `momenta`. This is the rule of the [production layout](The-run_details-yaml.md#production-mode): the
+  path names what needs inversions of its own, the file holds what one batch of inversions yields.
+- **The order.** By $`{\vec n^2}`$, then lexicographically by $`{(n_x, n_y, n_z)}`$, signed: index 0 is always
+  `(0, 0, 0)`, and $`{q^2_\mathrm{max} = 1}`$ gives `(0,0,0) (-1,0,0) (0,-1,0) (0,0,-1) (0,0,1) (0,1,0) (1,0,0)`.
+  The list is closed under $`{\vec q \to -\vec q}`$.
+- **Momentum conservation.** With sink interpolators
+  $`{O(\vec p) = \sum_{\vec x} e^{-i \vec p \cdot \vec x} O(\vec x)}`$ and their conjugates at the source,
+  $`{\vec p_f = \vec p_i - \vec q}`$; for $`{\vec p_f = \vec p_i + \vec q}`$ use the entry of $`{-\vec q}`$.
+- **Cost.** The inversions do not change. The contraction time and the size of the files (binary and HDF5) grow by
+  $`{N_q}`$, and generate_jobs.py prints $`{N_q}`$ and the total size of the HDF5 files of the batch.
+- **No aliasing.** The components run up to $`{n_\mathrm{max} = \lfloor \sqrt{q^2_\mathrm{max}} \rfloor}`$, and
+  $`{n}`$ and $`{n - L}`$ give the same phase, so quda_laph requires $`{2 n_\mathrm{max} < L}`$ in every spatial
+  direction (e.g. $`{q^2_\mathrm{max} \le 143}`$ on a $`{24^3}`$ lattice).
+- **A physics choice, not a subset.** The key is allowed in every mode, with or without
+  [testing mode](The-run_details-yaml.md#testing-mode). It is **required in
+  [production mode](The-run_details-yaml.md#production-mode)**, so that every production run states its momenta.
+  Elsewhere it may be left out, and quda_laph's default, 0 (zero momentum only), applies.
+- **One value per file stub.** $`{q^2_\mathrm{max}}`$ and the list of momenta are part of the header of every
+  generalized-perambulator file, and quda_laph aborts when an existing file of the stub has other momenta
+  (`InsertionMomenta mismatch`). Files written before commit `5bec64d` count as $`{q^2_\mathrm{max} = 0}`$. See the
+  [rules](#rules).
 
 ## Which quda_laph builds can run them
 
@@ -83,6 +133,12 @@ perambulators. An earlier build of the task (commit `49eb768`) aborts on that XM
 `<FileListInfo>`. So `generate_jobs.py` also checks for `PerambulatorFile`, the first 16 bytes of the
 `PerambulatorFileListInfo` tag, which only the newer version contains. If that check fails, it refuses with a
 hint to update the checkout and rebuild.
+
+The [momenta of the current](#momenta-of-the-current) need commit `5bec64d` or later. Earlier builds of the task
+ignore `<InsertionMomentumSquaredMax>` and compute zero momentum only, so `generate_jobs.py` also checks for
+`InsertionMomentu`, the first 16 bytes of the tag. Without it, it refuses a task that asks for
+`insertion_momentum_squared_max` > 0, and every `gen_perams` job in production; otherwise it warns and generates the
+jobs (see [the momentum probe](Build-variant-detection.md#the-momentum-probe)).
 
 The generated XML also relies on the defaults of commit `5a27c74` (the [full set](#the-full-set-by-default)): it
 has no `<InsertionGammas>` and no insertion times unless the yaml selects them, which earlier builds of the task
@@ -116,6 +172,7 @@ the tasks:
         num_sinks_before_project: 8    # 1 .. 4*number_laph_eigvecs
         num_sinks_in_project_batch: 8  # 1 .. num_sinks_before_project
         num_eigs_in_project_batch: 8   # 1 .. number_laph_eigvecs
+        insertion_momentum_squared_max: 6  # momenta n^2 <= 6 (81); required in production, default 0
         computations:                  # the full set: 16 matrices, times 0..12, all eigenvectors
           - {source_time: 0, sink_time: 12}
 ```
@@ -146,6 +203,7 @@ With [`testing_mode: true`](The-run_details-yaml.md#testing-mode), the same task
 | `computation_set.num_sinks_before_project` | yes | `<NumSinksBeforeProject>` | Number of sources inverted together before the solutions are contracted and projected: 1 to 4 × `number_laph_eigvecs`. |
 | `computation_set.num_sinks_in_project_batch` | yes | `<NumSinksInProjectBatch>` | Solutions per tile of the LapH projection of the ordinary perambulators: 1 to `num_sinks_before_project`. |
 | `computation_set.num_eigs_in_project_batch` | yes | `<NumEigsInProjectBatch>` | Eigenvectors per tile of that projection: 1 to `number_laph_eigvecs`. |
+| `computation_set.insertion_momentum_squared_max` | in [production mode](The-run_details-yaml.md#production-mode) | `<InsertionMomentumSquaredMax>` | $`{q^2_\mathrm{max}}`$: the [momenta of the current](#momenta-of-the-current), all integer $`{\vec n}`$ with $`{\vec n^2 \le q^2_\mathrm{max}}`$. An integer ≥ 0, allowed in every mode. Left out (only outside production), no tag is written and quda_laph uses 0: zero momentum only. |
 | `computation_set.insertion_gammas` | no | `<InsertionGammas>`, one `<Gamma>` each | The inserted matrices $`{\Gamma}`$ (below). Left out (the default), the 16 matrices of [the full set](#the-full-set-by-default) are used and no tag is written. Other lists need [testing mode](The-run_details-yaml.md#testing-mode). |
 | `computation_set.computations` | yes | one `<Computation>` each | Source and sink times, and optionally insertion times and source eigenvectors (below). |
 
@@ -186,6 +244,11 @@ itself would raise, but only after the job had waited in the queue and done the 
   default, yes, applies.
 - **The batch sizes** are checked in quda_laph's order: `num_sinks_before_project`, then
   `num_eigs_in_project_batch`, then `num_sinks_in_project_batch`, with the ranges in the table above.
+- **`insertion_momentum_squared_max`** is an integer ≥ 0 (a yaml `true` is refused, although Python counts it as
+  1), required in production mode, and must not alias: $`{2 \lfloor \sqrt{q^2_\mathrm{max}} \rfloor < L}`$ for each
+  of the spatial `lattice_extents`. All the tasks that write one generalized-perambulator stub (`file_list`) must
+  use the same value, a left-out key counting as 0, since the momenta are part of the file headers. In production
+  the stub is fixed, so this means one value for all the `gen_perams` tasks of the yaml.
 - **`file_list.file_name_stub`** (generalized perambulators) must differ from every ordinary perambulator stub in
   the same yaml, including the task's own `perambulator_file_list`. Ordinary stubs are the ones used by
   `perams`/`checks`/`merge` jobs and by every `gen_perams` `perambulator_file_list`. Generalized and ordinary
@@ -195,7 +258,11 @@ itself would raise, but only after the job had waited in the queue and done the 
   is one file per (source time, sink time, source spin). There is no check or merge task for these files yet.
   The header of these files holds the list of Dirac matrices: files written with another list, e.g. by a test run
   with `insertion_gammas` or by a build from before commit `5a27c74`, do not match the 16 defaults, and quda_laph
-  aborts when it opens them. Give the new computation a new stub.
+  aborts when it opens them. Give the new computation a new stub. The same holds for the momenta of the current:
+  files written with another `insertion_momentum_squared_max` (files from before commit `5bec64d` count as 0) make
+  quda_laph abort. `generate_jobs.py` cannot see the files already on disk: when you change the value for an ensemble
+  whose files exist, move the old files away first (in production, where the stub is fixed), or give the new run a
+  new stub.
 - **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams`/`checks`/`merge`
   stubs, e.g. so that a `checks` job reads it, or so that all ordinary perambulators of a config end up in one file
   list. The output is one file per (source time, source spin), as for `perams`. In

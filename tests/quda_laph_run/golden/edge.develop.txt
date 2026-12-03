@@ -267,7 +267,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "peramsMG_cfg0007",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/fake/scratch/edge/log \"q\"/peramsMG-7.log",
  "remove_gamma4": true,
@@ -589,6 +589,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/peramsMG_cfg0007/submit_job.sh
       <NumSinksBeforeProject>16</NumSinksBeforeProject>
       <NumSinksInProjectBatch>16</NumSinksInProjectBatch>
       <NumEigsInProjectBatch>16</NumEigsInProjectBatch>
+      <InsertionMomentumSquaredMax>0</InsertionMomentumSquaredMax>
       <InsertionGammas>
         <Gamma>1</Gamma>
         <Gamma>gamma0 gamma5</Gamma>
@@ -745,7 +746,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0007",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 2,
+ "manifest_version": 3,
  "nev": 16,
  "quda_laph_log": "/fake/scratch/edge/log \"q\"/gen_perams-7.log",
  "remove_gamma4": true,
@@ -795,6 +796,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma4 gamma5", "gamma1"],
    "ins_times": [4, 5, 6, 7, 8],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 0,
    "output": "/fake/scratch/edge home/h5 data/gen \"x\"/3-9/cfg7.h5",
    "required": true,
    "stub": "/fake/scratch/edge/20260101/cfg0007/gp_7",
@@ -805,6 +807,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["1", "gamma4 gamma5", "gamma1"],
    "ins_times": [3, 4, 5, 6, 7, 8, 9],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 0,
    "output": "/fake/scratch/edge home/h5 data/gen \"x\"/9-3/cfg7.h5",
    "required": true,
    "stub": "/fake/scratch/edge/20260101/cfg0007/gp_7",
@@ -815,6 +818,7 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "gammas": ["gamma5"],
    "ins_times": [0],
    "kind": "gen_perambulators",
+   "max_momentum_squared": 0,
    "output": "/fake/scratch/edge home/h5 data/gen \"x\"/40-2/cfg7.h5",
    "required": true,
    "stub": "/fake/scratch/edge/20260101/cfg0007/gp2_7",

@@ -94,8 +94,10 @@ from pathlib import Path
 # The rule that decides what goes into a path and what into a file: the PATH names every parameter that needs
 # inversions of its own - the ensemble, the config number, the quark flavor (another flavor is another Dirac
 # operator) and, for the HDF5 files, the source time (and the sink time) - and the FILE holds everything one such
-# batch of inversions yields: the sink (or insertion) times, the eigenvector and spin indices and the Dirac
-# matrices. So every HDF5 data set of (generalized) perambulators ends in the axes (times, Nev, Nev, 4, 4), and the
+# batch of inversions yields: the sink (or insertion) times, the eigenvector and spin indices, the Dirac matrices
+# and the momenta of the current (quda_laph applies their phase in the contraction, after the inversions: all N_q
+# momenta of a generalized perambulator are in its one file, never in its path). So every HDF5 data set of
+# (generalized) perambulators ends in the axes (times, Nev, Nev, 4, 4), and the
 # per-source-time files of a config sit in tsrc<t>/ folders next to the place of a future file that merges them
 # (cfg<cfg>/perambulator_<flavor>_ens<ensemble>_cfg<cfg>.h5; not written yet). The source eigenvectors and spins
 # cost one inversion each too, but a job always computes all of them, so they are axes of the file.

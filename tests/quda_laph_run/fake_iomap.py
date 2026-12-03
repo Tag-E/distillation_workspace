@@ -141,17 +141,46 @@ def gamma_matrices(names):
     return np.array(result)
 
 
+def momentum_block(q2max, momenta):
+    """The <InsertionMomenta> header block of quda_laph commit 5bec64d (GenPerambulatorHandler::
+    outputInsertionMomenta()): q2max, the number of momenta, the two descriptive strings and one <Momentum> per entry
+    of `momenta` (lists [nx, ny, nz], in the order of their momentum index iq)."""
+    entries = "".join(
+        f"<Momentum><Index>{index}</Index><Components>{n[0]} {n[1]} {n[2]}</Components></Momentum>"
+        for index, n in enumerate(momenta)
+    )
+    return (
+        f"<InsertionMomenta><MaxMomentumSquared>{q2max}</MaxMomentumSquared><NumMomenta>{len(momenta)}</NumMomenta>"
+        "<PhaseConvention>sum over the sites x of the insertion time slice of exp(-2 pi i (nx X/Lx + ny Y/Ly + "
+        "nz Z/Lz)), (X,Y,Z) = global site coordinates</PhaseConvention><RecordLayout>record entry iq*nev + n: "
+        f"momentum index iq (Index below), sink LapH eigvec n</RecordLayout>{entries}</InsertionMomenta>"
+    )
+
+
 def write_gen_perambulators(stub, tsrc, tsnk, ins_times, gammas, nev, rng, first_number=0, keep=None,
-                            extra_times=(), ensemble="test", cfg=1, **options):  # fmt: skip
+                            extra_times=(), ensemble="test", cfg=1, momenta=None, q2max=None,
+                            **options):  # fmt: skip
     """Write the 4 files of the generalized perambulators of the pair (tsrc, tsnk), <stub>.<n>.
 
-    ins_times are the insertion times of the output (its second axis, after the Dirac matrices); extra_times are
-    written too but are not part of the output (records of another job's selection, which the converter must
-    ignore). keep(a, t, k, g, b) selects records. The records are written in quda_laph's order (per source
-    eigenvector: insertion time, Dirac matrix, sink spin). Returns (raw, next number): raw[g, i_t, n, k, a, b], in
-    the axis order of the HDF5 data set, NaN where nothing was written.
+    ins_times are the insertion times of the output (its third axis, after the Dirac matrices and the momenta);
+    extra_times are written too but are not part of the output (records of another job's selection, which the
+    converter must ignore). keep(a, t, k, g, b) selects records. The records are written in quda_laph's order (per
+    source eigenvector: insertion time, Dirac matrix, sink spin).
+
+    momenta: None writes a file as quda_laph wrote it before commit 5bec64d - no <InsertionMomenta> block, records of
+    nev numbers (one momentum, zero). A list of [nx, ny, nz] writes the block of that commit (with MaxMomentumSquared
+    `q2max`, by default the largest n^2 of the list) and records of len(momenta) * nev numbers, entry iq * nev + n.
+
+    Returns (raw, next number): raw[g, i_q, i_t, n, k, a, b], in the axis order of the HDF5 data set, NaN where
+    nothing was written.
     """
-    raw = np.full((len(gammas), len(ins_times), nev, nev, 4, 4), complex(np.nan, np.nan))
+    n_mom = 1 if momenta is None else len(momenta)
+    raw = np.full((len(gammas), n_mom, len(ins_times), nev, nev, 4, 4), complex(np.nan, np.nan))
+    if momenta is None:
+        block = ""
+    else:
+        largest = max(sum(c * c for c in n) for n in momenta)
+        block = momentum_block(largest if q2max is None else q2max, momenta)
     number = first_number
     for b in range(4):
         records = []
@@ -161,14 +190,16 @@ def write_gen_perambulators(stub, tsrc, tsnk, ins_times, gammas, nev, rng, first
                     for a in range(4):
                         if keep is not None and not keep(a, t, k, g, b):
                             continue
-                        values = random_complex(rng, nev)
+                        # One record holds every momentum: values[iq] is the vector over the sink eigenvector n of
+                        # momentum iq, and the record is their concatenation (entry iq * nev + n).
+                        values = random_complex(rng, (n_mom, nev))
                         if t in ins_times:
-                            raw[g, list(ins_times).index(t), :, k, a, b] = values
-                        records.append(((key_word(a, t, k), g), vector_value(values)))
+                            raw[g, :, list(ins_times).index(t), :, k, a, b] = values
+                        records.append(((key_word(a, t, k), g), vector_value(values.reshape(-1))))
         header = (
             f"<GenPerambulatorHandlerDataFile>{_info_blocks(ensemble, cfg, nev)}<FileKey><SourceTime>{tsrc}"
             f"</SourceTime><SinkTime>{tsnk}</SinkTime><SourceSpin>{b + 1}</SourceSpin></FileKey>"
-            f"<NumSpinComponents>4</NumSpinComponents>{gamma_block(gammas)}</GenPerambulatorHandlerDataFile>"
+            f"<NumSpinComponents>4</NumSpinComponents>{gamma_block(gammas)}{block}</GenPerambulatorHandlerDataFile>"
         )
         write_iomap(f"{stub}.{number}", GEN_PERAMB_ID, header, records, 8, rng=rng, **options)
         number += 1

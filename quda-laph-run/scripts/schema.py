@@ -4,6 +4,7 @@ The rules about paths (placeholders, the production layout) live in scripts/path
 applies them together with all the other checks.
 """
 
+import math
 import re
 import sys
 from pathlib import Path
@@ -877,6 +878,16 @@ def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
 # So `insertion_gammas`, the insertion times and the source indices are all optional now. Any
 # other choice is honoured only in testing mode (the yaml's testing_mode); without it the keys
 # must select exactly the default set, as quda_laph requires (see _require_full_unless_testing()).
+#
+# Since quda_laph commit 5bec64d the inserted current also carries a three-momentum: the
+# optional <InsertionMomentumSquaredMax> of <ComputationSet> (the yaml's
+# computation_set.insertion_momentum_squared_max, q^2max, an integer >= 0, default 0) selects all
+# integer n with n^2 <= q^2max, q = 2 pi n / L, and every record then holds all N_q momenta.
+# This is a physics choice, not a subset: it is allowed in every mode, but REQUIRED in production
+# mode, so that a production run always states it. quda_laph aborts when a component could alias
+# (2 floor(sqrt(q^2max)) >= L in a spatial direction), and when an existing file of the stub was
+# written with another q^2max (the momenta are part of the header): both are refused here too
+# (_validate_insertion_momentum_squared_max(), _check_gen_momenta_per_stub()).
 # ---------------------------------------------------------------------------
 
 # Factor names allowed inside one <Gamma> of <InsertionGammas>, mapped to the basic Dirac
@@ -982,6 +993,64 @@ def insertion_times_of(computation: dict) -> list:
     return list(range(low, high + 1))
 
 
+def insertion_momentum_squared_max(computation_set: dict) -> int:
+    """Return q^2max of a validated gen_perams computation_set: its insertion_momentum_squared_max, or 0 when the key
+    is left out - quda_laph's own default for a <ComputationSet> without <InsertionMomentumSquaredMax> (zero momentum
+    only, the generalized perambulators as computed before commit 5bec64d). The one place that knows this default:
+    the HDF5 manifest (scripts/h5_manifest.py), the per-stub check below and generate_jobs.py all ask here. The
+    momenta themselves follow from it: h5_manifest.insertion_momentum_list()."""
+    return computation_set.get("insertion_momentum_squared_max", 0)
+
+
+def _validate_insertion_momentum_squared_max(
+    comp_set: dict, cs_where: str, yaml_path: Path, spatial_extents: list, production: bool
+) -> None:
+    """Validate the optional insertion_momentum_squared_max of a gen_perams computation_set (q^2max).
+
+    It becomes <InsertionMomentumSquaredMax> (quda_laph commit 5bec64d): the momenta of the inserted current are all
+    integer n = (nx, ny, nz) with n^2 <= q^2max, q = 2 pi n / L. The checks are quda_laph's own, which it would only
+    make after the queue wait and the smearing (selectInsertionMomentumSqMax() in perambulator_handler.cc and
+    insertionMomentumList() in gen_perambulator_kernels.cc):
+      - an integer >= 0 (a yaml bool is refused, although Python counts True as the integer 1);
+      - no aliasing: the components run from -nmax to nmax, nmax = floor(sqrt(q^2max)), and n and n - L give the same
+        phase exp(-2 pi i n X / L), so 2 nmax < L is needed in each spatial direction X, Y, Z.
+    In production mode (paths.production) the key is required: a production run must state which momenta it
+    computes, rather than silently get quda_laph's default of zero momentum only. Elsewhere it may be left out, and
+    the template then writes no tag (quda_laph's default, 0, applies).
+
+    Args:
+        comp_set: the computation_set mapping.
+        cs_where: its yaml location, e.g. "jobs[2].gen_perambulator_tasks[0].computation_set", for the messages.
+        yaml_path: the run_details yaml, for the messages.
+        spatial_extents: ensemble.lattice_extents[0:3], the (already validated) extents X, Y, Z.
+        production: paths.production.
+    """
+    key = "insertion_momentum_squared_max"
+    if key not in comp_set:
+        if production:
+            _fail(
+                yaml_path,
+                f"{cs_where}: missing required key '{key}' - it is required in production mode (paths.production: "
+                "true): the maximum n^2 of the momenta of the current, q = 2 pi n / L, written as "
+                "<InsertionMomentumSquaredMax> (0 for zero momentum only) - see "
+                "docs/Generalized-perambulators.md#momenta-of-the-current",
+            )
+        return
+    value = comp_set[key]
+    # _is_int() refuses bools, which yaml makes of unquoted true/false/yes/no.
+    if not _is_int(value) or value < 0:
+        _fail(yaml_path, f"{cs_where}.{key} must be an integer >= 0 (0 for zero momentum only), got {value!r}")
+    nmax = math.isqrt(value)  # the largest momentum component: floor(sqrt(q^2max)), exact for integers
+    for dim_name, extent in zip("XYZ", spatial_extents):
+        if 2 * nmax >= extent:
+            _fail(
+                yaml_path,
+                f"{cs_where}.{key} = {value} is too large for the lattice: momentum components up to {nmax} would "
+                f"alias (n and n - L give the same phase) in direction {dim_name} of extent {extent}; quda_laph needs "
+                f"2 * {nmax} < {extent}",
+            )
+
+
 def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool) -> None:
     """Validate one gen_perams `computations` entry (one <Computation> in the XML).
 
@@ -1061,7 +1130,14 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
 
 
 def _validate_gen_perambulator_task(
-    task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int, testing: bool
+    task: dict,
+    where: str,
+    yaml_path: Path,
+    n_time: int,
+    n_eigs: int,
+    testing: bool,
+    spatial_extents: list,
+    production: bool,
 ) -> None:
     """Validate one `gen_perambulator_tasks` entry (one LAPH_GENER_PERAMBULATORS task).
 
@@ -1069,6 +1145,8 @@ def _validate_gen_perambulator_task(
     computation_set part follows this task's own <ComputationSet> rules. `testing` is the yaml's
     testing_mode: only with it may insertion_gammas, the insertion times and the source
     eigenvectors select other than the full default set (see the section comment above).
+    `spatial_extents` (the lattice's X, Y, Z) and `production` (paths.production) are for
+    insertion_momentum_squared_max: see _validate_insertion_momentum_squared_max().
 
     Two file lists are required:
       - `file_list`: the generalized perambulator files (the <FileListInfo> that is a direct
@@ -1140,6 +1218,10 @@ def _validate_gen_perambulator_task(
             yaml_path,
             f"{cs_where}.use_multi_src_inverter must be a boolean (true/false), got {multi_src!r}",
         )
+
+    # The momenta of the current (optional, required in production): <InsertionMomentumSquaredMax>, which quda_laph
+    # reads right after the batch sizes.
+    _validate_insertion_momentum_squared_max(comp_set, cs_where, yaml_path, spatial_extents, production)
 
     # Inserted Dirac matrices (optional): without the key, quda_laph uses the 16 of DEFAULT_INSERTION_GAMMAS and the
     # template writes no <InsertionGammas>. A given list is validated as quda_laph's parseInsertionGammas() does it
@@ -1223,6 +1305,42 @@ def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
                 f"{path_field.label} ({path_field.value!r}) is also used by {clash} for ordinary "
                 "perambulators - generalized perambulators need their own stub",
             )
+
+
+def _check_gen_momenta_per_stub(config: dict, yaml_path: Path) -> None:
+    """Fail if two gen_perams tasks write the same generalized-perambulator stub with different momenta.
+
+    Since quda_laph commit 5bec64d the header of every generalized-perambulator file holds the momenta of the current
+    (<InsertionMomenta>: q^2max and the list of momenta). When a task starts, quda_laph checks the header of every
+    existing file of its stub against its own, and aborts on a mismatch ("InsertionMomenta mismatch"). So all the
+    tasks that write one stub must use the same insertion_momentum_squared_max; a left-out key counts as 0, as in
+    quda_laph (insertion_momentum_squared_max()). In production mode the stub is fixed by the production layout, so
+    this means one value for all the gen_perams tasks of the yaml.
+
+    The stubs are compared in path_policy.comparable() form, as in _check_gen_perams_stubs_distinct(). Files already
+    on disk (e.g. from an earlier yaml with another value) are not looked at: this check reads the yaml only, and
+    quda_laph still refuses those at run time (see docs/Troubleshooting.md). Called after _validate_paths(), so
+    every stub is a well-formed path.
+    """
+    values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
+    first_of_stub = {}  # comparable stub -> (yaml location of the first task that writes it, its q^2max)
+    for index, job in enumerate(config["jobs"]):
+        if job["type"] != "gen_perams":
+            continue
+        for j, task in enumerate(job["gen_perambulator_tasks"]):
+            where = f"jobs[{index}].gen_perambulator_tasks[{j}]"
+            stub = task["file_list"]["file_name_stub"]
+            value = insertion_momentum_squared_max(task["computation_set"])
+            # setdefault() stores this task as the stub's first user unless one is known already, and returns it.
+            first_where, first_value = first_of_stub.setdefault(path_policy.comparable(stub, values), (where, value))
+            if first_value != value:
+                _fail(
+                    yaml_path,
+                    f"{where}.computation_set.insertion_momentum_squared_max is {value}, but {first_where} writes the "
+                    f"same generalized-perambulator stub {stub!r} with {first_value} (a left-out key counts as 0) - "
+                    "the momenta are part of the file headers, so quda_laph aborts on the second; give both tasks the "
+                    "same value, or the second its own stub",
+                )
 
 
 # The name of one LapH eigenvector file of a stub, as quda_laph spells it: "<stub>_level.<k>" with the level k
@@ -1349,10 +1467,13 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     booleans and not both true, that the optional h5_conversion is a boolean and true in
     production (and the optional cluster keys of the HDF5 conversion), the lattice extents and
     number of LapH eigenvectors, each job's slurm block and task parameters (per job type - including, for perams and gen_perams, that
-    only testing mode selects less than the full set; see _require_full_unless_testing()),
+    only testing mode selects less than the full set; see _require_full_unless_testing(); and for
+    gen_perams the momenta of the current, required in production; see
+    _validate_insertion_momentum_squared_max()),
     every path and its placeholders - and, in production, the production layout (see
     _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
-    ordinary perambulator stubs, that each LapH eigenvalue file can be written (see
+    ordinary perambulator stubs and each is written with one set of momenta (see
+    _check_gen_momenta_per_stub()), that each LapH eigenvalue file can be written (see
     _check_eigenvalue_files()), and that job names are unique.
 
     Every yaml key that the templates in jinja_templates/ read without a default is checked
@@ -1504,7 +1625,14 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 _fail(yaml_path, f"{where}: 'gen_perambulator_tasks' must be a non-empty list")
             for j, task in enumerate(job["gen_perambulator_tasks"]):
                 _validate_gen_perambulator_task(
-                    task, f"{where}.gen_perambulator_tasks[{j}]", yaml_path, n_time, n_eigs, testing
+                    task,
+                    f"{where}.gen_perambulator_tasks[{j}]",
+                    yaml_path,
+                    n_time,
+                    n_eigs,
+                    testing,
+                    spatial_extents=extents[:3],
+                    production=production,
                 )
         else:
             require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
@@ -1522,6 +1650,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     # LapH eigenvalue files.
     _validate_paths(config, yaml_path)
     _check_gen_perams_stubs_distinct(config, yaml_path)
+    _check_gen_momenta_per_stub(config, yaml_path)
     _check_eigenvalue_files(config, yaml_path)
     check_unique_job_names(jobs, yaml_path)
 

@@ -126,6 +126,17 @@
   <NumSinksInProjectBatch>{{ cs.num_sinks_in_project_batch }}</NumSinksInProjectBatch>
   <NumEigsInProjectBatch>{{ cs.num_eigs_in_project_batch }}</NumEigsInProjectBatch>
   {#
+    Momenta of the inserted current (quda_laph commit 5bec64d): all integer n = (nx, ny, nz)
+    with n^2 <= this value, q = 2 pi n / L, phase exp(-i q.x) at the insertion site x. Every
+    record then holds all N_q momenta (N_q = 1, 7, 19, 27, 33, 57, 81 for 0..6). Written only
+    when the yaml gives insertion_momentum_squared_max (required in production mode): without
+    the tag, quda_laph uses 0, i.e. zero momentum only. It must be a direct child of
+    <ComputationSet>: quda_laph ignores it anywhere else.
+  #}
+  {% if "insertion_momentum_squared_max" in cs %}
+  <InsertionMomentumSquaredMax>{{ cs.insertion_momentum_squared_max }}</InsertionMomentumSquaredMax>
+  {% endif %}
+  {#
     One <Gamma> per inserted Dirac matrix, a product of factors read left to right (e.g.
     "gamma3 gamma5"). Their order sets the gamma index used in the output files' record keys.
     An unquoted yaml 1 (the identity) arrives as the integer 1 and is written as "1".
