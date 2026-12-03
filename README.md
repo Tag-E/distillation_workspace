@@ -98,7 +98,8 @@ distillation_workspace/
 │
 ├── quda-laph-run/
 │   ├── generate_jobs.py       # reads a run_details yaml, writes each job's input XML, SLURM job script
-│   │                          # and submit script (by default under paths.homefolder), linked from jobs/<name>/
+│   │                          # and submit script (by default under paths.homefolder), linked from
+│   │                          # jobs/<name>_timestamp<timestamp>/ (one folder per job and run)
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
 │   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see docs/H5-conversion.md)
 │   ├── analyze_perambulators.py  # plots the pion correlator of each perambulator file, by hand or at the end of a

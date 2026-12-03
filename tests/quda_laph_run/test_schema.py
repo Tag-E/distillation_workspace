@@ -95,15 +95,17 @@ def render_every_file(config: dict) -> None:
                 render.render_input_xml(resolved.config, resolved.job, cfg, variant)
             # The HDF5 conversion manifest is built from the yaml too (h5_manifest.build_manifest()), so an accepted
             # yaml must also give a manifest without error.
+            # The job's folder in jobs/ for this generation (it also names the HDF5 conversion's work directory).
+            job_folder = schema.job_folder_name(name, path_policy.clock_values(datetime(2026, 1, 1))["timestamp"])
             render.render_slurm_script(
                 resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake,
                 job_files=resolved.job_files, run_package_dir=fake,
-                h5_manifest=h5_manifest.build_manifest(resolved, name, fake),
+                h5_manifest=h5_manifest.build_manifest(resolved, name, fake), job_folder=job_folder,
             )  # fmt: skip
             # The submit script also renders the run-log header part of run_log_info.log.jinja.
             render.render_submit_script(
                 resolved=resolved, name=name, cluster=config["cluster"], yaml_path=fake,
-                generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake,
+                generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake, job_folder=job_folder,
             )  # fmt: skip
             render.render_run_log_header(
                 jobid="1",
@@ -831,6 +833,43 @@ class EigenvalueFileTest(unittest.TestCase):
         config = load_fixture("full")
         config["jobs"][0]["laph_eigenvalues_file_name"] = "{no_such_placeholder}"
         self.assert_valid(config)
+
+
+class JobFolderNameTest(unittest.TestCase):
+    """The folders of jobs/: one per job and generation, jobs/<name>_timestamp<timestamp>/ (schema.job_folder_name())."""
+
+    def test_name_and_timestamp(self):
+        self.assertEqual(schema.job_folder_name("perams_cfg2000", "20261203_101010"),
+                         "perams_cfg2000_timestamp20261203_101010")  # fmt: skip
+
+    def test_the_timestamp_is_read_back(self):
+        folder = schema.job_folder_name("perams_cfg2000", "20261203_101010")
+        self.assertEqual(schema.job_folder_timestamp(folder, "perams_cfg2000"), "20261203_101010")
+
+    def test_other_folders_have_no_timestamp_of_the_job(self):
+        for folder in (
+            "perams_cfg2000",  # a folder of the time before the timestamp
+            "perams_cfg20000_timestamp20261203_101010",  # another config, whose name starts the same
+            "gen_perams_cfg2000_timestamp20261203_101010",  # another job
+            "perams_cfg2000_timestamp20261203",  # no time
+            "perams_cfg2000_timestamp20261203_101010_x",  # something after the timestamp
+            "perams_cfg2000_timestamp",  # no timestamp at all
+        ):  # fmt: skip
+            with self.subTest(folder=folder):
+                self.assertIsNone(schema.job_folder_timestamp(folder, "perams_cfg2000"))
+
+    def test_names_are_taken_literally(self):
+        # Characters that mean something in a glob or a regular expression are compared as they are.
+        self.assertEqual(schema.job_folder_timestamp("a[1].b_cfg0001_timestamp20260101_000000", "a[1].b_cfg0001"),
+                         "20260101_000000")  # fmt: skip
+        self.assertIsNone(schema.job_folder_timestamp("a1Xb_cfg0001_timestamp20260101_000000", "a[1].b_cfg0001"))
+
+    def test_the_timestamp_pattern_matches_the_clock(self):
+        # path_policy.TIMESTAMP_RE must recognize every {timestamp} path_policy.clock_values() writes.
+        for moment in (datetime(2026, 1, 1), datetime(1999, 12, 31, 23, 59, 59), datetime(2026, 12, 3, 10, 10, 10)):
+            with self.subTest(moment=moment):
+                timestamp = path_policy.clock_values(moment)["timestamp"]
+                self.assertTrue(path_policy.TIMESTAMP_RE.fullmatch(timestamp), timestamp)
 
 
 if __name__ == "__main__":

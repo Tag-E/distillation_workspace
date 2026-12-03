@@ -3,8 +3,9 @@
   ==============================================================================================
   input_file.xml.jinja - quda_laph input XML of ONE job for ONE gauge configuration
   ==============================================================================================
-  Rendered by scripts/render.py:render_input_xml() into
-  jobs/<name>/in_params_<type>_cfg<NNNN>.xml (see docs/Generating-jobs.md).
+  Rendered by scripts/render.py:render_input_xml(). generate_jobs.py writes it at
+  paths.input_xml_file and links it as
+  jobs/<name>_timestamp<timestamp>/in_params_<type>_cfg<NNNN>.xml (see docs/Generating-jobs.md).
 
   Variables passed in:
     config   the whole run_details yaml, already checked by scripts/schema.py:validate_config(),

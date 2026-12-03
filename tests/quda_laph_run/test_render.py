@@ -137,7 +137,12 @@ def render_case(fixture: str, variant: str, backend) -> str:
             run_dir = resolved.output_dir / schema.run_dir_name(cfg)
             run_dir_abs = run_dir.resolve()
             name = schema.resolve_job_dir_name(job, cfg)
-            job_dir = jobs_root / name
+            # The job's folder in jobs/ for this generation, <name>_timestamp<{timestamp}>, as generate_jobs.py names
+            # it; it also names the work directory of the job's HDF5 conversion in the SLURM script.
+            job_folder = schema.job_folder_name(name, path_policy.clock_values(GENERATED_AT)["timestamp"])
+            # The run-log header of the OLD layout (below) belongs to submit scripts of the time before the job
+            # folders got the timestamp: run_jobs.py finds those in jobs/<name>/.
+            old_job_dir = jobs_root / name
             xml_filename = schema.xml_filename(job, cfg)
             sh_filename = schema.sh_filename(name)
 
@@ -172,6 +177,7 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 job_files=resolved.job_files,
                 run_package_dir=run_package_dir,
                 h5_manifest=manifest,
+                job_folder=job_folder,
             )
             submit_text = backend.render_submit_script(
                 resolved=resolved,
@@ -181,6 +187,7 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 generated_at=GENERATED_AT,
                 run_dir=run_dir,
                 run_package_dir=run_package_dir,
+                job_folder=job_folder,
             )
             # The header run_jobs.py writes for a submit script of the old layout (see scripts/run_log.py),
             # with the paths of that layout, in the run directory.
@@ -196,22 +203,22 @@ def render_case(fixture: str, variant: str, backend) -> str:
                 sh_path=run_dir_abs / sh_filename,
                 out_path=run_dir_abs / schema.out_filename(name),
                 log_path=run_dir_abs / schema.log_filename(name),
-                sbatch_cmd=[str(job_dir / "submit_job.sh")],
+                sbatch_cmd=[str(old_job_dir / "submit_job.sh")],
                 submitted_at=SUBMITTED_AT,
                 hostname=SUBMIT_HOSTNAME,
                 user=SUBMIT_USER,
             )
 
-            # Each file is titled with the path it is written to, and the name of its link in jobs/<name>/.
+            # Each file is titled with the path it is written to, and the name of its link in the job's folder.
             files = resolved.job_files
             sections += [
-                (f"{files['input_xml_file']} (jobs/{name}/{xml_filename})", xml_text),
-                (f"{files['slurm_job_file']} (jobs/{name}/{sh_filename})", slurm_text),
-                (f"{files['submit_script_file']} (jobs/{name}/submit_job.sh)", submit_text),
+                (f"{files['input_xml_file']} (jobs/{job_folder}/{xml_filename})", xml_text),
+                (f"{files['slurm_job_file']} (jobs/{job_folder}/{sh_filename})", slurm_text),
+                (f"{files['submit_script_file']} (jobs/{job_folder}/submit_job.sh)", submit_text),
                 (f"run_logs/ header of {name} (job id {jobid}), old layout only", header_text),
             ]
             if warnings.getvalue():
-                sections.append((f"stderr while rendering jobs/{name}/{xml_filename}", warnings.getvalue()))
+                sections.append((f"stderr while rendering jobs/{job_folder}/{xml_filename}", warnings.getvalue()))
             jobid += 1
 
     # Each file's content is copied verbatim, so a missing or extra trailing newline shows up
@@ -531,6 +538,7 @@ class SlurmScriptPathsTest(unittest.TestCase):
             job_files=job_files,
             run_package_dir=repo_root / "quda-laph-run",
             h5_manifest=manifest,
+            job_folder=schema.job_folder_name("perams_cfg2000", path_policy.clock_values(GENERATED_AT)["timestamp"]),
         )
 
     def assert_line(self, script: str, line: str) -> None:
@@ -548,7 +556,10 @@ class SlurmScriptPathsTest(unittest.TestCase):
         self.assert_line(script, f"#SBATCH --chdir={real_run_dir}")
         self.assert_line(script, f"RUN_LOG_RUN_DIR={q(str(real_run_dir))}")
         self.assert_line(script, f"RUN_LOG_YAML_PATH={q(str(self.real / 'run.yaml'))}")
-        self.assert_line(script, f"H5_WORK_DIR={q(str(real_run_dir / 'h5_conversion' / 'perams_cfg2000'))}")
+        # The work directory is one per job AND generation: the job's name followed by the {timestamp} of
+        # GENERATED_AT (2026-01-01 12:30:45), as the job's folder in jobs/ is named.
+        work_dir = real_run_dir / "h5_conversion" / "perams_cfg2000_timestamp20260101_123045"
+        self.assert_line(script, f"H5_WORK_DIR={q(str(work_dir))}")
         self.assertNotIn(str(self.link / "runs"), script)
         self.assertNotIn(str(self.link / "run.yaml"), script)
 

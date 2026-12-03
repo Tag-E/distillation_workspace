@@ -253,7 +253,11 @@ stops before writing anything if two different binary file sets would be convert
 
 At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after quda_laph's `srun`:
 
-1. The script writes the job's manifest into its work directory, `<run dir>/h5_conversion/<job name>/manifest.json`.
+1. The script writes the job's manifest into its work directory, `<run dir>/h5_conversion/<job folder>/manifest.json`,
+   where `<job folder>` is the name of the job's folder in `jobs/`, `<name>_timestamp<timestamp>`: one work directory
+   per job and run of `generate_jobs.py`, so that the record of a conversion (manifest, tasks, reports, timings,
+   summary) is kept when the job is generated and run again, e.g. with more source times. The HDF5 files themselves
+   go to the yaml's `h5_*` paths, which have no timestamp.
    The manifest is JSON, written into the script by `generate_jobs.py` (`scripts/h5_manifest.py`): the binary file
    sets of the job, and the HDF5 file each one goes to. Its version is 3 since the generalized perambulators record
    their `max_momentum_squared` (2 added the eigenvalue files); the converter still reads versions 1 and 2, whose
@@ -361,7 +365,7 @@ The summary ends with the command that converts again, e.g. after the walltime c
 
 ```bash
 module load Python SciPy-bundle h5py      # cluster.h5_modules, or any Python with numpy and h5py
-python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<job name>/manifest.json
+python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<job folder>/manifest.json
 ```
 
 - Inside an allocation (`salloc`, or a batch job), the phases run as srun steps on its nodes, like in the job.

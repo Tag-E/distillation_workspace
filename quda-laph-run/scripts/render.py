@@ -17,7 +17,8 @@ that need Python (absolute paths, file names) and hands them over:
                                                   submission (see scripts/run_log.py)
 
 generate_jobs.py writes the first three at their yaml paths (by default under paths.homefolder, see
-scripts/path_policy.py:PRODUCTION_LAYOUT) and links them from jobs/<name>/ under their old names
+scripts/path_policy.py:PRODUCTION_LAYOUT) and links them from jobs/<name>_timestamp<timestamp>/ (one folder
+per job and run of generate_jobs.py, see scripts/schema.py:job_folder_name()) under their old names
 (in_params_<type>_cfg<NNNN>.xml, in_job_<name>.sh, submit_job.sh).
 
 Jinja in two sentences: a template is the text of the output file with placeholders.
@@ -301,13 +302,14 @@ def render_slurm_script(
     job_files: dict,
     run_package_dir: Path,
     h5_manifest,
+    job_folder: str,
 ) -> str:
     """Return the SLURM batch script of `job` (jinja_templates/slurm_job.sh.jinja).
 
     Args:
         job: the job's entry in the yaml's `jobs` list (its `slurm:` block sets the resources).
         cluster: the yaml's `cluster` block (account, partition, environment settings).
-        name: the job's resolved name, schema.resolve_job_dir_name(job, cfg).
+        name: the job's resolved name, schema.resolve_job_dir_name(job, cfg), e.g. "perams_cfg2000".
         cfg: the gauge-configuration number.
         variant: the quda_laph schema variant, recorded in the run log.
         repo_root: root of this repository checkout (for config.sh and the run-log helpers),
@@ -325,8 +327,13 @@ def render_slurm_script(
             perambulator analysis (docs/Perambulator-analysis.md), which only runs when the job
             is submitted with run_jobs.py --analyze. Required (pass None explicitly), so that no
             caller can forget it.
+        job_folder: the name of this generation's folder in jobs/,
+            schema.job_folder_name(name, <{timestamp} of the generation>), e.g.
+            "perams_cfg2000_timestamp20261203_101010". The script's header says to submit it with
+            jobs/<job_folder>/submit_job.sh, and it names the work directory of the HDF5
+            conversion (h5_work_dir()), so that a later generation of the same job keeps its own.
 
-    The arguments after the `*` are keyword-only: they are paths that would be easy to swap.
+    The arguments after the `*` are keyword-only: they are paths (or names) that would be easy to swap.
 
     The script runs from the run directory (#SBATCH --chdir), so every path in it must be
     absolute. The template only places the paths; they are made ready here, in three ways:
@@ -350,7 +357,7 @@ def render_slurm_script(
     if h5_manifest is not None:
         h5 = {
             "manifest_json": h5_manifest_module.to_json(h5_manifest),
-            "work_dir": h5_work_dir(run_dir, name),
+            "work_dir": h5_work_dir(run_dir, job_folder),
             "converter": repo_root / "quda-laph-run" / "convert_to_h5.py",
             "helper": repo_root / "quda-laph-run" / "scripts" / "h5_conversion.sh",
             "modules": schema.h5_modules(cluster),
@@ -370,6 +377,7 @@ def render_slurm_script(
         job=job,
         cluster=cluster,
         name=name,
+        job_folder=job_folder,
         cfg=cfg,
         variant=variant,
         repo_root=repo_root,
@@ -390,13 +398,20 @@ def render_slurm_script(
     )
 
 
-def h5_work_dir(run_dir: Path, name: str) -> Path:
-    """Return the work directory of a job's HDF5 conversion: <run dir>/h5_conversion/<job name>/.
+def h5_work_dir(run_dir: Path, job_folder: str) -> Path:
+    """Return the work directory of a job's HDF5 conversion: <run dir>/h5_conversion/<job folder>/.
 
-    It holds the manifest the job script writes, and the converter's task list, worker reports, timings and
-    summary (scripts/h5_convert.py). One per job: the jobs of a config share the run directory.
+    `job_folder` is the name of the job's folder in jobs/ (schema.job_folder_name()), e.g.
+    "perams_cfg2000_timestamp20261203_101010": the job's resolved name followed by the {timestamp} of its generation.
+
+    The work directory holds the manifest the job script writes, and the converter's task list, worker reports,
+    timings and summary (scripts/h5_convert.py): the record of what one run of the job converted, and how long it
+    took - not data (the HDF5 files themselves go where the yaml's h5_*_file paths say, without any timestamp).
+    One per job, since the jobs of a config share the run directory, and one per generation of the job, so that
+    running the job again later (e.g. with more source times) neither erases the record of the earlier run nor, if
+    both run at once, mixes their task lists and reports.
     """
-    return run_dir / "h5_conversion" / name
+    return run_dir / "h5_conversion" / job_folder
 
 
 def render_submit_script(
@@ -408,6 +423,7 @@ def render_submit_script(
     generated_at: datetime,
     run_dir: Path,
     run_package_dir: Path,
+    job_folder: str,
 ) -> str:
     """Return the job's submit script (jinja_templates/submit_job.sh.jinja).
 
@@ -421,6 +437,9 @@ def render_submit_script(
         generated_at: the moment generate_jobs.py started, which filled in {date}/{timestamp}.
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
         run_package_dir: the quda-laph-run/ folder, which holds the local copies of the run logs.
+        job_folder: the name of this generation's folder in jobs/ (schema.job_folder_name()), as
+            for render_slurm_script(): the run log lists the HDF5 conversion's work directory,
+            which is named after it.
 
     The script creates run_dir (with the relative folders inside it) and the folders of the
     files the job writes when it runs, submits the SLURM job script with sbatch, prints
@@ -451,12 +470,12 @@ def render_submit_script(
         most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
         run_log_info=render_run_log_info(
             resolved=resolved,
-            name=name,
             cluster=cluster,
             yaml_path=yaml_path,
             generated_at=generated_at,
             run_dir=run_dir,
             run_package_dir=run_package_dir,
+            job_folder=job_folder,
         ),
     )
 
@@ -474,12 +493,12 @@ def _absolute(path: str, base: Path) -> str:
 def render_run_log_info(
     *,
     resolved,
-    name: str,
     cluster: dict,
     yaml_path: Path,
     generated_at: datetime,
     run_dir: Path,
     run_package_dir: Path,
+    job_folder: str,
 ) -> str:
     """Return the part of a job's run-log header that is known at generation time (run_log_info.log.jinja).
 
@@ -488,8 +507,10 @@ def render_run_log_info(
     The submit script writes it into the run log right after the lines only it knows (job id,
     submission time, host, user) - see submit_job.sh.jinja.
 
-    Args (keyword-only): as for render_submit_script(), whose `run_dir` is already resolved; `name`
-    is the job's resolved name (for the work directory of its HDF5 conversion).
+    Args (keyword-only): as for render_submit_script() (whose `run_dir` is already resolved), but
+    without `name`, which this part of the header does not need; `job_folder` is the name of this
+    generation's folder in jobs/ (for the work directory of the job's HDF5 conversion, see
+    h5_work_dir()).
 
     Every path is shown absolute: a relative path of a job is relative to the run directory (where
     the job runs), and a relative paths.output_dir to the folder generate_jobs.py was run from.
@@ -512,7 +533,7 @@ def render_run_log_info(
     # The HDF5 conversion after quda_laph (perams and gen_perams jobs with h5_conversion on): its work directory.
     converts = schema.h5_conversion(resolved.config) and job["type"] in path_policy.H5_CONVERTED_JOB_TYPES
     if converts:
-        job_rows.append(("H5 conversion (work dir)", str(h5_work_dir(run_dir, name))))
+        job_rows.append(("H5 conversion (work dir)", str(h5_work_dir(run_dir, job_folder))))
 
     # Every other path of the yaml, filled in for this job: the shared ones of `paths`, then the job's own (its
     # data: gauge configuration, smeared fields, eigenvectors, eigenvalues, perambulators, ...), labelled with their

@@ -19,7 +19,7 @@ python3 that has them, e.g. the test venv's .venv/bin/python, or `module load Py
 
     fyn run analyze_perambulators.py --jobid 15886319          # the perambulators of SLURM job 15886319
     fyn run analyze_perambulators.py --h5-dir /path/to/h5_data  # every perambulator HDF5 file below a folder
-    fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job name>/manifest.json --jobid 15886319
+    fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job folder>/manifest.json --jobid 15886319
 
 `run_jobs.py --analyze` makes every perams and gen_perams job run this script by itself at its very end, right after
 the HDF5 conversion (scripts/peram_analysis.sh, sourced by the job script).

@@ -137,7 +137,10 @@ class ManifestTest(unittest.TestCase):
                          f"{home}/h5_data/A653/perambulators/cfg100/tsrc24/perambulator_ud_tsrc24_ensA653_cfg100.h5")  # fmt: skip
         self.assertEqual((perams["ensemble"], perams["cfg"], perams["nev"], perams["lattice_extents"]),
                          ("A653", 100, 16, [24, 24, 24, 48]))  # fmt: skip
-        self.assertEqual(perams["quda_laph_log"], f"{home}/quda_laph_log/A653/cfg100_perams_quda_laph_log.log")
+        # quda_laph's log is a job file: it carries the {timestamp} of its generation (GENERATED_AT), unlike the data
+        # paths above, which are the same whichever run of generate_jobs.py computed them.
+        self.assertEqual(perams["quda_laph_log"],
+                         f"{home}/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log")  # fmt: skip
         self.assertTrue(perams["remove_gamma4"])
         gen = manifest_for(config, 1, 100)
         # (0, 12) and the backward (20, 12): source times 0 and 20 required, the shared sink time 12 optional.
@@ -452,10 +455,12 @@ class RenderedScriptTest(unittest.TestCase):
                     name = schema.resolve_job_dir_name(job, cfg)
                     resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
                     manifest = h5_manifest.build_manifest(resolved, name, RUN_DIR)
+                    job_folder = schema.job_folder_name(name, path_policy.clock_values(GENERATED_AT)["timestamp"])
                     script = render.render_slurm_script(
                         resolved.job, config["cluster"], name, cfg, "develop", fake,
                         repo_paths.quda_laph_exec_path(fake), RUN_DIR, Path("/fake/run.yaml"),
                         job_files=resolved.job_files, run_package_dir=fake / "quda-laph-run", h5_manifest=manifest,
+                        job_folder=job_folder,
                     )  # fmt: skip
                     with tempfile.NamedTemporaryFile("w", suffix=".sh") as handle:
                         handle.write(script)

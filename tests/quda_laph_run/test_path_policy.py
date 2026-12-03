@@ -122,6 +122,30 @@ def with_default_job_files(config: dict) -> dict:
     return config
 
 
+# The file-name endings of the job files whose default path is <home>/<kind>/<ensemble>/cfg<cfg>_<job>_timestamp<ts>_
+# <kind><extension> (path_policy.PRODUCTION_LAYOUT), by kind.
+JOB_FILE_EXTENSIONS = {"input_xml": ".xml", "submit_script": ".sh", "slurm_job": ".sh", "slurm_out": ".out",
+                       "quda_laph_log": ".log"}  # fmt: skip
+
+
+def default_job_file(home: Path, kind: str, cfg: int, job: str, ensemble: str = "ens-name",
+                     generated_at: datetime = GENERATED_AT) -> Path:  # fmt: skip
+    """Return the default path of one file of a job, generated at `generated_at`, under the home folder `home`.
+
+    E.g. default_job_file(home, "input_xml", 2000, "perams") is
+    <home>/input_xml/ens-name/cfg2000_perams_timestamp20260101_123045_input_xml.xml: the file's kind, the ensemble,
+    the config number, the job and the {timestamp} of its generation, as path_policy.PRODUCTION_LAYOUT spells it.
+    Written out here rather than taken from the table, so that the tests check the table too.
+    """
+    timestamp = path_policy.clock_values(generated_at)["timestamp"]
+    return home / kind / ensemble / f"cfg{cfg}_{job}_timestamp{timestamp}_{kind}{JOB_FILE_EXTENSIONS[kind]}"
+
+
+def job_folder(jobs_root: Path, name: str, generated_at: datetime = GENERATED_AT) -> Path:
+    """Return the folder of one generation of the job `name` in jobs/: <jobs_root>/<name>_timestamp<timestamp>."""
+    return jobs_root / f"{name}_timestamp{path_policy.clock_values(generated_at)['timestamp']}"
+
+
 def label_of(location: tuple) -> str:
     """Return the yaml label of `location` as the messages write it, e.g. "jobs[1].perambulator_tasks[0].file"."""
     label = ""
@@ -524,17 +548,33 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         self.assert_valid(config)
         resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
         home = "/fake/scratch/home"
+        # Every job file but the run-log stub carries the {timestamp} of GENERATED_AT (2026-01-01 12:30:45), so that
+        # generating the same job again later gives new files instead of overwriting these.
         self.assertEqual(
             resolved.job_files,
             {
-                "input_xml_file": f"{home}/input_xml/ens-name/cfg2000_perams_input_xml.xml",
-                "submit_script_file": f"{home}/submit_script/ens-name/cfg2000_perams_submit_script.sh",
-                "slurm_job_file": f"{home}/slurm_job/ens-name/cfg2000_perams_slurm_job.sh",
-                "slurm_out_file": f"{home}/slurm_out/ens-name/cfg2000_perams_slurm_out.out",
-                "quda_laph_log_file": f"{home}/quda_laph_log/ens-name/cfg2000_perams_quda_laph_log.log",
+                "input_xml_file": f"{home}/input_xml/ens-name/cfg2000_perams_timestamp20260101_123045_input_xml.xml",
+                "submit_script_file": (
+                    f"{home}/submit_script/ens-name/cfg2000_perams_timestamp20260101_123045_submit_script.sh"
+                ),
+                "slurm_job_file": f"{home}/slurm_job/ens-name/cfg2000_perams_timestamp20260101_123045_slurm_job.sh",
+                "slurm_out_file": f"{home}/slurm_out/ens-name/cfg2000_perams_timestamp20260101_123045_slurm_out.out",
+                "quda_laph_log_file": (
+                    f"{home}/quda_laph_log/ens-name/cfg2000_perams_timestamp20260101_123045_quda_laph_log.log"
+                ),
                 "run_log_stub": f"{home}/run_logs/ens-name/cfg2000",
             },
         )
+        # Another generation of the same job, a second later: every job file is a new one; the run-log stub stays
+        # (the run logs' names hold their submission time and job id, so they never collide anyway).
+        later = path_policy.resolve_job(config, config["jobs"][1], 2000, datetime(2026, 1, 1, 12, 30, 46))
+        for key, path in resolved.job_files.items():
+            with self.subTest(key=key):
+                if key == "run_log_stub":
+                    self.assertEqual(later.job_files[key], path)
+                else:
+                    self.assertNotEqual(later.job_files[key], path)
+                    self.assertEqual(later.job_files[key], path.replace("20260101_123045", "20260101_123046"))
         # The resolved copy of the yaml holds them too (the templates read them there); the yaml itself does not.
         self.assertEqual(resolved.config["paths"]["input_xml_file"], resolved.job_files["input_xml_file"])
         self.assertNotIn("input_xml_file", config["paths"])
@@ -542,7 +582,8 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         # {job} is the job's `name` when it has one.
         config["jobs"][1]["name"] = "part1"
         resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT)
-        self.assertEqual(resolved.job_files["input_xml_file"], f"{home}/input_xml/ens-name/cfg2000_part1_input_xml.xml")
+        self.assertEqual(resolved.job_files["input_xml_file"],
+                         f"{home}/input_xml/ens-name/cfg2000_part1_timestamp20260101_123045_input_xml.xml")  # fmt: skip
 
     def test_job_files_must_be_absolute(self):
         for value in ("input/cfg{cfg}_{job}.xml", "{account}/cfg{cfg}_{job}.xml", "~/cfg{cfg}_{job}.xml"):
@@ -581,7 +622,8 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         config = with_default_job_files(set_at(load_fixture("full"), ("paths", "homefolder"), "/my home"))
         self.assert_refused(
             config, "paths.slurm_out_file (its default) '{homefolder}/slurm_out/",
-            "(here '/my home/slurm_out/ens-name/cfg1_job_slurm_out.out')",
+            # check_job_files() fills {timestamp} with the sample time 2026-01-01 00:00:00.
+            "(here '/my home/slurm_out/ens-name/cfg1_job_timestamp20260101_000000_slurm_out.out')",
         )  # fmt: skip
         # The other job files may hold any character (they are quoted in the scripts): see
         # tests/quda_laph_run/fixtures/edge.yaml.
@@ -597,6 +639,13 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         # Left out, written as the layout, or spelled out in full: all accepted (production.yaml has each form).
         self.assert_valid(load_fixture("production"))
         self.assert_valid(with_default_job_files(load_fixture("production")))
+        # The job files of the layout before the {timestamp} (as a production yaml written then spells them out) are
+        # refused: in production, no run may overwrite the input XML, scripts or logs of an earlier run.
+        for key, old in (("input_xml_file", "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml"),
+                         ("slurm_out_file", "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out")):  # fmt: skip
+            with self.subTest(key=key):
+                config = set_at(load_fixture("production"), ("paths", key), old)
+                self.assert_refused(config, f"so paths.{key} must be", "_timestamp{timestamp}_", f"got {old!r}")
 
     def test_colliding_job_files_are_found(self):
         # full.yaml's job files contain {cfg:04d} and {job}: no two jobs share one.
@@ -822,6 +871,7 @@ class SubmitScriptTest(unittest.TestCase):
             generated_at=GENERATED_AT,
             run_dir=run_dir,
             run_package_dir=Path("/fake/repo/quda-laph-run"),
+            job_folder=schema.job_folder_name("perams_cfg0042", path_policy.clock_values(GENERATED_AT)["timestamp"]),
         )
 
     def test_folders_are_quoted_and_run_dir_printed(self):
@@ -925,13 +975,14 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         return config
 
     def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: str = None,
-                 eigenvalues: bool = True, momenta: bool = True):  # fmt: skip
+                 eigenvalues: bool = True, momenta: bool = True, generated_at: datetime = GENERATED_AT):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 
         `answer` is what the overwrite question gets typed in (None: the question must not be asked).
         `eigenvalues` and `momenta` are what the probes of the (mocked) quda_laph build answer: whether it reads
         <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()) and <InsertionMomentumSquaredMax>
-        (repo_paths.supports_insertion_momenta()).
+        (repo_paths.supports_insertion_momenta()). `generated_at` is the moment the script believes it was started
+        (datetime.now() is mocked): it fills {date} and {timestamp}, and so names the job files and folders.
         """
         quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
         argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
@@ -956,9 +1007,25 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                 mock.patch("builtins.input", side_effect=fake_input), \
                 mock.patch.object(sys, "argv", argv), \
                 contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):  # fmt: skip
-            fake_datetime.now.return_value = GENERATED_AT
+            fake_datetime.now.return_value = generated_at
             try:
                 generate_jobs.main()
+            except SystemExit as exit_:
+                status = exit_.code
+        return stdout.getvalue(), stderr.getvalue(), status
+
+    def run_jobs_main(self, yaml_path: Path, *options: str):
+        """Run run_jobs.main() on the jobs/ folder of the temporary folder; return (stdout, stderr, exit status).
+
+        Use it with --dry-run (which submits nothing), so that no sbatch is needed: it shows which submit_job.sh of
+        which generation would be run.
+        """
+        argv = ["run_jobs.py", "--yaml", str(yaml_path), *options]
+        stdout, stderr, status = io.StringIO(), io.StringIO(), None
+        with mock.patch.object(run_jobs, "HERE", self.tmp), mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):  # fmt: skip
+            try:
+                run_jobs.main()
             except SystemExit as exit_:
                 status = exit_.code
         return stdout.getvalue(), stderr.getvalue(), status
@@ -990,12 +1057,18 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertFalse((self.tmp / "elsewhere").exists())
         self.assertIn(f"reads from {self.tmp / 'elsewhere' / '2000'}, which does not exist", stderr)
 
-        # The three files are written once, at their yaml paths; jobs/<name>/ holds links to them, with the
-        # names the files had there before.
-        xml = self.home / "input_xml" / "ens-name" / "cfg2000_perams_input_xml.xml"
-        slurm_job = self.home / "slurm_job" / "ens-name" / "cfg2000_perams_slurm_job.sh"
-        submit = self.home / "submit_script" / "ens-name" / "cfg2000_perams_submit_script.sh"
-        job_dir = self.tmp / "jobs" / "perams_cfg2000"
+        # The three files are written once, at their yaml paths (by default with the {timestamp} of this run in their
+        # names); jobs/<name>_timestamp<timestamp>/ holds links to them, with the names the files had in jobs/<name>/
+        # before.
+        xml = default_job_file(self.home, "input_xml", 2000, "perams")
+        slurm_job = default_job_file(self.home, "slurm_job", 2000, "perams")
+        submit = default_job_file(self.home, "submit_script", 2000, "perams")
+        self.assertEqual(xml.name, "cfg2000_perams_timestamp20260101_123045_input_xml.xml")  # spelled out once
+        job_dir = self.tmp / "jobs" / "perams_cfg2000_timestamp20260101_123045"
+        self.assertEqual(sorted(p.name for p in (self.tmp / "jobs").iterdir()),
+                         sorted(f"{job}_cfg{cfg}_timestamp20260101_123045" for job in ("checks", "perams", "merge",
+                                                                                         "gen_perams")
+                                for cfg in (2000, 2004)))  # fmt: skip
         links = {"in_params_perams_cfg2000.xml": xml, "in_job_perams_cfg2000.sh": slurm_job, "submit_job.sh": submit}
         self.assertEqual(sorted(p.name for p in job_dir.iterdir()), sorted(links))
         for link_name, target in links.items():
@@ -1006,6 +1079,9 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertTrue(os.access(submit, os.X_OK) and os.access(slurm_job, os.X_OK))
         self.assertFalse(os.access(xml, os.X_OK))
         self.assertIn(f"  {xml}\n", stdout)
+        # How to submit them: through the links of this run's folders, or with run_jobs.py pinned to this run.
+        self.assertIn("  bash jobs/perams_cfg2000_timestamp20260101_123045/submit_job.sh\n", stdout)
+        self.assertIn(f"  fyn run run_jobs.py --yaml {self.tmp / 'run.yaml'} --timestamp 20260101_123045\n", stdout)
 
         xml_text = xml.read_text()
         self.assertIn(f"<SmearedQuarkFileStub>{self.home}/eig/ens-name/2000/eigenvector</SmearedQuarkFileStub>",
@@ -1017,9 +1093,14 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn(f"<FileNameStub>{self.home}/perambs/2000/perambs_20260101_123045</FileNameStub>", xml_text)
         self.assertNotIn("{", xml_text)
         slurm_text = slurm_job.read_text()
-        self.assertIn(f"#SBATCH --output={self.home}/slurm_out/ens-name/cfg2000_perams_slurm_out.out\n", slurm_text)
+        self.assertIn(f"#SBATCH --output={default_job_file(self.home, 'slurm_out', 2000, 'perams')}\n", slurm_text)
         self.assertIn(f"INPUT_XML={xml}\n", slurm_text)
-        self.assertIn(f">& {self.home}/quda_laph_log/ens-name/cfg2000_perams_quda_laph_log.log\n", slurm_text)
+        self.assertIn(f">& {default_job_file(self.home, 'quda_laph_log', 2000, 'perams')}\n", slurm_text)
+        # The script names its own submit link, in this run's folder, and the HDF5 conversion's work directory of
+        # this generation (in the run directory, which has the {date} of the run: see config()).
+        self.assertIn("#   bash jobs/perams_cfg2000_timestamp20260101_123045/submit_job.sh\n", slurm_text)
+        h5_work_dir = self.home / "runs" / "20260101" / "cfg2000" / "h5_conversion" / job_dir.name
+        self.assertIn(f"H5_WORK_DIR={shlex.quote(str(h5_work_dir))}\n", slurm_text)  # quoted as the template does
 
         # Run the generated submit script for real, through its link, with a fake sbatch that prints a job id.
         result = subprocess.run(["bash", str(job_dir / "submit_job.sh")], capture_output=True, text=True,
@@ -1052,7 +1133,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             self.assertIn(f" : {path}", content)
 
         # A second job of the same config: most_recent_run_log.log is now a copy of its run log.
-        result = subprocess.run(["bash", str(self.tmp / "jobs" / "gen_perams_cfg2000" / "submit_job.sh")],
+        result = subprocess.run(["bash", str(job_folder(self.tmp / "jobs", "gen_perams_cfg2000") / "submit_job.sh")],
                                 capture_output=True, text=True, env=self.fake_sbatch_env("4243"))  # fmt: skip
         self.assertEqual(result.returncode, 0, result.stderr)
         (second,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4243.log")
@@ -1060,14 +1141,17 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertEqual((self.tmp / "most_recent_run_log.log").read_text(), second.read_text())
 
     def test_existing_files_are_only_overwritten_when_confirmed(self):
+        # Both runs below have the same generation time (run_main() mocks the clock), as two runs within one second
+        # would: the default job files and folders, named after the {timestamp}, are then the same, and the question
+        # protects them. (A later run gets files of its own: see test_a_later_run_keeps_the_files_of_an_earlier_one.)
         yaml_path = self.write_yaml(self.config())
         self.assertIsNone(self.run_main(yaml_path)[2])
-        xml = self.home / "input_xml" / "ens-name" / "cfg2000_perams_input_xml.xml"
+        xml = default_job_file(self.home, "input_xml", 2000, "perams")
         xml.write_text("edited")
 
         # One question for the whole batch, listing the files; any answer but "y" stops before writing anything.
-        # 8 jobs (2 configs x 4 templates), each with its jobs/<name>/ folder and 3 generated files (no .out or
-        # .log yet: the jobs never ran).
+        # 8 jobs (2 configs x 4 templates), each with its jobs/<name>_timestamp<timestamp>/ folder and 3 generated
+        # files (no .out or .log yet: the jobs never ran).
         stdout, stderr, status = self.run_main(yaml_path, answer="n")
         self.assertEqual(status, 1)
         self.assertEqual(stdout.count("Found 32 file(s) of jobs that were generated (or run) before:"), 1)
@@ -1088,22 +1172,82 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # With --overwrite, nothing is asked.
         self.assertIsNone(self.run_main(yaml_path, "--overwrite")[2])
 
-    def test_old_job_folders_get_links(self):
-        # A jobs/<name>/ folder of the time before the job files had their own paths holds real files.
-        job_dir = self.tmp / "jobs" / "perams_cfg2000"
+    def test_old_job_folders_are_left_alone(self):
+        # A jobs/<name>/ folder of the time before the folders got the timestamp (here one of the time before the job
+        # files had their own paths, with a real file): a new run neither asks about it nor touches it - its links go
+        # into jobs/<name>_timestamp<timestamp>/.
+        old_dir = self.tmp / "jobs" / "perams_cfg2000"
+        old_dir.mkdir(parents=True)
+        (old_dir / "submit_job.sh").write_text("old")
+        _, stderr, status = self.run_main(self.write_yaml(self.config()))  # answer=None: no question may be asked
+        self.assertIsNone(status, stderr)
+        self.assertFalse((old_dir / "submit_job.sh").is_symlink())
+        self.assertEqual((old_dir / "submit_job.sh").read_text(), "old")
+        self.assertTrue((job_folder(self.tmp / "jobs", "perams_cfg2000") / "submit_job.sh").is_symlink())
+
+    def test_real_files_in_the_job_folder_get_links(self):
+        # A real file already in this run's job folder (possible when two runs fall into the same second) is
+        # replaced by the link, as every entry of the folder is (write_job_files()).
+        job_dir = job_folder(self.tmp / "jobs", "perams_cfg2000")
         job_dir.mkdir(parents=True)
         (job_dir / "submit_job.sh").write_text("old")
         _, stderr, status = self.run_main(self.write_yaml(self.config()), "--overwrite")
         self.assertIsNone(status, stderr)
         self.assertTrue((job_dir / "submit_job.sh").is_symlink())
 
+    def test_a_later_run_keeps_the_files_of_an_earlier_one(self):
+        # The point of the {timestamp} in the job files and folders: generating the same jobs again later (e.g. to
+        # compute more source times on a config) gives new files next to the old ones. No question is asked, and the
+        # files of the earlier run - its record of what it ran - stay as they were.
+        yaml_path = self.write_yaml(self.config())
+        self.assertIsNone(self.run_main(yaml_path)[2])
+        first_xml = default_job_file(self.home, "input_xml", 2000, "perams")
+        first_text = first_xml.read_text()
+        first_links = job_folder(self.tmp / "jobs", "perams_cfg2000")
+
+        later = datetime(2026, 2, 3, 4, 5, 6)  # {timestamp} = 20260203_040506
+        stdout, stderr, status = self.run_main(yaml_path, generated_at=later)  # answer=None: no question
+        self.assertIsNone(status, stderr)
+        self.assertNotIn("generated (or run) before", stdout)
+        second_xml = default_job_file(self.home, "input_xml", 2000, "perams", generated_at=later)
+        self.assertNotEqual(second_xml, first_xml)
+        for kind in ("input_xml", "submit_script", "slurm_job"):
+            for generated_at in (GENERATED_AT, later):
+                with self.subTest(kind=kind, generated_at=generated_at):
+                    self.assertTrue(default_job_file(self.home, kind, 2000, "perams", generated_at=generated_at)
+                                    .is_file())  # fmt: skip
+        self.assertEqual(first_xml.read_text(), first_text)
+        # Both generations have their folder in jobs/, each linking to its own files.
+        second_links = job_folder(self.tmp / "jobs", "perams_cfg2000", later)
+        self.assertEqual(Path(os.readlink(first_links / "in_params_perams_cfg2000.xml")), first_xml)
+        self.assertEqual(Path(os.readlink(second_links / "in_params_perams_cfg2000.xml")), second_xml)
+        # The data paths have no timestamp: both runs write the eigenvectors into the same place (only this test's
+        # perambulator stub has a {timestamp}, which config() puts there on purpose).
+        self.assertIn(f"<SmearedQuarkFileStub>{self.home}/eig/ens-name/2000/eigenvector</SmearedQuarkFileStub>",
+                      second_xml.read_text())  # fmt: skip
+
+        # run_jobs.py submits the newest generation by default, and says that there is an older one; --timestamp
+        # picks the earlier one.
+        stdout, stderr, status = self.run_jobs_main(yaml_path, "--dry-run", "--cfg", "2000")
+        self.assertIsNone(status, stderr)
+        self.assertIn(f"  {second_links / 'submit_job.sh'}\n", stdout)
+        self.assertNotIn(str(first_links), stdout)
+        self.assertIn("Note: perams_cfg2000: submitting its newest generation, 20260203_040506; jobs/ also holds 1 "
+                      "older one(s) (20260101_123045) - pick one with --timestamp", stdout)  # fmt: skip
+        stdout, stderr, status = self.run_jobs_main(yaml_path, "--dry-run", "--cfg", "2000",
+                                                    "--timestamp", "20260101_123045")  # fmt: skip
+        self.assertIsNone(status, stderr)
+        self.assertIn(f"  {first_links / 'submit_job.sh'}\n", stdout)
+        self.assertNotIn(str(second_links), stdout)
+        self.assertNotIn("Note:", stdout)
+
     def test_dry_run_creates_and_writes_nothing(self):
         stdout, stderr, status = self.run_main(self.write_yaml(self.config()), "--dry-run")
         self.assertIsNone(status, stderr)
         self.assertIn(f"Dry run: would create folder {self.home / 'runs' / '20260101'}", stdout)
-        self.assertIn(f"Dry run: would write {self.home / 'input_xml' / 'ens-name' / 'cfg2004_merge_input_xml.xml'}",
-                      stdout)  # fmt: skip
+        self.assertIn(f"Dry run: would write {default_job_file(self.home, 'input_xml', 2004, 'merge')}", stdout)
         self.assertIn("Dry run OK - would generate 8 job(s)", stdout)
+        self.assertIn("'merge_cfg2004_timestamp20260101_123045'", stdout)  # the folders of jobs/ it would link from
         self.assertFalse(self.home.exists())
         self.assertFalse((self.tmp / "jobs").exists())
 
@@ -1181,27 +1325,28 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                        "binary_data/A653/eigenvalues/cfg100", "binary_data/A653/eigenvalues/cfg104",
                        "binary_data/A653/gen_perambulators/cfg100"):  # fmt: skip
             self.assertTrue((home / folder).is_dir(), folder)
-        for path in ("input_xml/A653/cfg100_perams_input_xml.xml",
-                     "submit_script/A653/cfg104_gen_perams_submit_script.sh",
-                     "slurm_job/A653/cfg100_gen_perams_slurm_job.sh"):  # fmt: skip
-            self.assertTrue((home / path).is_file(), path)
+        # The job files follow the layout too, with the {timestamp} of this run in their names.
+        for path in (default_job_file(home, "input_xml", 100, "perams", ensemble="A653"),
+                     default_job_file(home, "submit_script", 104, "gen_perams", ensemble="A653"),
+                     default_job_file(home, "slurm_job", 100, "gen_perams", ensemble="A653")):  # fmt: skip
+            self.assertTrue(path.is_file(), path)
         for folder in ("slurm_out/A653", "quda_laph_log/A653", "run_logs/A653"):
             self.assertTrue((home / folder).is_dir(), folder)
         # Production converts to HDF5: the job script embeds the manifest, whose files follow the layout. Their
         # folders are not created now: the converter creates them when the job runs.
-        script = (home / "slurm_job/A653/cfg100_gen_perams_slurm_job.sh").read_text()
+        script = default_job_file(home, "slurm_job", 100, "gen_perams", ensemble="A653").read_text()
         self.assertIn("run_h5_conversion", script)
         self.assertIn(f'"output": "{home}/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/'
                       'gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5"', script)  # fmt: skip
         self.assertIn(f'"output": "{home}/h5_data/A653/perambulators/cfg100/tsrc12/'
                       'perambulator_ud_tsrc12_ensA653_cfg100.h5"', script)  # fmt: skip
         # The binary stubs in the input XML carry the flavor too.
-        xml = (home / "input_xml/A653/cfg100_gen_perams_input_xml.xml").read_text()
+        xml = default_job_file(home, "input_xml", 100, "gen_perams", ensemble="A653").read_text()
         self.assertIn(f"{home}/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100", xml)
         self.assertFalse((home / "h5_data").exists())
         self.assertIn("H5 conversion: on - ", stdout)
         # The LapH eigenvalue file: the perams job leaves the key out, so the layout's default is used.
-        xml = (home / "input_xml/A653/cfg100_perams_input_xml.xml").read_text()
+        xml = default_job_file(home, "input_xml", 100, "perams", ensemble="A653").read_text()
         self.assertIn(f"<LaphEigenvaluesFileName>{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
                       "</LaphEigenvaluesFileName>", xml)  # fmt: skip
         self.assertIn(f'"output": "{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"', script)
@@ -1252,9 +1397,9 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         stdout, stderr, status = self.run_main(self.write_yaml(self.config()))
         self.assertIsNone(status, stderr)
         self.assertIn("Momenta of the current (gen_perams): q^2max = 3 (27 momenta)", stdout)
-        xml = (self.home / "input_xml" / "ens-name" / "cfg2000_gen_perams_input_xml.xml").read_text()
+        xml = default_job_file(self.home, "input_xml", 2000, "gen_perams").read_text()
         self.assertIn("<InsertionMomentumSquaredMax>3</InsertionMomentumSquaredMax>", xml)
-        script = (self.home / "slurm_job" / "ens-name" / "cfg2000_gen_perams_slurm_job.sh").read_text()
+        script = default_job_file(self.home, "slurm_job", 2000, "gen_perams").read_text()
         self.assertIn('"max_momentum_squared": 3', script)  # in the manifest of the HDF5 conversion
 
     def test_a_build_without_momenta_is_refused_for_momenta(self):
@@ -1294,10 +1439,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn("Warning: this quda_laph build cannot save the LapH eigenvalues", stderr)
         self.assertNotIn("LapH eigenvalues: saved", stdout)
         for job in ("perams", "gen_perams"):
-            xml = (self.home / "input_xml" / "ens-name" / f"cfg2000_{job}_input_xml.xml").read_text()
+            xml = default_job_file(self.home, "input_xml", 2000, job).read_text()
             self.assertIn("<SmearedQuarkFileStub>", xml)
             self.assertNotIn("LaphEigenvaluesFileName", xml)
-            script = (self.home / "slurm_job" / "ens-name" / f"cfg2000_{job}_slurm_job.sh").read_text()
+            script = default_job_file(self.home, "slurm_job", 2000, job).read_text()
             self.assertIn('"kind": "eigenvectors"', script)
             self.assertNotIn('"kind": "eigenvalues"', script)
 

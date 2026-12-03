@@ -39,8 +39,10 @@ Inside a SLURM job, plan and finalize run as one-task srun steps and fill as an 
 allocation (a module-provided h5py may be built with MPI, which must start inside an srun step). Outside SLURM
 (e.g. converting again by hand), all three run as local processes.
 
-The work directory (by default the folder of the manifest, <run dir>/h5_conversion/<job name>/) holds
-manifest.json, tasks.json, phases.json (timings), reports/*.jsonl (one per worker) and summary.txt.
+The work directory (by default the folder of the manifest, <run dir>/h5_conversion/<job folder>/, where <job folder>
+is the job's folder in jobs/, <name>_timestamp<timestamp>: one per job and run of generate_jobs.py, see
+scripts/render.py:h5_work_dir()) holds manifest.json, tasks.json, phases.json (timings), reports/*.jsonl (one per
+worker) and summary.txt.
 
 Exit codes of every phase and of orchestrate(): 0 = every unit converted, up to date, or optional and absent;
 1 = at least one unit failed (the others are fine); 2 = the conversion itself could not run.

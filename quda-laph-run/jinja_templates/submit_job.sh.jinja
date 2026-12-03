@@ -4,9 +4,10 @@
   submit_job.sh.jinja - the submit script of ONE job
   ==============================================================================================
   Rendered by scripts/render.py:render_submit_script(). generate_jobs.py writes it at
-  paths.submit_script_file and links it as jobs/<name>/submit_job.sh. Run by hand
-  (`bash jobs/<name>/submit_job.sh`) or by run_jobs.py, which reads the JOBID=, RUN_DIR=,
-  RUN_LOG_STUB= and RUN_LOG= lines this script prints.
+  paths.submit_script_file and links it as jobs/<name>_timestamp<timestamp>/submit_job.sh (one
+  folder per job and run of generate_jobs.py). Run by hand
+  (`bash jobs/<name>_timestamp<timestamp>/submit_job.sh`) or by run_jobs.py, which reads the
+  JOBID=, RUN_DIR=, RUN_LOG_STUB= and RUN_LOG= lines this script prints.
 
   Variables passed in (paths are absolute):
     name              the job's resolved name, e.g. perams_cfg2000

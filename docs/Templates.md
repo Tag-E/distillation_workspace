@@ -4,7 +4,7 @@ Every file that `quda-laph-run/` generates is a [Jinja](https://jinja.palletspro
 `quda-laph-run/jinja_templates/`, filled in from the yaml by `scripts/render.py`. To see, or change, what a
 generated file looks like, open its template.
 
-| Generated file (written at the yaml's path; linked from `jobs/<name>/` as) | Template |
+| Generated file (written at the yaml's path; linked from `jobs/<name>_timestamp<timestamp>/` as) | Template |
 | --- | --- |
 | the input XML, `paths.input_xml_file` (`in_params_<type>_cfg<NNNN>.xml`) | `input_file.xml.jinja`, which imports the blocks in `input_file_xml_imports/` |
 | the SLURM job script, `paths.slurm_job_file` (`in_job_<name>.sh`) | `slurm_job.sh.jinja` |

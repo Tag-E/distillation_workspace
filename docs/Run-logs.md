@@ -92,7 +92,7 @@ is run by `run_jobs.py` or by hand. The first lines are only known at that momen
 | `Submitted` | the submission time |
 | `Submitted from (login node)` | the host name |
 | `User` | who submitted |
-| `Submitted via` | the submit script, as it was called (e.g. its link `jobs/<name>/submit_job.sh`) |
+| `Submitted via` | the submit script, as it was called (e.g. its link `jobs/<name>_timestamp<timestamp>/submit_job.sh`) |
 | `This file` | the run log itself |
 | `Local copy` | its copy in `quda-laph-run/run_logs/` |
 

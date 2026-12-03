@@ -16,7 +16,12 @@
 # perams and gen_perams jobs (laph_eigenvalues_file_name) also get these paths as their DEFAULTS
 # whenever their key is left out - in production or not. The other keys are required: write them
 # out, as the jobs of this file do. {job} is the job's `name`, or its type when it has none; the
-# other placeholders are explained in `paths` below.
+# other placeholders are explained in `paths` below. The job files (all but the run logs, whose
+# names hold the submission time and job id anyway) also carry {timestamp}, the moment
+# generate_jobs.py ran: generating a config's jobs again later (e.g. to add source times) then
+# gives new files next to the old ones, never overwriting the input XML, scripts and logs of an
+# earlier production run. The data paths carry no timestamp: results are found in the same place
+# whichever run computed them.
 #
 # paths.homefolder:
 #     /p/scratch/{account}/{userid}/production
@@ -42,15 +47,15 @@
 # paths.h5_gen_perambulators_file (the HDF5 conversion of the generalized perambulators, one file per pair):
 #     {homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5
 # paths.input_xml_file (the quda_laph input XML):
-#     {homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml
-# paths.submit_script_file (the submit script, linked as jobs/<name>/submit_job.sh):
-#     {homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh
+#     {homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml
+# paths.submit_script_file (the submit script, linked as jobs/<name>_timestamp<timestamp>/submit_job.sh):
+#     {homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh
 # paths.slurm_job_file (the SLURM job script):
-#     {homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh
+#     {homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh
 # paths.slurm_out_file (SLURM's output of the job script, #SBATCH --output):
-#     {homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out
+#     {homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out
 # paths.quda_laph_log_file (quda_laph's own stdout and stderr):
-#     {homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log
+#     {homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log
 # paths.run_log_stub (each run log is <stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log):
 #     {homefolder}/run_logs/{ensemble_name}/cfg{cfg}
 #
@@ -179,19 +184,22 @@ paths:
   # Optional: where the files of each job go. Each value shown is the key's default (the production
   # layout at the top of this file), so these six lines could be left out. Each is filled in per config
   # number and job: keep {cfg} and {job} in them, or the jobs would overwrite each other's files
-  # (generate_jobs.py checks this). They must be absolute: start with "/" or {homefolder}.
+  # (generate_jobs.py checks this). Keep {timestamp} too (production requires it): each run of
+  # generate_jobs.py then writes files of its own, so a later run for the same config and job (e.g.
+  # with more source times) does not overwrite those of an earlier one. They must be absolute: start
+  # with "/" or {homefolder}.
   #   - generate_jobs.py writes the input XML, the submit script and the SLURM job script there (and
-  #     links them from jobs/<name>/); SLURM and quda_laph write the .out and the .log there when the
-  #     job runs. Nothing is copied: the job reads its input XML where it was written.
+  #     links them from jobs/<name>_timestamp<timestamp>/); SLURM and quda_laph write the .out and the
+  #     .log there when the job runs. Nothing is copied: the job reads its input XML where it was written.
   #   - The submit script writes the job's run log, <run_log_stub>_time_<ts>_jobid_<id>.log, with every
   #     path of the job, and copies of it into quda-laph-run/run_logs/ and
   #     quda-laph-run/most_recent_run_log.log (always the newest run log), which the job keeps up to date.
   #   - slurm_out_file goes unquoted into "#SBATCH --output=", so it may not contain spaces, % or \.
-  input_xml_file: "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml"
-  submit_script_file: "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh"
-  slurm_job_file: "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh"
-  slurm_out_file: "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
-  quda_laph_log_file: "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log"
+  input_xml_file: "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml"
+  submit_script_file: "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh"
+  slurm_job_file: "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh"
+  slurm_out_file: "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out"
+  quda_laph_log_file: "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
 
   # Optional: where the HDF5 conversion (h5_conversion above) writes its files. Each value shown is the

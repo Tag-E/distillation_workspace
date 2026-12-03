@@ -27,10 +27,12 @@ once.
 ## What the submit script does
 
 ```bash
-bash jobs/<name>/submit_job.sh
+bash jobs/<name>_timestamp<timestamp>/submit_job.sh
 ```
 
-`jobs/<name>/submit_job.sh` is a link to the job's submit script, at `paths.submit_script_file`. The script:
+`jobs/<name>_timestamp<timestamp>/submit_job.sh` is a link to the job's submit script, at
+`paths.submit_script_file`; `<timestamp>` is the moment the job was generated (one folder per job and run of
+`generate_jobs.py`, see [Generating jobs](Generating-jobs.md#names-of-the-generated-files)). The script:
 
 1. creates the run directory, if it does not exist yet, and inside it the folders of the job's relative paths
    that have one, e.g. `eigvecs/2000/` for the stub `eigvecs/{cfg}/eigenvector` (quda_laph does not create
@@ -46,9 +48,12 @@ bash jobs/<name>/submit_job.sh
 It runs under `set -euo pipefail` up to the submission, and uses absolute paths, so it works from any directory.
 Every path in it is quoted for the shell: spaces, `&`, quotes or `$` in a path of the yaml do no harm.
 
-The job reads its input XML where `generate_jobs.py` wrote it, when it **starts**. So do not regenerate a job (with
-`--overwrite`) while it still waits in the queue, unless it should start with the new input. And a job that is run
-again overwrites its `.out` and `.log`; its earlier run logs stay.
+The job reads its input XML where `generate_jobs.py` wrote it, when it **starts**. With the default
+[job files](The-run_details-yaml.md#job-files), which carry the `{timestamp}` of their generation, generating the
+job again writes a new input XML (and scripts, `.out` and `.log`) next to the old one, so a job waiting in the queue
+keeps its input. With job files of the yaml without `{timestamp}`, do not regenerate a job (with `--overwrite`)
+while it still waits in the queue, unless it should start with the new input. Submitting the same generation of a
+job again overwrites its `.out` and `.log`; its earlier run logs stay.
 
 ## Submitting everything with `run_jobs.py`
 
@@ -56,6 +61,7 @@ again overwrites its `.out` and `.log`; its earlier run logs stay.
 fyn run run_jobs.py --yaml run_details/my_run.yaml
 fyn run run_jobs.py --yaml run_details/my_run.yaml --dry-run    # list the submit_job.sh it would run
 fyn run run_jobs.py --yaml run_details/my_run.yaml --analyze    # also plot the perambulators at the end of each job
+fyn run run_jobs.py --yaml run_details/my_run.yaml --timestamp 20261203_101010   # the jobs of that generation
 ```
 
 | Option | Effect |
@@ -63,14 +69,16 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml --analyze    # also plot the 
 | `--yaml FILE` | The yaml the jobs were generated from (same default as `generate_jobs.py`). |
 | `--dry-run` | Do the checks below and list the `submit_job.sh` scripts it would run, without submitting. |
 | `--cfg N`, `--cfg-range MIN MAX STEP` | As for `generate_jobs.py`: pass the same override you generated with. |
+| `--timestamp YYYYMMDD_HHMMSS` | Submit the jobs of the run of `generate_jobs.py` with this `{timestamp}` (it prints it, and the whole `run_jobs.py` command). Without it, the newest generation of each job is submitted. See [Which generation is submitted](#which-generation-is-submitted). |
 | `--analyze` | Every `perams` and `gen_perams` job ends, after its HDF5 conversion, with the [perambulator analysis](Perambulator-analysis.md): one PDF per perambulator file in `quda-laph-run/run_analysis/`, with the pion correlator and checks of the data. See [Submitting with the analysis](#submitting-with-the-analysis). |
 
 `run_jobs.py`:
 
 1. loads and checks the yaml, and resolves the config numbers, exactly as `generate_jobs.py` does;
-2. checks that **every** job has its `jobs/<name>/submit_job.sh`, and that it still leads to a file. If some are
-   missing, it lists all of them and stops before submitting anything, rather than submitting a partial batch; a
-   link whose target is gone (deleted, or purged from scratch) is listed with that target;
+2. picks the generation of every job ([below](#which-generation-is-submitted)), and checks that **every** job has
+   its `submit_job.sh` in that generation's folder, and that it still leads to a file. If some are missing, it lists
+   all of them and stops before submitting anything, rather than submitting a partial batch; a link whose target is
+   gone (deleted, or purged from scratch) is listed with that target;
 3. runs the submit script of every job with `bash`, config by config, and within a config in the order of the
    yaml's `jobs`. It stops at the first one that fails; the jobs submitted before stay submitted;
 4. prints the run directory and the run log of each job, from the lines the submit script printed (`RUN_DIR=…`,
@@ -90,6 +98,24 @@ a warning. Generate the jobs again to avoid all this.
 It does not look at the quda_laph build again, and it does not check whether the generated files are up to date:
 after changing the yaml, run `generate_jobs.py` again first. Running `run_jobs.py` twice submits every job twice.
 
+### Which generation is submitted
+
+Every run of `generate_jobs.py` links its jobs from folders of their own, `jobs/<name>_timestamp<timestamp>/`, so
+`jobs/` may hold several generations of a job: e.g. `perams_cfg2000_timestamp20261203_101010/` from a first
+production run, and `perams_cfg2000_timestamp20261210_093000/` from a second one that adds source times. Which one
+`run_jobs.py` submits:
+
+| Case | Submitted |
+| --- | --- |
+| `--timestamp <timestamp>` | the generation of that run of `generate_jobs.py`. A job without such a folder stops the batch before anything is submitted, with the generations the job does have. |
+| no `--timestamp` | the **newest** generation of each job, with a `Note:` naming the older ones, before anything is submitted. |
+| no `--timestamp`, and no timestamped folder of the job | `jobs/<name>/`, the folder of a job generated before the folders got the timestamp (with a `Note:`), so that those jobs are submitted as before. |
+
+`generate_jobs.py` ends by printing the `run_jobs.py` command with the `--timestamp` of its run: it submits exactly
+that batch, even if the jobs are generated again before. Without `--timestamp`, mind that the newest generation of a
+job is chosen by its name alone (`<name>` is the job's `name` or type, and the config number), whatever yaml it was
+generated from: check the `Note:` lines, or use `--dry-run` first.
+
 ### Submitting with the analysis
 
 `run_jobs.py` only submits: it cannot wait for a job to end. So `--analyze` does not run anything itself; it makes
@@ -100,9 +126,9 @@ conversion when the variable is 1. The analysis never changes the job's exit sta
 `Analysis` line in its Result block.
 
 Before it submits anything, `run_jobs.py --analyze` reads the SLURM script of each job (its link
-`jobs/<name>/in_job_<name>.sh`): it stops if a job converts to HDF5 but was generated before the analysis existed
-(generate the jobs again with `--overwrite`), and notes the `checks` and `merge` jobs, which have nothing to
-analyse. After each submission it prints where the PDFs of the job will be.
+`in_job_<name>.sh` in the job's folder): it stops if a job converts to HDF5 but was generated before the analysis
+existed (generate the jobs again), and notes the `checks` and `merge` jobs, which have nothing to analyse. After
+each submission it prints where the PDFs of the job will be.
 
 ## Dependent jobs
 
@@ -112,8 +138,8 @@ order, at the same time. With `example.yaml` as it is, the `checks` job (first i
 
 Jobs that read what other jobs write must therefore be submitted in stages:
 
-- **Submit by hand, in order.** `bash jobs/<name>/submit_job.sh` for the first stage (e.g. the `perams` jobs);
-  once they have finished, the same for the next stage (e.g. the `merge` job).
+- **Submit by hand, in order.** `bash jobs/<name>_timestamp<timestamp>/submit_job.sh` for the first stage (e.g.
+  the `perams` jobs); once they have finished, the same for the next stage (e.g. the `merge` job).
 - **Or add a dependency to a job that is still pending**, with SLURM itself:
 
   ```bash
@@ -124,15 +150,17 @@ Jobs that read what other jobs write must therefore be submitted in stages:
   uses `{date}` or `{timestamp}`, mind that each run of `generate_jobs.py` fills them in anew: stages generated at
   different times get different run directories (see
   [Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)). And give the jobs of the different
-  yamls different `name`s: the default [job files](The-run_details-yaml.md#job-files) are told apart by ensemble,
-  config number and job name only, so two yamls with an unnamed `perams` job of the same ensemble write the same
-  input XML, scripts, `.out` and `.log` (`generate_jobs.py` asks before it overwrites them).
+  yamls different `name`s: the default [job files](The-run_details-yaml.md#job-files) of different runs of
+  `generate_jobs.py` never collide (they carry its `{timestamp}`), but the folders in `jobs/` are told apart by job
+  name, config number and generation only, so without `--timestamp`, `run_jobs.py` would take the newest
+  `perams_cfg2000` of either yaml (see [Which generation is submitted](#which-generation-is-submitted)).
 
 The rules for each job type are on [Job types](Job-types.md#several-jobs-for-the-same-config).
 
 ## Submitting a single job by hand
 
-`bash jobs/<name>/submit_job.sh` gives the same job, and the same [run log](Run-logs.md), as `run_jobs.py`: the
+`bash jobs/<name>_timestamp<timestamp>/submit_job.sh` gives the same job, and the same [run log](Run-logs.md), as
+`run_jobs.py`: the
 submit script writes the header either way. Only a job submitted with `sbatch` directly, bypassing its submit
 script, gets a shorter header, written on the compute node when it starts (see
 [Run logs](Run-logs.md#jobs-without-a-submission-header)); it also needs its run directory to exist already.

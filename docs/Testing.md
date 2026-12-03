@@ -136,7 +136,7 @@ out, and only full-set computations, with and without selection keys) and both q
 (`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
 the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
 of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
-link in `jobs/<name>/`. The paths are filled in as `generate_jobs.py` does it. `full.yaml` gives the six
+link in `jobs/<name>_timestamp<timestamp>/`. The paths are filled in as `generate_jobs.py` does it. `full.yaml` gives the six
 [job files](The-run_details-yaml.md#job-files) so that they reproduce the layout of the time before they had their
 own paths, `edge.yaml` gives them with characters the shell treats specially, and `production.yaml` leaves some out
 (their defaults) and spells others out. `checks` and `merge` jobs are rendered for `develop` only, since only it
@@ -214,8 +214,10 @@ The rules about paths of `scripts/path_policy.py` (see
   cannot be created;
 - the shell quoting of the folders the submit script creates, and the `RUN_DIR=` line `run_jobs.py` reads;
 - `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
-  normal run (files at their yaml paths, links in `jobs/<name>/`), the single overwrite question (and that a link is
-  never written through), old `jobs/<name>/` folders, a dry run, shared job files, a missing gauge configuration, a
+  normal run (files at their yaml paths, links in `jobs/<name>_timestamp<timestamp>/`), a later run that keeps the
+  files of an earlier one (and `run_jobs.py` choosing between the two), the single overwrite question (and that a
+  link is never written through), old `jobs/<name>/` folders left alone, a dry run, shared job files, a missing
+  gauge configuration, a
   production run, a quda_laph build that cannot save the LapH eigenvalues (jobs without them and a warning,
   or a refusal in production), and the momenta of the current (printed with their number, written into the XML
   and the manifest; with a build from before commit `5bec64d`, a refusal for q²max > 0 and in production, and a

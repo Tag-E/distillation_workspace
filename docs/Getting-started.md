@@ -114,7 +114,8 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml                  # submit the
 
 `generate_jobs.py` checks the whole yaml, and that the installed quda_laph can run every job type in it, before it
 writes anything. For every config number and every job it writes the quda_laph input XML, the SLURM job script
-and a submit script, by default under the home folder, and links them from a folder `jobs/<name>/` (see
+and a submit script, by default under the home folder, and links them from a folder
+`jobs/<name>_timestamp<timestamp>/`, one per job and run of `generate_jobs.py` (see
 [Generating jobs](Generating-jobs.md)). `run_jobs.py` runs every submit script, which makes the run directory on
 scratch, submits the job script and writes the job's run log (see [Submitting jobs](Submitting-jobs.md)).
 
@@ -125,14 +126,15 @@ scratch, submits the job script and writes the job's run log (see [Submitting jo
 ## 8. Find the results
 
 Every file of a job is written once, where the yaml's [job files](The-run_details-yaml.md#job-files) say. With the
-defaults (`{job}` is the job's `name`, or its type):
+defaults (`{job}` is the job's `name`, or its type; `{timestamp}` is the moment `generate_jobs.py` ran, so that
+each run of it gets job files of its own and never overwrites those of an earlier run):
 
 | What | Where (default) |
 | --- | --- |
 | quda_laph's output files (smeared fields, perambulators, …) | where the yaml's paths point: with the paths of `example.yaml` (and in [production](The-run_details-yaml.md#production-mode)), `{homefolder}/binary_data/{ensemble_name}/<kind>/cfg{cfg}/…`; a relative path is inside the run directory of the config, `<output_dir>/cfg<NNNN>/` |
-| the input XML the job read | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
-| the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_submit_script.sh` |
-| SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
-| quda_laph's own stdout and stderr | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
-| a summary of the job, with every path of it (submission, nodes, duration, status, `sacct`) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_<timestamp>_jobid_<jobid>.log`, with a copy in `quda-laph-run/run_logs/` (see [Run logs](Run-logs.md)) |
+| the input XML the job read | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml` |
+| the SLURM job script and the submit script | `{homefolder}/slurm_job/…/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh`, `{homefolder}/submit_script/…/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh` |
+| SLURM's output of the job script | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out` |
+| quda_laph's own stdout and stderr | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log` |
+| a summary of the job, with every path of it (submission, nodes, duration, status, `sacct`) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}_time_<submission time>_jobid_<jobid>.log`, with a copy in `quda-laph-run/run_logs/` (see [Run logs](Run-logs.md)) |
 | the run log of the job submitted last (a copy) | `quda-laph-run/most_recent_run_log.log` |

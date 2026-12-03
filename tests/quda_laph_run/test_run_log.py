@@ -61,6 +61,9 @@ from scripts import h5_manifest, path_policy, render, repo_paths, schema  # noqa
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
+# The folder in jobs/ of full.yaml's perams job for config 2000, generated at GENERATED_AT: the job's name and the
+# generation's {timestamp}, as generate_jobs.py names it (it also names the work directory of the HDF5 conversion).
+JOB_FOLDER = schema.job_folder_name("perams_cfg2000", path_policy.clock_values(GENERATED_AT)["timestamp"])
 RUN_LOG_SH = RUN_PACKAGE_DIR / "scripts" / "run_log.sh"
 PERAM_ANALYSIS_SH = RUN_PACKAGE_DIR / "scripts" / "peram_analysis.sh"
 
@@ -137,6 +140,7 @@ class SubmitScriptRunLogTest(TempFolderTest):
                 generated_at=GENERATED_AT,
                 run_dir=self.tmp / "runs" / "cfg2000",
                 run_package_dir=self.package,
+                job_folder=JOB_FOLDER,
             )
         )
 
@@ -461,6 +465,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
                 job_files=self.job_files,
                 run_package_dir=self.package,
                 h5_manifest=None,
+                job_folder=JOB_FOLDER,
             )
         )
         # The folders the submit script makes before sbatch: the job script writes quda_laph's log into the first.
@@ -558,7 +563,7 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
             render.render_slurm_script(
                 self.resolved.job, self.resolved.config["cluster"], "perams_cfg2000", 2000, "develop", self.repo,
                 self.exec_path, self.run_dir, self.tmp / "run.yaml", job_files=self.job_files,
-                run_package_dir=self.package, h5_manifest=manifest,
+                run_package_dir=self.package, h5_manifest=manifest, job_folder=JOB_FOLDER,
             )
         )  # fmt: skip
 
@@ -583,7 +588,7 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
         self.assertEqual((self.bin / "module_calls").read_text(), "module load matplotlib\n")
         self.assertEqual((self.bin / "python3_args").read_text().splitlines(), [
             "-B", str(self.repo / "quda-laph-run" / "analyze_perambulators.py"),
-            "--manifest", str(self.run_dir / "h5_conversion" / "perams_cfg2000" / "manifest.json"),
+            "--manifest", str(self.run_dir / "h5_conversion" / JOB_FOLDER / "manifest.json"),
             "--jobid", "777", "--output-dir", str(self.repo / "quda-laph-run" / "run_analysis"),
             "--run-log", str(self.run_log()),
         ])  # fmt: skip
@@ -618,7 +623,8 @@ class RunJobsTest(TempFolderTest):
         config["jobs"] = [config["jobs"][1]]  # only the perams job: one submission per config
         self.yaml_path = self.tmp / "run.yaml"
         self.yaml_path.write_text(yaml.safe_dump(config))
-        self.submit_script = self.package / "jobs" / "perams_cfg2000" / "submit_job.sh"
+        # The job's folder as generate_jobs.py makes it: one per generation, jobs/<name>_timestamp<timestamp>/.
+        self.submit_script = self.package / "jobs" / JOB_FOLDER / "submit_job.sh"
         self.submit_script.parent.mkdir(parents=True)
 
     def run_main(self, submit_output: str, *options: str):
@@ -678,6 +684,91 @@ class RunJobsTest(TempFolderTest):
         self.assertEqual(commands, [])  # nothing is submitted
         self.assertIn("The submit scripts of the following jobs no longer exist (their links point nowhere):", stderr)
         self.assertIn(f"perams_cfg2000: {self.submit_script} -> {self.tmp / 'purged' / 'submit.sh'}", stderr)
+
+    # --- Which generation of a job is submitted (jobs/<name>_timestamp<timestamp>/) ---
+
+    def make_generation(self, folder: str) -> Path:
+        """Create jobs/<folder>/submit_job.sh, standing in for the submit script of a generated job; return it."""
+        script = self.package / "jobs" / folder / "submit_job.sh"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("# stands in for a generated submit script\n")
+        return script
+
+    def test_the_newest_generation_is_submitted(self):
+        self.submit_script.write_text("# stands in for a generated submit script\n")  # JOB_FOLDER: 20260101_123045
+        self.make_generation("perams_cfg2000_timestamp20251231_235959")  # an older generation
+        self.make_generation("perams_cfg2000")  # a folder of older code (before the timestamp)
+        self.make_generation("perams_cfg20000_timestamp20270101_000000")  # another job (config 20000), newer
+        stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertIsNone(status, stderr)
+        self.assertEqual(commands, [["bash", str(self.submit_script)]])
+        self.assertIn("Note: perams_cfg2000: submitting its newest generation, 20260101_123045; jobs/ also holds 1 "
+                      "older one(s) (20251231_235959) - pick one with --timestamp\n", stdout)  # fmt: skip
+        self.assertIn(f"--- Submitting perams_cfg2000 (jobs/{JOB_FOLDER}/) ---\n", stdout)
+
+    def test_timestamp_picks_a_generation(self):
+        self.submit_script.write_text("# stands in for a generated submit script\n")
+        older = self.make_generation("perams_cfg2000_timestamp20251231_235959")
+        stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--timestamp", "20251231_235959")
+        self.assertIsNone(status, stderr)
+        self.assertEqual(commands, [["bash", str(older)]])
+        self.assertNotIn("Note:", stdout)  # the generation was asked for: nothing to explain
+
+    def test_a_missing_generation_stops_the_batch(self):
+        self.submit_script.write_text("# stands in for a generated submit script\n")
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--timestamp", "20250101_000000")
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])  # nothing is submitted
+        self.assertIn("The following jobs have not been generated at 20250101_000000 (missing "
+                      "jobs/<name>_timestamp20250101_000000/submit_job.sh):", stderr)  # fmt: skip
+        # The generations the job does have, to correct a wrong timestamp with.
+        self.assertIn("  - perams_cfg2000 (its generations in jobs/: 20260101_123045)\n", stderr)
+        self.assertIn("(with the --timestamp it prints)", stderr)
+
+    def test_a_malformed_timestamp_is_refused(self):
+        # Not YYYYMMDD_HHMMSS, or no real date and time (month 13): argparse's usage error (exit status 2).
+        for value in ("2026-01-01", "20260101", "20261301_000000", "20260101_123045x", "20260101_1230456"):
+            with self.subTest(value=value):
+                _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--timestamp", value)
+                self.assertEqual(status, 2)
+                self.assertEqual(commands, [])
+                self.assertIn("is not a timestamp YYYYMMDD_HHMMSS", stderr)
+
+    def test_jobs_of_older_code_are_still_submitted(self):
+        # A job generated before the job folders got the timestamp has its links in jobs/<name>/: without a
+        # timestamped folder of the job, that one is submitted, with a note.
+        self.submit_script.parent.rmdir()
+        old = self.make_generation("perams_cfg2000")
+        stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertIsNone(status, stderr)
+        self.assertEqual(commands, [["bash", str(old)]])
+        self.assertIn("Note: perams_cfg2000: submitting jobs/perams_cfg2000/, generated before the job folders got "
+                      "the timestamp of their generation\n", stdout)  # fmt: skip
+        # It has no timestamp, so --timestamp never picks it.
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--timestamp", "20260101_123045")
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])
+        self.assertIn("  - perams_cfg2000 (its generations in jobs/: none)\n", stderr)
+
+    def test_jobs_that_were_never_generated(self):
+        # The newest generation's folder exists, but without its submit script (e.g. an interrupted generation): it
+        # is named, and nothing is submitted - not even an older generation, which might not be the one meant.
+        self.make_generation("perams_cfg2000_timestamp20251231_235959")
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])
+        self.assertIn(f"  - perams_cfg2000 (its newest folder, jobs/{JOB_FOLDER}/, has no submit_job.sh)\n", stderr)
+        # No folder of the job at all.
+        self.submit_script.parent.rmdir()
+        for older in (self.package / "jobs").glob("perams_cfg2000_*"):
+            (older / "submit_job.sh").unlink()
+            older.rmdir()
+        _, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT)
+        self.assertEqual(status, 1)
+        self.assertEqual(commands, [])
+        self.assertIn("The following jobs have not been generated yet (missing jobs/<name>_timestamp<timestamp>/"
+                      "submit_job.sh, and no jobs/<name>/submit_job.sh of older code either):", stderr)  # fmt: skip
+        self.assertIn("  - perams_cfg2000\n", stderr)
 
     # --- --analyze (docs/Perambulator-analysis.md) ---
 

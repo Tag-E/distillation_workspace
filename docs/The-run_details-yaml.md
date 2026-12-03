@@ -99,9 +99,11 @@ The job and directory names use the padded config number (`cfg0042`) instead, se
 [Generating jobs](Generating-jobs.md#names-of-the-generated-files).
 
 `{date}` and `{timestamp}` are taken **once**, when `generate_jobs.py` starts: every job of the batch gets the same
-value, and the script prints it (`Generation time: …`). Running `generate_jobs.py` again, e.g. with `--overwrite`,
-gives new values. So jobs that must find each other's files through such a path, e.g. the jobs of one config that
-share the run directory when `output_dir` contains `{date}`, have to be generated together.
+value, and the script prints it (`Generation time: …`). Running `generate_jobs.py` again gives new values. That
+is what keeps the runs apart: the default [job files](#job-files) and the job folders in `jobs/` carry the
+`{timestamp}`, so each run of `generate_jobs.py` gets its own. It also means that jobs that must find each other's
+files through such a path, e.g. the jobs of one config that share the run directory when `output_dir` contains
+`{date}`, have to be generated together.
 
 Where they may be used:
 
@@ -209,26 +211,32 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 
 Six optional keys of `paths` say where the files of each job go. Each is filled in once per config number and job,
 and the file is written **once**, at that place: nothing is copied. Left out, a key gets its default, which is
-also the only value allowed in [production mode](#production-mode):
+also the only value allowed in [production mode](#production-mode). The defaults name each file after its config
+number, its job **and the `{timestamp}` of the run of `generate_jobs.py` that wrote it** (all but the run-log stub):
+generating the jobs of a config again later, e.g. to add source times to a perambulator, gives new files next to
+the old ones, and never overwrites the input XML, scripts and logs of an earlier run. They stay as the record of
+what each run computed, and when.
 
 | Key | The file | Written by | Default |
 | --- | --- | --- | --- |
-| `input_xml_file` | quda_laph's input XML | `generate_jobs.py` | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
-| `submit_script_file` | the submit script (see [Submitting jobs](Submitting-jobs.md#what-the-submit-script-does)) | `generate_jobs.py` | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
-| `slurm_job_file` | the SLURM job script | `generate_jobs.py` | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
-| `slurm_out_file` | SLURM's output of the job script (`#SBATCH --output`) | SLURM, when the job runs | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
-| `quda_laph_log_file` | quda_laph's own stdout and stderr | `srun`, when the job runs | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
+| `input_xml_file` | quda_laph's input XML | `generate_jobs.py` | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml` |
+| `submit_script_file` | the submit script (see [Submitting jobs](Submitting-jobs.md#what-the-submit-script-does)) | `generate_jobs.py` | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh` |
+| `slurm_job_file` | the SLURM job script | `generate_jobs.py` | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh` |
+| `slurm_out_file` | SLURM's output of the job script (`#SBATCH --output`) | SLURM, when the job runs | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out` |
+| `quda_laph_log_file` | quda_laph's own stdout and stderr | `srun`, when the job runs | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log` |
 | `run_log_stub` | the stub of the [run logs](Run-logs.md): each one is `<stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log` | the submit script | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
 
-For example, the default input XML of the `perams` job of config 2000 of ensemble `A653` is
-`{homefolder}/input_xml/A653/cfg2000_perams_input_xml.xml`, and its run log
-`{homefolder}/run_logs/A653/cfg2000_time_20261116_143005_jobid_1234567.log`. `{cfg}` is not padded here, as
-everywhere in the paths.
+For example, the default input XML of the `perams` job of config 2000 of ensemble `A653`, generated on
+16 November 2026 at 14:25:10, is `{homefolder}/input_xml/A653/cfg2000_perams_timestamp20261116_142510_input_xml.xml`,
+and its run log `{homefolder}/run_logs/A653/cfg2000_time_20261116_143005_jobid_1234567.log`. `{cfg}` is not padded
+here, as everywhere in the paths. The run logs need no `{timestamp}`: their names hold the time of submission and
+the SLURM job id, so they are never overwritten, and each one records the `{timestamp}` of its generation (see
+[Run logs](Run-logs.md)).
 
-`generate_jobs.py` also links the first three from `jobs/<name>/`, under the names they had there before:
-`in_params_<type>_cfg<NNNN>.xml`, `in_job_<name>.sh` and `submit_job.sh` (see
-[Generating jobs](Generating-jobs.md#names-of-the-generated-files)). The run logs are copied to
-`quda-laph-run/run_logs/` and `quda-laph-run/most_recent_run_log.log` (see
+`generate_jobs.py` also links the first three from `jobs/<name>_timestamp<timestamp>/` (one folder per job and run
+of `generate_jobs.py`), under the names they had in `jobs/<name>/` before: `in_params_<type>_cfg<NNNN>.xml`,
+`in_job_<name>.sh` and `submit_job.sh` (see [Generating jobs](Generating-jobs.md#names-of-the-generated-files)).
+The run logs are copied to `quda-laph-run/run_logs/` and `quda-laph-run/most_recent_run_log.log` (see
 [Run logs](Run-logs.md#where-the-run-logs-are)).
 
 The rules:
@@ -238,13 +246,18 @@ The rules:
 - **One file per job.** Keep `{cfg}` and `{job}` in the five files (as the defaults do), or several jobs would
   write the same file. `generate_jobs.py` stops, before writing anything, if two jobs (or two keys of one job)
   give the same file. The jobs of a config may share `run_log_stub`, since the job id keeps their run logs apart.
+- **One file per run of `generate_jobs.py`.** Keep `{timestamp}` in the five files too (as the defaults do, and
+  as production requires): it is the same for every job of a batch, but differs from one run of `generate_jobs.py`
+  to the next, so that a later run never overwrites the files of an earlier one. Without it, `generate_jobs.py`
+  asks before it overwrites the files of an earlier run (or does so with `--overwrite`).
 - **`slurm_out_file`** may not contain whitespace, `%` or `\`, also not through `{homefolder}`: it is written
   unquoted into the `#SBATCH --output=` line, where `%` starts one of SLURM's file-name patterns (`%j`, …). The
   other five may hold any character: the scripts quote them.
-- **Re-running a job overwrites its `.out` and `.log`**, since their names stay the same. Every run keeps its own
-  run log, though, named by its job id. And since the job reads its input XML where `generate_jobs.py` wrote it,
-  regenerating a job that is still waiting in the queue changes the input it will start with (`generate_jobs.py`
-  asks before it overwrites an existing file).
+- **Submitting the same generation of a job again overwrites its `.out` and `.log`**, since their names stay the
+  same (a new run of `generate_jobs.py` gives new names). Every submission keeps its own run log, though, named by
+  its job id. And since the job reads its input XML where `generate_jobs.py` wrote it, regenerating a job into the
+  same files (paths without `{timestamp}`) while it still waits in the queue changes the input it will start with
+  (`generate_jobs.py` asks before it overwrites an existing file).
 
 ### HDF5 output files
 
@@ -312,17 +325,19 @@ is.
 | `paths.h5_eigenvalues_file` (the eigenvalues in HDF5) | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.h5_perambulators_file` (the perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `paths.h5_gen_perambulators_file` (the generalized perambulators in HDF5) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
-| `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml` |
-| `paths.submit_script_file` (the submit script) | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh` |
-| `paths.slurm_job_file` (the SLURM job script) | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh` |
-| `paths.slurm_out_file` (SLURM's output) | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out` |
-| `paths.quda_laph_log_file` (quda_laph's output) | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log` |
+| `paths.input_xml_file` (the input XML) | `{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml` |
+| `paths.submit_script_file` (the submit script) | `{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh` |
+| `paths.slurm_job_file` (the SLURM job script) | `{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh` |
+| `paths.slurm_out_file` (SLURM's output) | `{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out` |
+| `paths.quda_laph_log_file` (quda_laph's output) | `{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log` |
 | `paths.run_log_stub` (the run logs) | `{homefolder}/run_logs/{ensemble_name}/cfg{cfg}` |
 
 The four `h5_*` paths ([HDF5 output files](#hdf5-output-files)), the last six, the [job files](#job-files), and the
 `laph_eigenvalues_file_name` of the jobs have these same paths as their defaults: leave them out of a production
 yaml, and they are right. The other keys have no default, in production or not: write them out, as
-`run_details/example.yaml` does. The same table is the
+`run_details/example.yaml` does. A production yaml that spells out the job files as they were before they got the
+`{timestamp}` (`…/cfg{cfg}_{job}_input_xml.xml`) is refused, with the expected path in the message: add
+`_timestamp{timestamp}` after `{job}`, as above, or delete those lines. The same table is the
 comment at the top of `run_details/example.yaml`. Together, a production home folder looks like this (for ensemble
 `A653`, the `perams` job of config 2000 with source time 12, and a `gen_perams` job with the pair 0 → 12):
 
@@ -340,13 +355,18 @@ comment at the top of `run_details/example.yaml`. Together, a production home fo
 │   ├── perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
 │   └── gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5
 ├── run_folders/A653/cfg2000/            the run directory: the jobs' working directory
-├── input_xml/A653/cfg2000_perams_input_xml.xml
-├── submit_script/A653/cfg2000_perams_submit_script.sh
-├── slurm_job/A653/cfg2000_perams_slurm_job.sh
-├── slurm_out/A653/cfg2000_perams_slurm_out.out
-├── quda_laph_log/A653/cfg2000_perams_quda_laph_log.log
+├── input_xml/A653/cfg2000_perams_timestamp<YYYYmmdd_HHMMSS>_input_xml.xml
+├── submit_script/A653/cfg2000_perams_timestamp<YYYYmmdd_HHMMSS>_submit_script.sh
+├── slurm_job/A653/cfg2000_perams_timestamp<YYYYmmdd_HHMMSS>_slurm_job.sh
+├── slurm_out/A653/cfg2000_perams_timestamp<YYYYmmdd_HHMMSS>_slurm_out.out
+├── quda_laph_log/A653/cfg2000_perams_timestamp<YYYYmmdd_HHMMSS>_quda_laph_log.log
 └── run_logs/A653/cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
 ```
+
+The job files (input XML, scripts, `.out`, `.log`) come once per job and run of `generate_jobs.py`, named after its
+`{timestamp}`: a second production run on config 2000 adds a second set next to the first. The run logs come once
+per submission (the time of submission and the job id). The data has neither: it is found in the same place,
+whichever run computed it.
 
 Where the parameters go follows one rule: the **path** names every parameter that needs inversions of its own,
 the **file** holds everything one such batch of inversions yields. The path has the ensemble, the config number,
@@ -539,7 +559,7 @@ A non-empty list of job templates. Each is applied to every config number.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | `perams`, `checks`, `merge` or `gen_perams`: see [Job types](Job-types.md) and [Generalized perambulators](Generalized-perambulators.md). |
-| `name` | no | Name of the job template; the default is the `type`. The job's folder `jobs/<name>_cfg<NNNN>/` and its SLURM job name are named after it, and it is the `{job}` of the [job files](#job-files) (so it must be a plain folder name of letters, digits, `_`, `.` and `-` while a job file uses `{job}`, as the defaults do). Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
+| `name` | no | Name of the job template; the default is the `type`. The job's folders `jobs/<name>_cfg<NNNN>_timestamp<timestamp>/` (one per run of `generate_jobs.py`) and its SLURM job name are named after it, and it is the `{job}` of the [job files](#job-files) (so it must be a plain folder name of letters, digits, `_`, `.` and `-` while a job file uses `{job}`, as the defaults do). Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
 | `slurm` | yes | The resources of the job (below). |
 | type-specific keys | | the task blocks of each job type |
 

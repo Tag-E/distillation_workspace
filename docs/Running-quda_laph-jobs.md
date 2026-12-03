@@ -10,14 +10,16 @@ instead of in hand-edited XML inputs and shell scripts.
 run_details/my_run.yaml
         │  fyn run generate_jobs.py --yaml run_details/my_run.yaml
         ▼
-{homefolder}/                        the files of every job, once each (paths of the yaml, defaults shown):
-    input_xml/<ensemble>/cfg<cfg>_<job>_input_xml.xml           the quda_laph input
-    slurm_job/<ensemble>/cfg<cfg>_<job>_slurm_job.sh            the SLURM job script
-    submit_script/<ensemble>/cfg<cfg>_<job>_submit_script.sh    makes the run directory, runs sbatch,
-                                                                writes the run log
-jobs/<name>/                          links to those three: in_params_<type>_cfg<NNNN>.xml,
+{homefolder}/                        the files of every job, once each (paths of the yaml, defaults shown;
+                                     <timestamp>: when generate_jobs.py ran, so each run gets its own):
+    input_xml/<ensemble>/cfg<cfg>_<job>_timestamp<timestamp>_input_xml.xml          the quda_laph input
+    slurm_job/<ensemble>/cfg<cfg>_<job>_timestamp<timestamp>_slurm_job.sh           the SLURM job script
+    submit_script/<ensemble>/cfg<cfg>_<job>_timestamp<timestamp>_submit_script.sh   makes the run directory,
+                                                                                     runs sbatch, writes the run log
+jobs/<name>_timestamp<timestamp>/     links to those three: in_params_<type>_cfg<NNNN>.xml,
                                       in_job_<name>.sh, submit_job.sh
-        │  fyn run run_jobs.py --yaml run_details/my_run.yaml   (or: bash jobs/<name>/submit_job.sh)
+        │  fyn run run_jobs.py --yaml run_details/my_run.yaml --timestamp <timestamp>
+        │  (or: bash jobs/<name>_timestamp<timestamp>/submit_job.sh)
         ▼
 <output_dir>/cfg<NNNN>/               the run directory on scratch, where the job runs
 {homefolder}/binary_data/…            quda_laph's output files (with the paths of example.yaml)
@@ -40,7 +42,7 @@ not look at the build again.
 
 | Path | Content | In git |
 | --- | --- | --- |
-| `generate_jobs.py` | reads a yaml, writes the files of every job (and links them from `jobs/<name>/`) | yes |
+| `generate_jobs.py` | reads a yaml, writes the files of every job (and links them from `jobs/<name>_timestamp<timestamp>/`) | yes |
 | `run_jobs.py` | submits every job generated for a yaml | yes |
 | `analyze_perambulators.py`, `scripts/peram_analysis.sh` | the [perambulator analysis](Perambulator-analysis.md): plots of the pion correlator of each perambulator file, by hand or at the end of a job | yes |
 | `scripts/schema.py` | loading and validation of the yaml, names of the generated files | yes |

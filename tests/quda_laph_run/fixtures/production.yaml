@@ -43,8 +43,8 @@ paths:
   output_dir: "{homefolder}/run_folders/{ensemble_name}/"
   cfg_range: {min: 100, max: 108, step: 4}   # -> 100, 104
   # submit_script_file, slurm_job_file and quda_laph_log_file are left out: their defaults are used.
-  input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_input_xml.xml"
-  slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out"
+  input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml"
+  slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
   # The HDF5 output paths (no h5_conversion key: it is on, as production requires): three left out (defaults), one
   # spelled out in full (also the ensemble A653 and the flavor ud) - accepted, since it is the production layout's

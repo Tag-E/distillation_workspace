@@ -27,7 +27,9 @@ and everything the tools do with paths goes through it:
     They are written once, at that place: generate_jobs.py writes the first three there, SLURM and srun write the
     .out and the .log there, and the submit script starts the run log there. A key that is left out gets its
     PRODUCTION_LAYOUT entry as its default (PathField.value), so a yaml without them follows the production layout.
-    They must be absolute, since generate_jobs.py writes them before the run directory exists.
+    They must be absolute, since generate_jobs.py writes them before the run directory exists. The defaults hold
+    {timestamp} (all but the run-log stub), so that each run of generate_jobs.py gets files of its own and never
+    overwrites those of an earlier run (see the comment of PRODUCTION_LAYOUT).
 
   - **HDF5 output files.** With the yaml's top-level h5_conversion true (the default), every perams and gen_perams
     job converts its binary output to HDF5 when quda_laph is done (scripts/h5_convert.py, docs/H5-conversion.md).
@@ -89,7 +91,7 @@ from pathlib import Path
 #   {homefolder}/binary_data/<ensemble>/<kind>/cfg<cfg>/<name>[_<flavor>]_ens<ensemble>_cfg<cfg>...  binary data
 #   {homefolder}/h5_data/<ensemble>/<kind>/cfg<cfg>/[tsrc<t>/[tsnk<t>/]]<name>_...h5      its HDF5 conversion
 #   {homefolder}/run_folders/<ensemble>/cfg<NNNN>/                                        the run directories
-#   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_<kind>...                               the files of each job
+#   {homefolder}/<kind>/<ensemble>/cfg<cfg>_<job>_timestamp<timestamp>_<kind>...          the files of each job
 #
 # The rule that decides what goes into a path and what into a file: the PATH names every parameter that needs
 # inversions of its own - the ensemble, the config number, the quark flavor (another flavor is another Dirac
@@ -115,8 +117,9 @@ from pathlib import Path
 #
 # The templates use the placeholders listed in PLACEHOLDERS. The comparison is made after filling in {homefolder},
 # {account}, {userid}, {ensemble_name} and {flavor} and normalizing both sides (os.path.normpath: no doubled or
-# trailing "/"), with {cfg} kept as it is. So a yaml may write either "{homefolder}/binary_data/..." or the same
-# path spelled out in full, but must keep {cfg} exactly where the template has it.
+# trailing "/"), with {cfg}, {job}, {date} and {timestamp} kept as they are. So a yaml may write either
+# "{homefolder}/binary_data/..." or the same path spelled out in full, but must keep {cfg} (and, in the job files,
+# {job} and {timestamp}) exactly where the template has it.
 #
 # The entries of the six job files (input_xml ... run_log), of the four HDF5 outputs (h5_eigenvectors ...
 # h5_gen_perambulators) and of the LapH eigenvalue file (eigenvalues) are also their DEFAULTS, in production or not:
@@ -186,18 +189,32 @@ PRODUCTION_LAYOUT = {
         "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/"
         "gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
     ),
-    # The files of each job (one per config number and job, told apart by {cfg} and {job}), each kind in a folder
-    # of its own and one sub-folder per ensemble. Keys of `paths`: input_xml_file, submit_script_file,
-    # slurm_job_file, slurm_out_file, quda_laph_log_file and run_log_stub.
-    "input_xml": "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml",
-    "submit_script": "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh",
-    "slurm_job": "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh",
+    # The files of each job, each kind in a folder of its own and one sub-folder per ensemble. Keys of `paths`:
+    # input_xml_file, submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file and run_log_stub.
+    #
+    # There is one set of them per config number, job AND generation, told apart by {cfg}, {job} and {timestamp}:
+    #   - {cfg} and {job} keep the jobs of one batch apart (generate_jobs.py refuses a batch whose jobs would share a
+    #     file, see colliding_job_files());
+    #   - {timestamp} - the moment generate_jobs.py was started, the same for every job of a batch - keeps the
+    #     BATCHES apart. A production run that comes back to a config (e.g. the same perams job again, with more
+    #     source times) is generated at another time, so it gets new files instead of overwriting the input XML,
+    #     the scripts, the .out and the .log of the earlier run: every production run keeps its own record of what
+    #     it ran, and when. The data the jobs write (above) carries no {timestamp}, on purpose: the results of a
+    #     config must be found in the same place whichever run computed them.
+    # The run logs need no {timestamp}: their names hold the time of submission and the SLURM job id, so they are
+    # never overwritten anyway, and each one records the {timestamp} of its generation in its header.
+    "input_xml": "{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml",
+    "submit_script": "{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh",
+    "slurm_job": "{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh",
     # SLURM's output of the job script (#SBATCH --output).
-    "slurm_out": "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_slurm_out.out",
+    "slurm_out": "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out",
     # quda_laph's own stdout and stderr (the srun line of the job script redirects them here).
-    "quda_laph_log": "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_quda_laph_log.log",
+    "quda_laph_log": (
+        "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log"
+    ),
     # A STUB: each run log is <stub>_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log, e.g. cfg2000_time_..._jobid_42.log.
-    # It needs no {job}: the job id alone keeps the run logs of the jobs of a config apart.
+    # It needs no {job}: the job id alone keeps the run logs of the jobs of a config apart (and no {timestamp}, see
+    # above).
     "run_log": "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}",
 }
 
@@ -242,6 +259,10 @@ def h5_paths_active(config: dict) -> bool:
 # (scripts/run_log.py), so names built from either sort in time order.
 DATE_FORMAT = "%Y%m%d"
 TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
+# What a {timestamp} looks like as text: TIMESTAMP_FORMAT always writes 8 digits (the date), "_" and 6 digits (the
+# time). Used to read the timestamp back from a name, e.g. from the job folders jobs/<name>_timestamp<timestamp>/
+# (scripts/schema.py:job_folder_timestamp()) and from run_jobs.py's --timestamp option.
+TIMESTAMP_RE = re.compile(r"\d{8}_\d{6}")
 
 # Every placeholder a path may contain, mapped to what it is replaced by (used in error messages).
 PLACEHOLDERS = {
@@ -454,8 +475,10 @@ class FieldSpec:
 
 # The six keys of `paths` that say where the files of each job go. Each is resolved once per (config number, job),
 # so it may use {job} (and should use {cfg} and {job}, or the jobs would overwrite each other's files: see
-# colliding_job_files()). All are WRITE: generate_jobs.py writes the first three, SLURM and srun write the .out
-# and the .log when the job runs, and the submit script (or scripts/run_log.sh) starts the run log.
+# colliding_job_files()). Their defaults (PRODUCTION_LAYOUT) also use {timestamp}, the moment generate_jobs.py was
+# started, so that a later run of generate_jobs.py for the same config and job writes new files instead of
+# overwriting the earlier ones. All are WRITE: generate_jobs.py writes the first three, SLURM and srun write the
+# .out and the .log when the job runs, and the submit script (or scripts/run_log.sh) starts the run log.
 JOB_FILE_FIELDS = (
     # The quda_laph input XML of the job (srun ... -i <it>).
     FieldSpec("input_xml_file", "input_xml", WRITE, FILE, job_file=True),
@@ -866,7 +889,8 @@ class ResolvedJob:
     output_dir             paths.output_dir filled in, as written (relative to the current folder if relative); the
                            run directory is output_dir / schema.run_dir_name(cfg)
     job_files              the six job files, filled in: key of `paths` -> absolute path (e.g.
-                           "input_xml_file" -> "/p/scratch/.../input_xml/A653/cfg2000_perams_input_xml.xml");
+                           "input_xml_file" ->
+                           "/p/scratch/.../input_xml/A653/cfg2000_perams_timestamp20261203_101010_input_xml.xml");
                            "run_log_stub" maps to the stub, not to a file
     job_file_dirs          the folders of job_files: created by generate_jobs.py (and again by the submit script,
                            for those the job writes when it runs)

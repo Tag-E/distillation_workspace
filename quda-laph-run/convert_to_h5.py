@@ -14,7 +14,7 @@ docs/H5-conversion.md. Call it by hand to convert the output of a job again, e.g
 during the conversion:
 
     module load Python SciPy-bundle h5py                     # or any Python with numpy and h5py
-    python3 convert_to_h5.py run --manifest <run dir>/h5_conversion/<job name>/manifest.json
+    python3 convert_to_h5.py run --manifest <run dir>/h5_conversion/<job folder>/manifest.json
 
 (inside an salloc allocation, the work then runs as srun steps on its nodes; on a login node, as --workers local
 processes). Up-to-date HDF5 files are skipped; --force converts them again.

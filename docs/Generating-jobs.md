@@ -3,7 +3,10 @@
 `quda-laph-run/generate_jobs.py` reads a [run_details yaml](The-run_details-yaml.md) and writes, for every
 (config number × job template) pair, the three files needed to run that job: the input XML, the SLURM job script
 and the submit script. Each is written once, where the yaml's [job files](The-run_details-yaml.md#job-files) say
-(by default under the home folder), and linked from a folder `jobs/<name>/`.
+(by default under the home folder), and linked from a folder `jobs/<name>_timestamp<timestamp>/`. The
+`<timestamp>` is the moment `generate_jobs.py` was started (`YYYYMMDD_HHMMSS`, the `{timestamp}` of the yaml's
+paths): every run of the script gets files and folders of its own, so generating the jobs of a config again, e.g.
+to add source times to a perambulator, never overwrites the input XML, scripts and logs of an earlier run.
 
 ```bash
 cd quda-laph-run
@@ -45,25 +48,30 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 6. **Fills in the placeholders** of every path, for every (config number, job), checks that **no two jobs share a
    job file** (e.g. an input XML path without `{job}`: it lists the shared files and stops) and **that every
    absolute gauge configuration exists**. A missing one stops it, with the list of the missing files.
-7. **Looks for files of jobs generated (or run) before**: existing `jobs/<name>/` folders, and existing input XMLs,
-   scripts, `.out` and `.log` files at the paths of the jobs. If there are any, it lists them all and asks once,
-   `Overwrite them and continue? [y/N]`; any answer but `y` stops it, before anything is written. With
-   `--overwrite`, it does not ask; with `--dry-run`, it lists them.
+7. **Looks for files of jobs generated (or run) before**: existing job folders of this run
+   (`jobs/<name>_timestamp<timestamp>/`), and existing input XMLs, scripts, `.out` and `.log` files at the paths of
+   the jobs. If there are any, it lists them all and asks once, `Overwrite them and continue? [y/N]`; any answer
+   but `y` stops it, before anything is written. With `--overwrite`, it does not ask; with `--dry-run`, it lists
+   them. With the default job files, which hold the `{timestamp}` of the run, there are none (unless the script ran
+   twice within one second): the question only comes up for job files of the yaml without `{timestamp}`.
 8. **Renders every file** of every job (below), in memory.
 9. **Creates the folders** the jobs write into: `paths.output_dir`, the folders of the job files, and the folder of
    every absolute path a job writes to, printing `Created folder …` for each (see
    [Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). It warns about missing
    folders that a job only reads from. With `--dry-run`, it prints `Dry run: would create folder …` and
    `Dry run: would write …` instead, and stops here.
-10. **Writes the files** of every job at their paths, links them from `jobs/<name>/`, and prints the paths, the
-    command to submit each job and the `run_jobs.py` command to submit them all.
+10. **Writes the files** of every job at their paths, links them from `jobs/<name>_timestamp<timestamp>/`, and
+    prints the paths, the command to submit each job and the `run_jobs.py` command to submit them all (with
+    `--timestamp <timestamp>`, so that it submits exactly this batch, see
+    [Submitting jobs](Submitting-jobs.md#which-generation-is-submitted)).
 
 Steps 1 to 8 write nothing: a mistake anywhere in the yaml, a missing gauge configuration, a job type the build
 cannot run or a value the XML cannot hold never leaves a half-generated batch or stray folders behind.
 
 The script reads from the terminal at step 7. Without a terminal (e.g. in a batch script), pass `--overwrite`.
 Mind what overwriting means: a job reads its input XML when it **starts**, so a job of these that still waits in
-the queue would start with the new one; and running a job again overwrites its `.out` and `.log`.
+the queue would start with the new one; and running a job again overwrites its `.out` and `.log`. With the default
+job files, none of this happens: a new run of `generate_jobs.py` writes new files.
 
 ## Names of the generated files
 
@@ -73,16 +81,20 @@ The config number is zero-padded to at least 4 digits, so that `1`, `10`, `100` 
 stay unpadded, like the names of the real `.lime` files (see
 [Placeholders in paths](The-run_details-yaml.md#placeholders-in-paths)).
 
-| File | Written to (default) | Link in `jobs/<name>/` | Template |
-| --- | --- | --- | --- |
-| the quda_laph input | `paths.input_xml_file` (`{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_input_xml.xml`) | `in_params_<type>_cfg<NNNN>.xml` | `input_file.xml.jinja` |
-| the SLURM job script | `paths.slurm_job_file` (`{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_slurm_job.sh`) | `in_job_<name>.sh` | `slurm_job.sh.jinja` |
-| the submit script: makes the run directory, submits the job script, writes the run log | `paths.submit_script_file` (`{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_submit_script.sh`) | `submit_job.sh` | `submit_job.sh.jinja` (with `run_log_info.log.jinja`) |
+The job's folder in `jobs/` is `<name>_timestamp<timestamp>`, e.g. `jobs/perams_cfg2000_timestamp20261203_101010/`:
+one folder per job and run of `generate_jobs.py`. Folders of earlier runs, and the `jobs/<name>/` folders written
+before the folders got the timestamp, are left as they are.
 
-`{job}` is the job's name (its `name`, or its type). The files are written once, at their paths; `jobs/<name>/` only
-holds symbolic links to them, under the names the files had there before, so that `bash jobs/<name>/submit_job.sh`
-works as always. `--overwrite` replaces old links, and the real files that `jobs/<name>/` held before the job files
-had their own paths, by new links; it never writes through a link.
+| File | Written to (default) | Link in `jobs/<name>_timestamp<timestamp>/` | Template |
+| --- | --- | --- | --- |
+| the quda_laph input | `paths.input_xml_file` (`{homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml`) | `in_params_<type>_cfg<NNNN>.xml` | `input_file.xml.jinja` |
+| the SLURM job script | `paths.slurm_job_file` (`{homefolder}/slurm_job/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_job.sh`) | `in_job_<name>.sh` | `slurm_job.sh.jinja` |
+| the submit script: makes the run directory, submits the job script, writes the run log | `paths.submit_script_file` (`{homefolder}/submit_script/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_submit_script.sh`) | `submit_job.sh` | `submit_job.sh.jinja` (with `run_log_info.log.jinja`) |
+
+`{job}` is the job's name (its `name`, or its type), `{timestamp}` the moment `generate_jobs.py` was started. The
+files are written once, at their paths; the job's folder only holds symbolic links to them, under the names the
+files had in `jobs/<name>/` before, so that `bash jobs/<name>_timestamp<timestamp>/submit_job.sh` submits the job.
+`--overwrite` replaces old links (and real files) in the job's folder by new links; it never writes through a link.
 
 [Templates](Templates.md) explains how each file is built from its template.
 

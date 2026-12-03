@@ -10,7 +10,7 @@
 #
 # The switch is the environment variable QUDA_LAPH_RUN_ANALYZE. run_jobs.py sets it to 1 with --analyze (to 0
 # without) when it runs the job's submit script, and sbatch hands the environment of the submission on to the job
-# (SLURM's default, --export=ALL). By hand: QUDA_LAPH_RUN_ANALYZE=1 bash jobs/<name>/submit_job.sh.
+# (SLURM's default, --export=ALL). By hand: QUDA_LAPH_RUN_ANALYZE=1 bash jobs/<name>_timestamp<timestamp>/submit_job.sh.
 #
 # It sets these global variables, which scripts/run_log.sh's finalize_run_log() uses for the Result block of the run
 # log:

@@ -253,7 +253,10 @@ def run_dir_name(cfg: int) -> str:
 
 
 def xml_filename(job: dict, cfg: int) -> str:
-    """Return the name of the link to `job`'s quda_laph input XML in jobs/<name>/, for config `cfg`.
+    """Return the name of the link to `job`'s quda_laph input XML in its job folder, for config `cfg`.
+
+    The job folder is jobs/<name>_timestamp<timestamp>/ (job_folder_name()), or jobs/<name>/ for jobs generated
+    before the folders got the timestamp.
 
     E.g. "in_params_perams_cfg2000.xml": built from the job's type, not its name. The input XML itself is
     written at paths.input_xml_file; this was its name before the job files had their own paths, and still
@@ -263,7 +266,7 @@ def xml_filename(job: dict, cfg: int) -> str:
 
 
 def sh_filename(name: str) -> str:
-    """Return the name of the link to the SLURM job script of the job `name` in jobs/<name>/.
+    """Return the name of the link to the SLURM job script of the job `name` in its job folder (see xml_filename()).
 
     The script itself is written at paths.slurm_job_file (as for xml_filename()).
 
@@ -1667,10 +1670,52 @@ def _template_key(job: dict) -> str:
 def resolve_job_dir_name(job: dict, cfg: int) -> str:
     """Return the job's resolved name for config `cfg`: "<name or type>_cfgNNNN".
 
-    It names the job's folder jobs/<name>/, its script, .out and .log files (sh_filename()
-    etc.), and is the default SLURM job name.
+    It is the default SLURM job name and the name the run log gives the job, it names the link to
+    the job's SLURM script (sh_filename()), and - followed by the {timestamp} of the run of
+    generate_jobs.py that wrote the job - the job's folder jobs/<name>_timestamp<timestamp>/
+    (job_folder_name()). Jobs generated before the folders got that timestamp have their links in
+    jobs/<name>/, and the .out and .log of older code still use it (out_filename() etc.).
     """
     return f"{_template_key(job)}_cfg{padded_cfg(cfg)}"
+
+
+# What joins a job's resolved name and the {timestamp} of its generation in the name of its folder in jobs/.
+JOB_FOLDER_TIMESTAMP_SEPARATOR = "_timestamp"
+
+
+def job_folder_name(name: str, timestamp: str) -> str:
+    """Return the name of the folder in jobs/ that holds the links to the files of ONE generation of a job.
+
+    `name` is the job's resolved name (resolve_job_dir_name(), e.g. "perams_cfg2000") and `timestamp` the
+    {timestamp} of the run of generate_jobs.py that wrote the job (path_policy.clock_values(), e.g.
+    "20261203_101010"), which gives e.g. "perams_cfg2000_timestamp20261203_101010".
+
+    Every run of generate_jobs.py therefore gets folders of its own, just as its job files get paths of their own
+    (the {timestamp} in the job-file defaults of path_policy.PRODUCTION_LAYOUT): generating a job again, e.g. to
+    compute more source times on a config, never replaces the links of an earlier run, which stay as a record of
+    what that run submitted. The same name is used for the work folder of the job's HDF5 conversion
+    (render.h5_work_dir()), for the same reason. run_jobs.py finds the generations of a job with
+    job_folder_timestamp().
+    """
+    return f"{name}{JOB_FOLDER_TIMESTAMP_SEPARATOR}{timestamp}"
+
+
+def job_folder_timestamp(folder_name: str, name: str):
+    """Return the {timestamp} in `folder_name` if it is the folder of a generation of the job `name`, else None.
+
+    The inverse of job_folder_name(): job_folder_timestamp("perams_cfg2000_timestamp20261203_101010",
+    "perams_cfg2000") is "20261203_101010". Anything else gives None: the folder of another job (also one whose
+    name merely starts the same, e.g. "perams_cfg20000_timestamp..." for "perams_cfg2000", since the separator
+    must follow `name` directly), a folder of the time before the timestamp (plain "perams_cfg2000"), or a
+    timestamp that is not of the form path_policy.TIMESTAMP_RE. Plain string comparisons, so characters that mean
+    something in a glob or a regular expression (e.g. "[" in a job's name) are taken literally.
+    """
+    prefix = name + JOB_FOLDER_TIMESTAMP_SEPARATOR
+    if not folder_name.startswith(prefix):
+        return None
+    timestamp = folder_name[len(prefix) :]
+    # fullmatch(): the whole rest of the name must be the timestamp, nothing before or after it.
+    return timestamp if path_policy.TIMESTAMP_RE.fullmatch(timestamp) else None
 
 
 def check_unique_job_names(jobs, yaml_path: Path) -> None:

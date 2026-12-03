@@ -34,9 +34,18 @@ at once.
 
 Each file is written ONCE, where the yaml's paths.input_xml_file, paths.slurm_job_file and
 paths.submit_script_file say - by default under paths.homefolder, in the layout of
-scripts/path_policy.py:PRODUCTION_LAYOUT (input_xml/<ensemble>/cfg<cfg>_<job>_input_xml.xml, ...).
-jobs/<name>/ then holds symbolic links to them under their usual names (in_params_<type>_cfg<NNNN>.xml,
-in_job_<name>.sh, submit_job.sh), so `bash jobs/<name>/submit_job.sh` works as before.
+scripts/path_policy.py:PRODUCTION_LAYOUT (input_xml/<ensemble>/cfg<cfg>_<job>_timestamp<timestamp>_input_xml.xml,
+...). jobs/<name>_timestamp<timestamp>/ then holds symbolic links to them under their usual names
+(in_params_<type>_cfg<NNNN>.xml, in_job_<name>.sh, submit_job.sh), so that
+`bash jobs/<name>_timestamp<timestamp>/submit_job.sh` submits the job.
+
+<timestamp> is the {timestamp} of this run of the script (YYYYMMDD_HHMMSS, below). It is in the default paths of the
+job files (input XML, scripts, SLURM's .out, quda_laph's .log) and in the name of the jobs/ folder, so that every
+run of this script writes files of its own: generating the jobs of a config again - e.g. to add source times to a
+perambulator - never overwrites the input XML, the scripts or the logs of an earlier run, which stay as the record
+of what that run computed and when. The data the jobs write has no timestamp in its default paths: it is the same
+whichever run computed it. run_jobs.py submits the newest generation of each job unless told otherwise
+(--timestamp).
 
 The placeholders of the yaml's paths ({cfg}, {date}, {timestamp}, {homefolder}, {job}, ...) are
 filled in here, with the moment this script started for {date}/{timestamp}. Before any job file is
@@ -137,10 +146,16 @@ PREVIOUS_RUN_FILES = ("input_xml_file", "slurm_job_file", "submit_script_file", 
 
 
 def existing_job_files(resolved_job, job_dir: Path) -> list:
-    """Return the files of one job that exist already: its jobs/<name>/ folder and any of PREVIOUS_RUN_FILES.
+    """Return the files of one job that exist already: its job folder `job_dir` and any of PREVIOUS_RUN_FILES.
 
-    os.path.lexists() also counts a symbolic link whose target is gone (e.g. a jobs/<name>/ link after its file was
-    deleted), which a plain exists() would miss.
+    `job_dir` is the job's folder of THIS run, jobs/<name>_timestamp<timestamp>/. With the default job-file paths,
+    which hold the same {timestamp}, nothing is found unless the script ran twice within the same second: the
+    files of earlier runs have other names. Something is found when the yaml gives job-file paths without
+    {timestamp} (allowed outside production): then a new run would overwrite the files of an earlier one, which is
+    what the question of confirm_overwrite() is for.
+
+    os.path.lexists() also counts a symbolic link whose target is gone (e.g. a link in the job folder after its file
+    was deleted), which a plain exists() would miss.
     """
     candidates = [job_dir] + [Path(resolved_job.job_files[key]) for key in PREVIOUS_RUN_FILES]
     return [path for path in candidates if os.path.lexists(path)]
@@ -163,7 +178,8 @@ def confirm_overwrite(existing: list) -> None:
     reply = input("Overwrite them and continue? [y/N] ")
     if reply.strip().lower() != "y":
         print(
-            "Aborting. Remove them, re-run with --overwrite, or change the job files' paths or the job names.",
+            "Aborting. Remove them, re-run with --overwrite, or change the job files' paths (e.g. add {timestamp}, as "
+            "their defaults do) or the job names.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -317,8 +333,9 @@ class GeneratedFile:
     path        where it is written: its job-file path of the yaml (e.g. paths.input_xml_file, filled in)
     text        its content, rendered from a Jinja template
     executable  whether to make it executable (the two scripts)
-    link_name   the name of the symbolic link to it in jobs/<name>/ (the name the file had there before the job
-                files got their own paths, so that `bash jobs/<name>/submit_job.sh` still works)
+    link_name   the name of the symbolic link to it in the job's folder jobs/<name>_timestamp<timestamp>/ (the name
+                the file had in jobs/<name>/ before the job files got their own paths, so that
+                `bash jobs/<folder>/submit_job.sh` works as it always did)
     """
 
     path: Path
@@ -327,17 +344,19 @@ class GeneratedFile:
     link_name: str
 
 
-def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
+def render_job_files(resolved, name, job_folder, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
                      manifest, write_eigenvalues) -> list:  # fmt: skip
     """Render the 3 files of one job and return them as GeneratedFile objects, without writing anything.
 
     `resolved` is path_policy.resolve_job()'s result for this job: every file is rendered from its filled-in config
-    and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. The submit
-    script creates the relative folders inside the run directory `run_dir`. `generated_at` is recorded in the run
-    log. `manifest` is the job's HDF5 conversion manifest (h5_manifest.build_manifest()), or None: with one, the
-    SLURM script converts the job's output to HDF5 after quda_laph. `write_eigenvalues` is eigenvalue_support()'s
-    answer: whether the input XML asks quda_laph to save the LapH eigenvalues (the manifest was built with the same
-    value).
+    and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. `name` is
+    the job's resolved name (e.g. "perams_cfg2000") and `job_folder` the name of its folder in jobs/ for this run
+    (schema.job_folder_name(), e.g. "perams_cfg2000_timestamp20261203_101010"), which the SLURM script names in its
+    header and in the work directory of its HDF5 conversion. The submit script creates the relative folders inside
+    the run directory `run_dir`. `generated_at` is recorded in the run log. `manifest` is the job's HDF5 conversion
+    manifest (h5_manifest.build_manifest()), or None: with one, the SLURM script converts the job's output to HDF5
+    after quda_laph. `write_eigenvalues` is eigenvalue_support()'s answer: whether the input XML asks quda_laph to
+    save the LapH eigenvalues (the manifest was built with the same value).
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
     job_files = resolved.job_files
@@ -368,6 +387,7 @@ def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yam
                 job_files=job_files,
                 run_package_dir=HERE,
                 h5_manifest=manifest,
+                job_folder=job_folder,
             ),
             executable=True,
             link_name=schema.sh_filename(name),
@@ -384,6 +404,7 @@ def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yam
                 generated_at=generated_at,
                 run_dir=run_dir,
                 run_package_dir=HERE,
+                job_folder=job_folder,
             ),
             executable=True,
             link_name="submit_job.sh",
@@ -392,15 +413,17 @@ def render_job_files(resolved, name, variant, repo_root, quda_exec, run_dir, yam
 
 
 def write_job_files(job_dir: Path, files: list) -> None:
-    """Write the files of one job at their paths, then link each of them from `job_dir` (jobs/<name>/).
+    """Write the files of one job at their paths, then link each of them from `job_dir`.
 
-    The files are written once, where the yaml says; jobs/<name>/ only holds symbolic links to them, so nothing
+    `job_dir` is the job's folder of this run, jobs/<name>_timestamp<timestamp>/ (schema.job_folder_name()); the
+    folders of earlier runs, and the jobs/<name>/ folders of the time before the timestamp, are left as they are.
+    The files are written once, where the yaml says; the job folder only holds symbolic links to them, so nothing
     exists twice. Their folders exist already (path_policy.directories_to_create()).
 
     A link left in place by an earlier generation is never written through: write_text() on a link would change
     whatever file it points to, which may be the file of another layout. So a link found at a file's own path is
-    removed first, and every entry of jobs/<name>/ - a link of an earlier generation, or a real file of the time
-    before the job files had their own paths - is replaced by the new link.
+    removed first, and every entry already in the job folder (possible only when the script ran twice within the
+    same second, or the yaml puts a job file there) is replaced by the new link.
     """
     for generated in files:
         if generated.path.is_symlink():
@@ -411,7 +434,7 @@ def write_job_files(job_dir: Path, files: list) -> None:
     job_dir.mkdir(parents=True, exist_ok=True)
     for generated in files:
         link = job_dir / generated.link_name
-        # The yaml may put a job file into jobs/<name>/ itself: the file is then its own entry there.
+        # The yaml may put a job file into the job folder itself: the file is then its own entry there.
         if os.path.abspath(link) == os.path.abspath(generated.path):
             continue
         if os.path.lexists(link):  # also true for a link whose target no longer exists
@@ -475,6 +498,12 @@ def main():
             resolved_job = path_policy.resolve_job(config, job, cfg, generated_at, where=f"jobs[{index}]")
             resolved.append((cfg, job, name, resolved_job))
     resolved_jobs = [resolved_job for _, _, _, resolved_job in resolved]
+    # The folder of each job in jobs/ for THIS run: its name followed by this run's {timestamp}, e.g.
+    # "perams_cfg2000_timestamp20261203_101010" (schema.job_folder_name()). A run of this script that generates the
+    # same job again later gets a folder of its own, next to this one, exactly as it gets job files of its own
+    # through the {timestamp} in their default paths. Keyed by the job's name, which is unique within a batch
+    # (schema.check_unique_job_names() keeps the job templates' names apart; the name holds the config number).
+    job_folders = {name: schema.job_folder_name(name, clock["timestamp"]) for _, _, name, _ in resolved}
 
     # What each job converts to HDF5 at its end (None for jobs that convert nothing). The run directory, shared by
     # all job types of a config, is built from the filled-in output_dir, so it holds this run's {date}/{timestamp};
@@ -543,9 +572,11 @@ def main():
             "Fix paths.gauge_config_file or the config numbers (paths.cfg/cfg_range, --cfg/--cfg-range).",
         )
 
-    # Files of jobs generated (or run) before: one question for all of them, unless --overwrite.
+    # Files of jobs generated (or run) before: one question for all of them, unless --overwrite. With the default
+    # job-file paths there are none (they hold this run's {timestamp}, as does each job's folder); see
+    # existing_job_files().
     existing = [path for _, _, name, resolved_job in resolved
-                for path in existing_job_files(resolved_job, jobs_root / name)]  # fmt: skip
+                for path in existing_job_files(resolved_job, jobs_root / job_folders[name])]  # fmt: skip
     if existing and not args.overwrite:
         if args.dry_run:
             print("Dry run: these existing files would need --overwrite or confirmation:")
@@ -561,9 +592,9 @@ def main():
         # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
-        files = render_job_files(resolved_job, name, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
-                                 manifests[name], write_eigenvalues)  # fmt: skip
-        rendered.append((name, jobs_root / name, files))
+        files = render_job_files(resolved_job, name, job_folders[name], variant, repo_root, quda_exec, run_dir,
+                                 yaml_path, generated_at, manifests[name], write_eigenvalues)  # fmt: skip
+        rendered.append((name, jobs_root / job_folders[name], files))
 
     # The folders the jobs write into: paths.output_dir, the folders of the job files, and those of the absolute
     # paths the jobs write to. (Relative paths are relative to the run directory; the submit script creates the run
@@ -586,7 +617,10 @@ def main():
         for _, _, files in rendered:
             for generated in files:
                 print(f"Dry run: would write {generated.path}")
-        print(f"Dry run OK - would generate {len(resolved)} job(s): {[name for _, _, name, _ in resolved]}")
+        print(
+            f"Dry run OK - would generate {len(resolved)} job(s), linked from these folders of jobs/: "
+            f"{[job_folders[name] for _, _, name, _ in resolved]}"
+        )
         return
 
     try:
@@ -604,8 +638,19 @@ def main():
 
     print("\nSubmit each job:")
     for _, _, name, _ in resolved:
-        print(f"  bash jobs/{name}/submit_job.sh")
-    print(f"\nOr submit all of them at once with:\n  fyn run run_jobs.py --yaml {yaml_path}")
+        print(f"  bash jobs/{job_folders[name]}/submit_job.sh")
+    # The run_jobs.py command that submits exactly this batch: the same yaml and config numbers (run_jobs.py resolves
+    # them as this script did), and --timestamp, which picks this run's folders even if the jobs are generated again
+    # before they are submitted (without it, run_jobs.py takes the newest generation of each job).
+    cfg_options = ""
+    if args.cfg is not None:
+        cfg_options = f" --cfg {args.cfg}"
+    elif args.cfg_range:
+        cfg_options = " --cfg-range " + " ".join(str(value) for value in args.cfg_range)
+    print(
+        "\nOr submit all of them at once with:\n"
+        f"  fyn run run_jobs.py --yaml {yaml_path}{cfg_options} --timestamp {clock['timestamp']}"
+    )
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ On a login node (fyn installs numpy, h5py and matplotlib, see
 ```bash
 fyn run analyze_perambulators.py --jobid 15886319                 # the perambulators of SLURM job 15886319
 fyn run analyze_perambulators.py --h5-dir /p/scratch/.../h5_data/A653/perambulators/cfg2000
-fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job name>/manifest.json --jobid 15886319
+fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job folder>/manifest.json --jobid 15886319
 ```
 
 | Option | Effect |
@@ -206,7 +206,8 @@ outcome is the line `Analysis` of the Result block of the [run log](Run-logs.md#
 `skipped (quda_laph failed)`, or `interrupted after <n>s` (the walltime ended during the analysis). It is quick
 (about a second per file), but it runs inside the job's walltime.
 
-A submit script can also be run by hand with the analysis: `QUDA_LAPH_RUN_ANALYZE=1 bash jobs/<name>/submit_job.sh`.
+A submit script can also be run by hand with the analysis:
+`QUDA_LAPH_RUN_ANALYZE=1 bash jobs/<name>_timestamp<timestamp>/submit_job.sh`.
 
 **Jobs generated before the analysis existed** have no analysis step in their SLURM script. `run_jobs.py --analyze`
 finds them before it submits anything, lists them, and stops: generate them again with
