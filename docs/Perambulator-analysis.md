@@ -50,7 +50,7 @@ The summary, printed and appended to the run log, lists every file with its chec
 ```text
 --- Perambulator analysis (docs/Perambulator-analysis.md) ---
 Started    : 2026-11-20 16:40:32
-Input      : manifest /p/scratch/.../h5_conversion/gen_perams_cfg1000/manifest.json
+Input      : manifest /p/scratch/.../h5_conversion/gen_perams_cfg1000_timestamp20261120_143005/manifest.json
 Output     : /p/project1/.../distillation_workspace/quda-laph-run/run_analysis
 Files      :
   ok        /p/project1/.../run_analysis/15886319_perambulator_ud_tsrc0_ensopenlat-l24t96_cfg1000.pdf

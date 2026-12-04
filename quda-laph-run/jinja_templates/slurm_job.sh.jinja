@@ -127,8 +127,11 @@ init_run_log "$RUN_LOGS_DIR"
   sacct footer; the reason is in SLURM's output file. run_log.sh needs nothing from this environment, only commands
   of the system PATH (coreutils, id, hostname, sacct). config.sh stays before the exports below, so that the yaml's
   QUDA_ENABLE_* and thread settings win over anything it sets.
+  The repository root goes through shell_quote like every other path (see the template notes): double quotes alone
+  would still let bash expand a "$" or a backquote in it, and a '"' would end them. The fixed rest of the path,
+  which has no character special to bash, follows the quoted root directly, so that bash reads both as one word.
 #}
-source "{{ repo_root }}/quda-laph-build/aux_scripts/config.sh"
+source {{ repo_root | shell_quote }}/quda-laph-build/aux_scripts/config.sh
 
 export QUDA_ENABLE_P2P={{ cluster.get("quda_enable_p2p", 0) }}
 export QUDA_ENABLE_GDR={{ cluster.get("quda_enable_gdr", 1) }}
@@ -141,9 +144,10 @@ export OMP_NUM_THREADS={{ cluster.get("omp_threads", 16) }}
 
 {#
   The quda_laph executable and its input XML. The variable is INPUT_XML, not "in": `in` is a bash keyword
-  (for ... in, case ... in), which makes a variable of that name hard to read and easy to break.
+  (for ... in, case ... in), which makes a variable of that name hard to read and easy to break. Both paths go
+  through shell_quote, like every path of this script.
 #}
-EXEC="{{ quda_exec }}"
+EXEC={{ quda_exec | shell_quote }}
 INPUT_XML={{ xml_path | shell_quote }}
 {# MPI process grid over the X Y Z T lattice directions, e.g. "2 2 2 2". #}
 NPARTITIONS="{{ slurm.npartitions | join(" ") }}"

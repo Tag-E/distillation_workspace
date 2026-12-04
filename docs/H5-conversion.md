@@ -319,7 +319,7 @@ The conversion appends its summary to the job's [run log](Run-logs.md) (and prin
 ```text
 --- H5 conversion (docs/H5-conversion.md) ---
 Started    : 2026-11-17 10:25:20
-Manifest   : /p/scratch/.../run_folders/A653/cfg2000/h5_conversion/gen_perams_cfg2000/manifest.json
+Manifest   : /p/scratch/.../run_folders/A653/cfg2000/h5_conversion/gen_perams_cfg2000_timestamp20261117_091500/manifest.json
 Launcher   : srun - 4 node(s) x 16 worker(s) = 64 fill worker(s)
 Timings    : plan 2.1s, fill 40.3s, finalize 1.2s, total 43.6s
 Data       : 12.34 GB read, 12.30 GB written, 0.31 GB/s

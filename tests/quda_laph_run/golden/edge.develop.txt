@@ -232,7 +232,7 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+source /fake/repo/quda-laph-build/aux_scripts/config.sh
 
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
@@ -242,7 +242,7 @@ export CUDA_VISIBLE_DEVICES=0,1,2,3
 export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
-EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+EXEC=/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph
 INPUT_XML='/fake/scratch/edge home/in & out/cfg7_peramsMG_it'"'"'s.xml'
 NPARTITIONS="1 2 2 2"
 
@@ -715,7 +715,7 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+source /fake/repo/quda-laph-build/aux_scripts/config.sh
 
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
@@ -725,7 +725,7 @@ export CUDA_VISIBLE_DEVICES=0,1
 export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
-EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+EXEC=/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph
 INPUT_XML='/fake/scratch/edge home/in & out/cfg7_gen_perams_it'"'"'s.xml'
 NPARTITIONS="1 1 1 2"
 
@@ -1088,7 +1088,7 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+source /fake/repo/quda-laph-build/aux_scripts/config.sh
 
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
@@ -1098,7 +1098,7 @@ export CUDA_VISIBLE_DEVICES=0
 export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
-EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+EXEC=/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph
 INPUT_XML='/fake/scratch/edge home/in & out/cfg7_chk_it'"'"'s.xml'
 NPARTITIONS="1 1 1 1"
 
@@ -1388,7 +1388,7 @@ RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
-source "/fake/repo/quda-laph-build/aux_scripts/config.sh"
+source /fake/repo/quda-laph-build/aux_scripts/config.sh
 
 export QUDA_ENABLE_P2P=0
 export QUDA_ENABLE_GDR=1
@@ -1398,7 +1398,7 @@ export CUDA_VISIBLE_DEVICES=0
 export OPENBLAS_NUM_THREADS=16
 export OMP_NUM_THREADS=16
 
-EXEC="/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph"
+EXEC=/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph
 INPUT_XML='/fake/scratch/edge home/in & out/cfg7_mrg_it'"'"'s.xml'
 NPARTITIONS="1 1 1 1"
 

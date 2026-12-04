@@ -9,6 +9,10 @@ import re
 import sys
 from pathlib import Path
 
+# Type annotations only: Optional[X] is "an X or None" (the shorter X | None needs Python 3.10, and the job tools
+# support 3.9); NoReturn marks a function that never returns, since it always exits (_fail()).
+from typing import NoReturn, Optional
+
 import yaml
 
 from . import path_policy
@@ -159,7 +163,7 @@ def load_yaml(path: Path) -> dict:
         return yaml.safe_load(f) or {}
 
 
-def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:
+def resolve_yaml_path(explicit: Optional[Path], run_details_dir: Path) -> Path:
     """Return the yaml file to use: `explicit` (the --yaml argument, None when not given) if set.
 
     Otherwise picks the only *.yaml in `run_details_dir`, never example.yaml itself. Exits with
@@ -185,7 +189,7 @@ def resolve_yaml_path(explicit: Path, run_details_dir: Path) -> Path:
     return candidates[0]
 
 
-def _fail(yaml_path: Path, message: str) -> None:
+def _fail(yaml_path: Path, message: str) -> NoReturn:
     """Print "<yaml_path>: <message>" to stderr and exit with status 1; never returns.
 
     Every check in this module stops through here, so a bad yaml gives one readable line
@@ -356,7 +360,7 @@ def resolve_cfg_list(config: dict, yaml_path: Path, cli_cfg, cli_cfg_range) -> l
     return cfg_list
 
 
-def require(d: dict, dotted_key: str, yaml_path: Path, label: str = None):
+def require(d: dict, dotted_key: str, yaml_path: Path, label: Optional[str] = None):
     """Return the value at `dotted_key` (e.g. "cluster.account") in the nested mapping `d`.
 
     Walks one level per dot-separated part. If a level is missing, or the value above it is not
@@ -1700,7 +1704,7 @@ def job_folder_name(name: str, timestamp: str) -> str:
     return f"{name}{JOB_FOLDER_TIMESTAMP_SEPARATOR}{timestamp}"
 
 
-def job_folder_timestamp(folder_name: str, name: str):
+def job_folder_timestamp(folder_name: str, name: str) -> Optional[str]:
     """Return the {timestamp} in `folder_name` if it is the folder of a generation of the job `name`, else None.
 
     The inverse of job_folder_name(): job_folder_timestamp("perams_cfg2000_timestamp20261203_101010",

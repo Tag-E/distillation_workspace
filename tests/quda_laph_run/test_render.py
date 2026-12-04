@@ -573,8 +573,8 @@ class SlurmScriptPathsTest(unittest.TestCase):
 
         # 3. Placed as given: repo_root, quda_exec and run_package_dir, and what is built from them.
         repo = self.link / "repo"
-        self.assert_line(script, f'source "{repo}/quda-laph-build/aux_scripts/config.sh"')
-        self.assert_line(script, f'EXEC="{repo_paths.quda_laph_exec_path(repo)}"')
+        self.assert_line(script, f"source {q(str(repo))}/quda-laph-build/aux_scripts/config.sh")
+        self.assert_line(script, f"EXEC={q(str(repo_paths.quda_laph_exec_path(repo)))}")
         self.assert_line(script, f"RUN_LOGS_DIR={q(str(repo / 'quda-laph-run' / 'run_logs'))}")
         self.assertIn(q(str(repo / "quda-laph-run" / "convert_to_h5.py")), script)
         self.assertIn(q(str(repo / "quda-laph-run" / "analyze_perambulators.py")), script)

@@ -45,6 +45,14 @@ from scripts import h5_convert  # noqa: E402  (import after the sys.path change 
 
 
 def parse_args(argv=None):
+    """Return the command line as an argparse.Namespace: args.command (run, plan, fill or finalize) and its options.
+
+    `argv` is the list of arguments to parse; None (the default) means the script's own, sys.argv[1:]. Every
+    subcommand has its own options (see the module docstring): `run`, the one for people and jobs, has defaults for
+    all but --manifest; the three phases, which `run` starts itself, need their --work-dir (plan also --manifest
+    and --workers), and fill takes its --rank and --workers from srun's SLURM_PROCID and SLURM_NTASKS when they are
+    not given. A missing subcommand or required option makes argparse print the usage and exit with status 2.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -88,6 +96,13 @@ def parse_args(argv=None):
 
 
 def main(argv=None) -> int:
+    """Run the subcommand of the command line `argv` (default sys.argv[1:]) and return the exit status.
+
+    Each subcommand is one function of scripts/h5_convert.py: run -> orchestrate(), plan -> plan(), fill -> fill(),
+    finalize -> finalize(); their return value is the exit status (module docstring: 0, 1 or 2). An error of the
+    conversion as a whole (ConversionError, or an OSError such as an unreadable manifest) gives one line on stderr
+    and status 2 (EXIT_ERROR) instead of a traceback.
+    """
     args = parse_args(argv)
     try:
         if args.command == "run":

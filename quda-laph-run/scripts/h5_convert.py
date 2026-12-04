@@ -61,6 +61,9 @@ import time
 import traceback
 from datetime import datetime
 
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
+
 import numpy as np
 
 from . import h5_manifest, iomap
@@ -1303,7 +1306,7 @@ def read_reports(work_dir: str) -> list:
     return records
 
 
-def fill(work_dir: str, rank: int = None, nworkers: int = None, retry: bool = False) -> int:
+def fill(work_dir: str, rank: Optional[int] = None, nworkers: Optional[int] = None, retry: bool = False) -> int:
     """Phase 2: execute this worker's share of the tasks (or, with retry, every task not yet reported "ok").
 
     `rank` and `nworkers` default to SLURM_PROCID and SLURM_NTASKS, which srun sets for each process it starts. A
@@ -1603,7 +1606,7 @@ def append_to_run_log(run_log: str, text: str) -> None:
         print(f"h5: could not append to the run log {run_log}: {err}", file=sys.stderr)
 
 
-def finalize(work_dir: str, run_log: str = None) -> int:
+def finalize(work_dir: str, run_log: Optional[str] = None) -> int:
     """Phase 3: finish every unit whose tasks all succeeded, then print and log the summary.
 
     Returns EXIT_OK if every unit is converted, up to date or optional-and-absent, else EXIT_UNITS_FAILED.
@@ -1663,13 +1666,13 @@ def _in_slurm_allocation() -> bool:
 def orchestrate(
     manifest_path: str,
     script: str,
-    work_dir: str = None,
+    work_dir: Optional[str] = None,
     launcher: str = "auto",
     tasks_per_node: int = 16,
-    workers: int = None,
+    workers: Optional[int] = None,
     force: bool = False,
     max_task_bytes: int = DEFAULT_MAX_TASK_BYTES,
-    run_log: str = None,
+    run_log: Optional[str] = None,
 ) -> int:
     """Run the whole conversion of one manifest: plan, fill (with one retry of failed tasks), finalize.
 

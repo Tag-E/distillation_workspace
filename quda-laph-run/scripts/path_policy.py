@@ -81,6 +81,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
+
 # =================================================================================================================
 # The production layout - EDIT HERE to change where production data goes
 # =================================================================================================================
@@ -382,7 +385,7 @@ def clock_values(generated_at: datetime) -> dict:
     return {"date": generated_at.strftime(DATE_FORMAT), "timestamp": generated_at.strftime(TIMESTAMP_FORMAT)}
 
 
-def placeholder_values(config: dict, generated_at: datetime = None) -> dict:
+def placeholder_values(config: dict, generated_at: Optional[datetime] = None) -> dict:
     """Return the value of every placeholder except {cfg}, for a validated yaml.
 
     With `generated_at` None, {date} and {timestamp} get no value, so substitute() leaves them in place: that is
@@ -909,7 +912,7 @@ class ResolvedJob:
     config: dict
     job: dict
     output_dir: Path
-    cfg: int = None
+    cfg: Optional[int] = None
     where: str = "job"
     job_files: dict = field(default_factory=dict)
     job_file_dirs: list = field(default_factory=list)

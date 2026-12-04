@@ -86,6 +86,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+# NoReturn: the type annotation of a function that never returns, since it always exits (fail()).
+from typing import NoReturn
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scripts import h5_manifest, path_policy, render, repo_paths, schema
 
@@ -93,6 +96,13 @@ HERE = Path(__file__).resolve().parent
 
 
 def parse_args():
+    """Return the options of the command line (sys.argv[1:]) as an argparse.Namespace.
+
+    Each option has its default when not given: args.yaml, args.cfg, args.cfg_range and args.variant are None
+    (main() then uses the only yaml of run_details/, the yaml's own config numbers, and the schema variant detected
+    from the installed quda_laph), args.overwrite and args.dry_run False. A bad option makes argparse print the
+    usage and exit with status 2.
+    """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--yaml", type=Path, help="path to a run_details/*.yaml file")
     p.add_argument(
@@ -133,7 +143,7 @@ def parse_args():
     return p.parse_args()
 
 
-def fail(yaml_path: Path, message: str) -> None:
+def fail(yaml_path: Path, message: str) -> NoReturn:
     """Print "<yaml_path>: <message>" to stderr and exit with status 1, like the yaml checks of scripts/schema.py."""
     print(f"{yaml_path}: {message}", file=sys.stderr)
     sys.exit(1)
@@ -444,6 +454,17 @@ def write_job_files(job_dir: Path, files: list) -> None:
 
 
 def main():
+    """Generate the input XML, the SLURM job script and the submit script of every job of the yaml, for every config.
+
+    In order: find the installed quda_laph and its schema variant; load and validate the yaml; fill in the paths of
+    every (config number, job) pair, with one generation time for the whole batch; build the HDF5 manifests; check
+    everything that can be checked before writing (the build supports each job type, no two jobs share a job file
+    or an HDF5 file, the gauge configurations exist, existing files may be overwritten); render every file into
+    memory; then create the folders, write the files, link them from jobs/<name>_timestamp<timestamp>/, and print
+    how to submit the jobs. A dry run stops before creating or writing anything. Every refusal prints its reason
+    on stderr and exits with status 1 (the yaml's problems through fail() and schema.py's checks, which name the
+    yaml; the quda_laph build's through scripts/repo_paths.py).
+    """
     # The moment of generation, which fills every {date} and {timestamp} of the yaml's paths. Taken once, first
     # thing, so that every job of the batch gets the same value.
     generated_at = datetime.now()

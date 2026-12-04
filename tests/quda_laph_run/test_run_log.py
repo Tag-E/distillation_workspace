@@ -414,6 +414,10 @@ class SlurmJobScriptTest(TempFolderTest):
     stand-in (the real one loads modules and creates folders in the build tree), its run_log.sh a link to the real
     one. srun and sacct are fakes on PATH; srun records its arguments, one per line, and two variables of the
     environment quda_laph would run in.
+
+    The fake root's folder name holds characters that bash treats specially even inside double quotes ($, ") or
+    that end a single-quoted word ('), so the tests that run the script also check that every path built from the
+    root (config.sh, the quda_laph executable, the run-log helper, ...) reaches bash literally (DIS-Q27).
     """
 
     FAKE_SRUN = """#!/bin/bash
@@ -426,8 +430,10 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
         for name, text in (("srun", self.FAKE_SRUN), ("sacct", "#!/bin/bash\necho 'fake sacct output'\n")):
             (self.bin / name).write_text(text)
             os.chmod(self.bin / name, 0o755)
-        # The fake repository root, with the two files the job script sources from it.
-        self.repo = self.tmp / "repo"
+        # The fake repository root, with the two files the job script sources from it. Its name has a space, a "$HOME"
+        # that bash would expand inside double quotes, double quotes that would end them, and a single quote, which
+        # shlex.quote() (the template's shell_quote filter) has to escape: see the class docstring.
+        self.repo = self.tmp / 'repo $HOME "it\'s"'
         (self.repo / "quda-laph-run" / "scripts").mkdir(parents=True)
         (self.repo / "quda-laph-run" / "scripts" / "run_log.sh").symlink_to(RUN_LOG_SH)
         self.config_sh = self.repo / "quda-laph-build" / "aux_scripts" / "config.sh"

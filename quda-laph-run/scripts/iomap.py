@@ -58,6 +58,9 @@ import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
+
 import numpy as np
 
 # The file IDs (bytes 1..32 of the file, without the padding) of the four kinds of file.
@@ -282,7 +285,7 @@ def read_header(fd: int, path: str) -> IOMapHeader:
                        map_relative=map_relative)  # fmt: skip
 
 
-def open_iomap(fd: int, path: str, expected_id: str = None) -> IOMapFile:
+def open_iomap(fd: int, path: str, expected_id: Optional[str] = None) -> IOMapFile:
     """Read and check the prefix, XML header and map header of the IOMap file open as `fd`.
 
     Raises IOMapError, naming the file, unless the file is a complete little-endian IOMap file (of the kind

@@ -822,6 +822,15 @@ def append_to_run_log(run_log: Optional[str], text: str) -> None:
 
 
 def parse_args(argv=None):
+    """Return the command-line options as an argparse.Namespace (args.jobid, args.manifest, args.h5_dir, ...).
+
+    `argv` is the list of arguments to parse; None (the default) means the script's own, sys.argv[1:], and the tests
+    pass theirs. Besides the checks argparse makes itself (--manifest and --h5-dir exclude each other, --tolerance
+    is a number), two are made here: at least one of --jobid, --manifest and --h5-dir must say which files to
+    analyse, and a --jobid must match JOBID_RE, since it becomes part of a glob pattern (the search for the job's
+    run log, find_run_log()) and of the PDF names. A failed check prints the usage and the reason, and exits with
+    status 2 (parser.error(), as for argparse's own errors).
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--jobid",

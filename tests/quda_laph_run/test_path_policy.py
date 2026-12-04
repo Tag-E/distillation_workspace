@@ -45,6 +45,10 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the tests support 3.9).
+from typing import Optional
+
 from unittest import mock
 
 import yaml
@@ -974,7 +978,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))  # read, missing
         return config
 
-    def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: str = None,
+    def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: Optional[str] = None,
                  eigenvalues: bool = True, momenta: bool = True, generated_at: datetime = GENERATED_AT):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 

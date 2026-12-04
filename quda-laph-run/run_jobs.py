@@ -54,6 +54,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scripts import path_policy, repo_paths, run_log, schema
 
@@ -125,7 +128,7 @@ def job_generations(folder_names: list, name: str) -> list:
     return sorted(timestamp for timestamp in timestamps if timestamp is not None)
 
 
-def select_job_folder(jobs_root: Path, folder_names: list, name: str, timestamp: str = None) -> tuple:
+def select_job_folder(jobs_root: Path, folder_names: list, name: str, timestamp: Optional[str] = None) -> tuple:
     """Return (folder, note): the folder of the job `name` in jobs_root whose submit_job.sh is to be run.
 
     `folder_names` is job_folder_names(jobs_root). `note` is "" or a line for the user about the choice. The choice
@@ -246,6 +249,13 @@ def run_dir_of_submission(submit_output: str, config: dict, cfg: int):
 
 
 def parse_args():
+    """Return the options of the command line (sys.argv[1:]) as an argparse.Namespace.
+
+    Each option has its default when not given: args.yaml, args.cfg, args.cfg_range and args.timestamp are None
+    (main() then uses the only yaml of run_details/, the yaml's own config numbers, and the newest generation of
+    each job), args.dry_run and args.analyze False. --timestamp is checked by timestamp_argument(). A bad option
+    makes argparse print the usage and exit with status 2.
+    """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--yaml", type=Path, help="path to a run_details/*.yaml file")
     p.add_argument("--dry-run", action="store_true", help="list what would be submitted, but don't submit anything")
@@ -278,6 +288,16 @@ def parse_args():
 
 
 def main():
+    """Submit every job of the yaml, for every config number, by running its submit_job.sh with bash.
+
+    In order: load and validate the yaml (the same checks as generate_jobs.py); pick the generation of each job in
+    jobs/ (select_job_folder()); stop with status 1 before submitting anything if a job has no submit script (never
+    generated, or its link points nowhere); print the notes about the generations chosen; with --analyze, check
+    that the jobs can run the analysis (check_analysis_support()). A dry run stops there, after listing the submit
+    scripts. Otherwise each submit script runs in turn, and the first one that fails ends the batch with its exit
+    status; for the submit scripts of the old layout, which write no run log themselves, the run-log header is
+    written here (run_log.write_run_log_header()).
+    """
     args = parse_args()
 
     yaml_path = schema.resolve_yaml_path(args.yaml, HERE / "run_details")
