@@ -80,6 +80,7 @@
 !/quda-laph-run/run_jobs.py
 !/quda-laph-run/convert_to_h5.py
 !/quda-laph-run/analyze_perambulators.py
+!/quda-laph-run/clean_devel_data.py
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py
@@ -89,6 +90,10 @@
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml
 
+# devel_data/ (the record of the development runs and the deletion logs of clean_devel_data.py, see
+# docs/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added
+# for it.
+#
 # run_analysis/ (the PDFs of analyze_perambulators.py, see docs/Perambulator-analysis.md) is generated output too,
 # caught by the same /quda-laph-run/* rule, with no exception added for it.
 #

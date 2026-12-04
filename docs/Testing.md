@@ -124,7 +124,8 @@ skipped, except those of its bash helper. The test venv has all five.
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
 `scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the conversion: `convert_to_h5.py`,
 `scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh`, or to the
-analysis: `analyze_perambulators.py` or `scripts/peram_analysis.sh` (all of them in `quda-laph-run/`).
+analysis: `analyze_perambulators.py` or `scripts/peram_analysis.sh`, or to the record of development runs:
+`clean_devel_data.py` or `scripts/devel_data.py` (all of them in `quda-laph-run/`).
 
 ### `test_render.py`
 
@@ -222,7 +223,9 @@ The rules about paths of `scripts/path_policy.py` (see
   or a refusal in production), and the momenta of the current (printed with their number, written into the XML
   and the manifest; with a build from before commit `5bec64d`, a refusal for q²max > 0 and in production, and a
   warning at zero momentum). A generated submit script is then run for real, with a stand-in for `sbatch`, and
-  the run log and its two links are checked;
+  the run log and its two links are checked. The record of [development runs](Devel-data.md): what a run records
+  (and a dry run or a production run does not), two runs within one second, and a whole cycle of two generations,
+  a real submission and `clean_devel_data.py`, first for the older generation alone, then for all;
 - guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
   `run_details/example.yaml` is a path the field tables of `scripts/path_policy.py` know, and the comment at the
   top of `run_details/example.yaml` and the table of [Production mode](The-run_details-yaml.md#production-mode)
@@ -325,6 +328,30 @@ that obeys $`{\gamma_5}`$-hermiticity exactly and has a known correlator (a cosh
   names of the PDFs, the summary in the run log, the exit statuses;
 - `scripts/peram_analysis.sh` with a fake `module` and `python3`: not requested, ok, problems, failures, skipped
   after a failed quda_laph, never a change of the job's exit status; and once end to end, with the real analysis.
+
+### `test_devel_data.py`
+
+The record of [development runs](Devel-data.md) and its cleanup (`scripts/devel_data.py`, `clean_devel_data.py`),
+in a temporary folder with a fake repository, home folder and production layout, so that nothing outside it can be
+deleted:
+
+- the roots: the topmost missing folder of a path, the folders of the repository that count as existing, and a
+  folder that cannot be looked at, which gives none; the production home folders of every account and user (at,
+  inside, above, also through a symbolic link);
+- the ledger: records written and read back (also paths with a newline or a tab), a half-written line, malformed
+  lines, and the lock, which a second process cannot take while the first holds it;
+- what a generation records: one root for a fresh home folder, the new folders of an existing one, the folders made
+  at run time, and nothing near a production home folder or right below `/`;
+- the files of submitted jobs, found by their content: run logs (also the shorter header of `scripts/run_log.sh`, and
+  a copy whose run log was purged), never those of another generation or job; the PDFs and GPU logs by job id;
+- the two tiers: a shared folder kept until all its users are selected, files at one path recorded by two
+  generations, a folder made at run time by a generation whose jobs never ran, paths that are not on disk or whose
+  file system is not there;
+- the safety checks (production homes, the repository, the home folder, a path that changed, files of another user),
+  the measurement of sizes (hard links once, links never followed), and the queue, with a fake `squeue`;
+- the deletion: everything recorded and logged, a job that appears in the queue half-way, a folder that can only be
+  deleted in part, a refused path; and the command line: `--list`, `--dry-run`, the selections, the questions of
+  the interactive mode, and the refusal when the queue cannot be checked.
 
 ## Linters
 

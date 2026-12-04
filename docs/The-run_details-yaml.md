@@ -199,7 +199,7 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
-| `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). |
+| `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). With `false`, `generate_jobs.py` records what the run produces, so that `clean_devel_data.py` can delete it later (see [Devel data](Devel-data.md)). |
 | `gauge_config_file` | yes | Path of the gauge configuration, with the `{cfg}` placeholder, e.g. `"/data/ens/cfg_{cfg}.lime"`. Written as `<FileName>` of `<GaugeConfigurationInfo>`. If absolute, the file must exist for every config number. |
 | `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where the jobs run (their working directory) and the relative paths of the jobs point. Put it on scratch storage, e.g. `"{homefolder}/run_folders/{ensemble_name}"`, the value of the [production layout](#production-mode) (in production mode, the only one allowed). A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](Submitting-jobs.md#the-run-directory). |
 | `cfg` | one of the two | A single config number (an integer). |
@@ -391,6 +391,12 @@ perambulators of a config go to one file list, so there is nothing to merge.)
 
 `h5_conversion` must be `true` (or left out): every production data set is also converted to HDF5
 ([HDF5 conversion](H5-conversion.md)). `h5_conversion: false` together with `production: true` is refused.
+
+Production runs are not recorded for `clean_devel_data.py`, and it never deletes anything at, inside or above a
+production home folder, of any account and user. Runs with `production: false` are recorded, so that their files
+can be deleted when they are no longer needed (see [Devel data](Devel-data.md)). Keep their home folder apart from
+the production one: with `production: false` and the production home folder, `generate_jobs.py` warns, and records
+nothing there.
 
 Every `gen_perams` task must give `computation_set.insertion_momentum_squared_max`, the
 [momenta of the current](Generalized-perambulators.md#momenta-of-the-current) (0 for zero momentum only), so that

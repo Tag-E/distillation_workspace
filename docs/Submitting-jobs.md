@@ -114,7 +114,9 @@ production run, and `perams_cfg2000_timestamp20261210_093000/` from a second one
 `generate_jobs.py` ends by printing the `run_jobs.py` command with the `--timestamp` of its run: it submits exactly
 that batch, even if the jobs are generated again before. Without `--timestamp`, mind that the newest generation of a
 job is chosen by its name alone (`<name>` is the job's `name` or type, and the config number), whatever yaml it was
-generated from: check the `Note:` lines, or use `--dry-run` first.
+generated from: check the `Note:` lines, or use `--dry-run` first. A generation deleted with `clean_devel_data.py`
+(see [Devel data](Devel-data.md)) is gone from `jobs/`: without `--timestamp`, the newest generation left is
+submitted, which may be an older one.
 
 ### Submitting with the analysis
 

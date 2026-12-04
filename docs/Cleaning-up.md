@@ -39,7 +39,18 @@ need the `module` command of the cluster).
 
 ## Job files and outputs
 
-No clean script touches what the job tools produce. Remove these by hand when you no longer need them:
+The clean scripts above do not touch what the job tools produce. For development runs (`paths.production: false`),
+`quda-laph-run/clean_devel_data.py` does: every such run of `generate_jobs.py` records what it produces, and the
+script deletes it again, run by run or all at once (see [Devel data](Devel-data.md)):
+
+```bash
+cd quda-laph-run
+./clean_devel_data.py --list   # what is recorded, and how big
+./clean_devel_data.py          # choose what to delete
+```
+
+Production runs record nothing, and runs generated before the record existed are not in it. Remove their files by
+hand when you no longer need them:
 
 | Path | Content |
 | --- | --- |

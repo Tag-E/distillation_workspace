@@ -66,7 +66,7 @@ The documentation is in the [`docs/`](docs/README.md) folder:
 | --- | --- |
 | **Getting started** | [Getting started](docs/Getting-started.md): requirements, the two builds, a first job |
 | **Building** | [Building QUDA](docs/Building-QUDA.md) · [Building quda_laph](docs/Building-quda_laph.md) · [Choosing a branch, commit, or fork](docs/Choosing-a-branch-commit-or-fork.md) · [Build configuration logs](docs/Build-configuration-logs.md) · [Cleaning up](docs/Cleaning-up.md) · [Configuring the build scripts](docs/Configuring-the-build-scripts.md) · [Adding a new external library](docs/Adding-a-new-external-library.md) |
-| **Running jobs** | [Running quda_laph jobs](docs/Running-quda_laph-jobs.md) · [The run_details yaml](docs/The-run_details-yaml.md) · [Job types](docs/Job-types.md) · [Generalized perambulators](docs/Generalized-perambulators.md) · [Generating jobs](docs/Generating-jobs.md) · [Submitting jobs](docs/Submitting-jobs.md) · [Run logs](docs/Run-logs.md) · [H5 conversion](docs/H5-conversion.md) · [Perambulator analysis](docs/Perambulator-analysis.md) · [Build variant detection](docs/Build-variant-detection.md) · [Templates](docs/Templates.md) · [Testing](docs/Testing.md) |
+| **Running jobs** | [Running quda_laph jobs](docs/Running-quda_laph-jobs.md) · [The run_details yaml](docs/The-run_details-yaml.md) · [Job types](docs/Job-types.md) · [Generalized perambulators](docs/Generalized-perambulators.md) · [Generating jobs](docs/Generating-jobs.md) · [Submitting jobs](docs/Submitting-jobs.md) · [Run logs](docs/Run-logs.md) · [H5 conversion](docs/H5-conversion.md) · [Perambulator analysis](docs/Perambulator-analysis.md) · [Devel data](docs/Devel-data.md) · [Build variant detection](docs/Build-variant-detection.md) · [Templates](docs/Templates.md) · [Testing](docs/Testing.md) |
 | **Reference** | [Clover term build options](docs/Clover-term-build-options.md) · [quda_laph branches](docs/quda_laph-branches.md) · [Troubleshooting](docs/Troubleshooting.md) |
 
 Every script also explains itself in its header comment, and `--help` prints its options.
@@ -104,9 +104,12 @@ distillation_workspace/
 │   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see docs/H5-conversion.md)
 │   ├── analyze_perambulators.py  # plots the pion correlator of each perambulator file, by hand or at the end of a
 │   │                          # job with run_jobs.py --analyze (see docs/Perambulator-analysis.md)
+│   ├── clean_devel_data.py    # shows and deletes what development runs (production: false) produced
+│   │                          # (see docs/Devel-data.md)
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
-│   │                          # quda_laph build detection (repo_paths.py), run-log helpers
+│   │                          # quda_laph build detection (repo_paths.py), run-log helpers, the record
+│   │                          # of development runs (devel_data.py)
 │   ├── jinja_templates/       # the layout of every generated file (see docs/Templates.md)
 │   │   ├── input_file.xml.jinja
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
@@ -120,6 +123,7 @@ distillation_workspace/
 │   ├── jobs/                  # generated per-job folders, links to the job files: git-ignored
 │   ├── run_logs/              # copies of the per-job run logs (see docs/Run-logs.md): git-ignored
 │   ├── run_analysis/          # the PDFs of the perambulator analysis: git-ignored
+│   ├── devel_data/            # the record of development runs, and the deletion logs: git-ignored
 │   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
 ├── docs/                      # the documentation (start at docs/README.md)
@@ -143,7 +147,7 @@ ignores everything it does not list). The stage folders `quda-build/`, `quda-lap
 what runs on the cluster. Running the build scripts creates
 `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache and
 the [build configuration logs](docs/Build-configuration-logs.md) `compile.log` and `compile_logs/`. Running the
-job tools creates `jobs/`, `run_logs/` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
+job tools creates `jobs/`, `run_logs/`, `devel_data/` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
 every job where the yaml says, by default under its `paths.homefolder` (see
 [Job files](docs/The-run_details-yaml.md#job-files)). `setup_test_venv.sh` creates `.venv/` at the root, and the
 checks the caches `.pytest_cache/` and `.ruff_cache/`. All of these are generated and git-ignored.

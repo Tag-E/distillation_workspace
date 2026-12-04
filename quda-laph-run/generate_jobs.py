@@ -76,6 +76,11 @@ job's nodes.
 What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
 script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
 batch will write - see docs/H5-conversion.md.
+
+A development run (paths.production false, not --dry-run) also records what it will produce in
+devel_data/devel_data.log - the folders it creates, before it creates them, its job files and its folders in jobs/ -
+so that clean_devel_data.py can show that data and delete it later (scripts/devel_data.py, docs/Devel-data.md).
+Production runs record nothing. The record never stops a generation: if it cannot be written, a warning says so.
 """
 
 import argparse
@@ -90,7 +95,7 @@ from pathlib import Path
 from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import h5_manifest, path_policy, render, repo_paths, schema
+from scripts import devel_data, h5_manifest, path_policy, render, repo_paths, schema
 
 HERE = Path(__file__).resolve().parent
 
@@ -453,6 +458,73 @@ def write_job_files(job_dir: Path, files: list) -> None:
         link.symlink_to(generated.path)
 
 
+def record_devel_data(config, yaml_path: Path, timestamp: str, resolved: list, job_folders: dict, jobs_root: Path,
+                      manifests: dict, to_create: list):  # fmt: skip
+    """Record a development run in devel_data/devel_data.log; return its devel_data.GenerationPlan, or None.
+
+    Called only with paths.production false, after every check and before any folder is created: the record names
+    the folders that do not exist yet (devel_data.plan_generation() finds them with walk_up()), which can no longer be
+    told from older ones once they are created. `resolved` holds (cfg, job, name, path_policy.ResolvedJob) per job,
+    `job_folders` the name of each job's folder in jobs/ for this run, `manifests` each job's HDF5 manifest (or None),
+    and `to_create` path_policy.directories_to_create()'s folders. The ledger is locked while the folders are worked
+    out and the records appended (devel_data.ledger_lock()), so that clean_devel_data.py never deletes a folder this
+    run is about to use.
+
+    The record must never stop a generation: if it cannot be made (e.g. quda-laph-run/ is not writable), a warning
+    says that clean_devel_data.py will not know of this run, and None is returned. The warnings of the plan (paths
+    that are not recorded, e.g. inside a production home folder) go to stderr.
+    """
+    jobs = []
+    for cfg, _, name, resolved_job in resolved:
+        # The run directory and the work folder of the HDF5 conversion as the generated scripts hold them: resolved
+        # (render.render_slurm_script()).
+        run_dir = (resolved_job.output_dir / schema.run_dir_name(cfg)).resolve()
+        folder = job_folders[name]
+        jobs.append(devel_data.job_paths(resolved_job, run_dir, folder, jobs_root / folder, manifests[name],
+                                         render.h5_work_dir(run_dir, folder)))  # fmt: skip
+    # This yaml's production home folder (the layout's /p/scratch/{account}/{userid}/production, spelled out): recorded
+    # with the run, so that the cleanup keeps away from it even if the layout changes later.
+    production_home = path_policy.substitute(
+        path_policy.PRODUCTION_LAYOUT["homefolder"], path_policy.placeholder_values(config)
+    )
+    try:
+        with devel_data.ledger_lock(HERE, wait_message="Waiting for clean_devel_data.py to finish (it holds the lock "
+                                                       "of devel_data/) ..."):  # fmt: skip
+            plan = devel_data.plan_generation(
+                run_package_dir=HERE,
+                timestamp=timestamp,
+                yaml_path=yaml_path,
+                homefolder=resolved[0][3].config["paths"]["homefolder"],
+                production_home=production_home,
+                folders_to_create=to_create,
+                jobs=jobs,
+            )
+            devel_data.append_records(HERE, plan.records)
+    except Exception as err:  # noqa: BLE001 - whatever goes wrong with the record, the jobs are still generated
+        print(
+            f"Warning: this development run could not be recorded in {devel_data.ledger_path(HERE)} ({err}): "
+            "clean_devel_data.py will not know of its files.",
+            file=sys.stderr,
+        )
+        return None
+    for warning in plan.warnings:
+        print(warning, file=sys.stderr)
+    print(f"Devel data: recorded in {devel_data.ledger_path(HERE)} (clean up with clean_devel_data.py)")
+    return plan
+
+
+def complete_devel_data(plan) -> None:
+    """Close the record of a development run once all its files are written (devel_data.complete_record()).
+
+    A record without it shows as interrupted in clean_devel_data.py. Like record_devel_data(), only warns on failure.
+    """
+    try:
+        with devel_data.ledger_lock(HERE):
+            devel_data.append_records(HERE, [devel_data.complete_record(plan)])
+    except Exception as err:  # noqa: BLE001 - the jobs are generated already; the record only misses its last line
+        print(f"Warning: could not complete the record in {devel_data.ledger_path(HERE)} ({err})", file=sys.stderr)
+
+
 def main():
     """Generate the input XML, the SLURM job script and the submit script of every job of the yaml, for every config.
 
@@ -460,8 +532,9 @@ def main():
     every (config number, job) pair, with one generation time for the whole batch; build the HDF5 manifests; check
     everything that can be checked before writing (the build supports each job type, no two jobs share a job file
     or an HDF5 file, the gauge configurations exist, existing files may be overwritten); render every file into
-    memory; then create the folders, write the files, link them from jobs/<name>_timestamp<timestamp>/, and print
-    how to submit the jobs. A dry run stops before creating or writing anything. Every refusal prints its reason
+    memory; record a development run (paths.production false) in devel_data/devel_data.log; then create the
+    folders, write the files, link them from jobs/<name>_timestamp<timestamp>/, close the record, and print how to
+    submit the jobs. A dry run stops before recording, creating or writing anything. Every refusal prints its reason
     on stderr and exits with status 1 (the yaml's problems through fail() and schema.py's checks, which name the
     yaml; the quda_laph build's through scripts/repo_paths.py).
     """
@@ -644,6 +717,14 @@ def main():
         )
         return
 
+    # A development run (paths.production false) records what it will produce, so that clean_devel_data.py can delete
+    # it later: BEFORE the folders exist, since afterwards a new folder could not be told from an old one. Production
+    # runs record nothing (docs/Devel-data.md).
+    devel_plan = None
+    if not config["paths"]["production"]:
+        devel_plan = record_devel_data(config, yaml_path, clock["timestamp"], resolved, job_folders, jobs_root,
+                                       manifests, to_create)  # fmt: skip
+
     try:
         path_policy.create_directories(to_create)
     except path_policy.PathPolicyError as err:
@@ -656,6 +737,8 @@ def main():
         print(f"Generated {name} (links in {job_dir}/):")
         for generated in files:
             print(f"  {generated.path}")
+    if devel_plan is not None:
+        complete_devel_data(devel_plan)
 
     print("\nSubmit each job:")
     for _, _, name, _ in resolved:

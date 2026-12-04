@@ -62,9 +62,10 @@ RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 # work however the test is started (the same trick generate_jobs.py and run_jobs.py use).
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
-import generate_jobs  # noqa: E402  (imports after the sys.path change above)
+import clean_devel_data  # noqa: E402  (imports after the sys.path change above)
+import generate_jobs  # noqa: E402
 import run_jobs  # noqa: E402
-from scripts import path_policy, render, schema  # noqa: E402
+from scripts import devel_data, path_policy, render, schema  # noqa: E402
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 FIXTURES = ["full", "edge", "production"]
@@ -1144,6 +1145,100 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertFalse((self.tmp / "most_recent_run_log.log").is_symlink())
         self.assertEqual((self.tmp / "most_recent_run_log.log").read_text(), second.read_text())
 
+    def devel_records(self) -> list:
+        """Return the records of the ledger devel_data/devel_data.log in the temporary folder (see run_main())."""
+        records, warnings = devel_data.read_records(self.tmp)
+        self.assertEqual(warnings, [])
+        return records
+
+    def clean(self, *argv: str):
+        """Run clean_devel_data.main(argv) on the temporary folder (an empty queue, HOME in the temporary folder);
+        return (exit status, stdout, stderr)."""
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(clean_devel_data, "HERE", self.tmp), \
+                mock.patch.object(devel_data, "queued_jobs", return_value=[]), \
+                mock.patch.dict(os.environ, {"HOME": str(self.tmp / "user_home")}), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):  # fmt: skip
+            status = clean_devel_data.main(list(argv))
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_a_development_run_is_recorded(self):
+        yaml_path = self.write_yaml(self.config())
+        # A dry run records nothing.
+        self.assertIsNone(self.run_main(yaml_path, "--dry-run")[2])
+        self.assertFalse((self.tmp / "devel_data").exists())
+        stdout, stderr, status = self.run_main(yaml_path)
+        self.assertIsNone(status, stderr)
+        self.assertIn(f"Devel data: recorded in {self.tmp / 'devel_data' / 'devel_data.log'}", stdout)
+        records = self.devel_records()
+        self.assertEqual({r["generation"] for r in records}, {f"20260101_123045-{os.getpid()}"})
+        self.assertEqual([r["kind"] for r in records][0], devel_data.KIND_GENERATION)
+        self.assertEqual([r["kind"] for r in records][-1], devel_data.KIND_COMPLETE)
+        self.assertEqual(records[0]["path"], str(yaml_path))
+        # The home folder did not exist: it is the one root, created by generate_jobs.py.
+        roots = [(r["path"], r["made_by"]) for r in records if r["kind"] == devel_data.KIND_ROOT]
+        self.assertEqual(roots, [(str(self.home), devel_data.MADE_BY_GENERATE)])
+        # Every job: its folder in jobs/, its job files (as written, for finding its run logs), its run-log stub.
+        folders = {r["path"] for r in records if r["kind"] == devel_data.KIND_JOB_FOLDER}
+        self.assertEqual(folders, {str(p) for p in (self.tmp / "jobs").iterdir()})
+        slurm_job = default_job_file(self.home, "slurm_job", 2000, "perams")
+        self.assertIn(str(slurm_job), {r.get("spelled") for r in records if r["kind"] == devel_data.KIND_JOB_FILE})
+        self.assertIn(str(self.home / "run_logs" / "ens-name" / "cfg2000"),
+                      {r["path"] for r in records if r["kind"] == devel_data.KIND_RUN_LOG_STUB})  # fmt: skip
+
+    def test_two_generations_within_one_second_stay_apart(self):
+        # Two runs with the same {timestamp} (the clock is mocked), as two processes within one second would be: the
+        # process id in the generation's id keeps them apart.
+        yaml_path = self.write_yaml(self.config())
+        with mock.patch.object(devel_data.os, "getpid", return_value=111):
+            self.assertIsNone(self.run_main(yaml_path)[2])
+        with mock.patch.object(devel_data.os, "getpid", return_value=222):
+            self.assertIsNone(self.run_main(yaml_path, "--overwrite")[2])
+        generations = list(dict.fromkeys(r["generation"] for r in self.devel_records()))
+        self.assertEqual(generations, ["20260101_123045-111", "20260101_123045-222"])
+
+    def test_a_development_run_from_generation_to_cleanup(self):
+        yaml_path = self.write_yaml(self.config())
+        self.assertIsNone(self.run_main(yaml_path)[2])
+        # Submit one job of the first generation for real (fake sbatch): it writes a run log and its two copies.
+        result = subprocess.run(["bash", str(job_folder(self.tmp / "jobs", "perams_cfg2000") / "submit_job.sh")],
+                                capture_output=True, text=True, env=self.fake_sbatch_env())  # fmt: skip
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run_log,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4242.log")
+        copy = self.tmp / "run_logs" / run_log.name[len("cfg2000_") :]
+        # A second generation, a minute later, into the same home folder (which now exists: it creates no root).
+        later = datetime(2026, 1, 1, 12, 31, 45)
+        self.assertIsNone(self.run_main(yaml_path, generated_at=later)[2])
+
+        status, stdout, _ = self.clean("--list")
+        self.assertEqual(status, 0)
+        self.assertIn("[1] 20260101_123045  ", stdout)
+        self.assertIn("8 job(s), 1 submitted", stdout)
+        self.assertIn("[2] 20260101_123145  ", stdout)
+
+        # The first generation alone: its own files go (job files, job folders, the run log and its copies), the home
+        # folder it created stays, since the second one uses it.
+        status, stdout, stderr = self.clean("--timestamp", "20260101_123045", "--yes")
+        self.assertEqual(status, 0, stdout + stderr)
+        self.assertIn(f"Kept: {self.home} (still used by other generations: 20260101_123145)", stdout)
+        for path in (run_log, copy, self.tmp / "most_recent_run_log.log",
+                     default_job_file(self.home, "input_xml", 2000, "perams"),
+                     job_folder(self.tmp / "jobs", "perams_cfg2000")):  # fmt: skip
+            self.assertFalse(path.exists(), path)
+        self.assertTrue(default_job_file(self.home, "input_xml", 2000, "perams", generated_at=later).exists())
+        self.assertTrue(job_folder(self.tmp / "jobs", "perams_cfg2000", generated_at=later).is_dir())
+
+        # Everything: the home folder goes too; nothing is left to clean up, and two deletion logs tell what went.
+        status, stdout, stderr = self.clean("--all", "--yes")
+        self.assertEqual(status, 0, stdout + stderr)
+        self.assertFalse(self.home.exists())
+        self.assertEqual(list((self.tmp / "jobs").iterdir()), [])
+        self.assertIn("Nothing to clean up", self.clean("--list")[1])
+        logs = sorted((self.tmp / "devel_data" / "deletion_logs").iterdir())
+        self.assertEqual(len(logs), 2)
+        self.assertIn("deleted     run_log ", logs[0].read_text())
+        self.assertRegex(logs[1].read_text(), rf"deleted +root +folder .*{self.home}")
+
     def test_existing_files_are_only_overwritten_when_confirmed(self):
         # Both runs below have the same generation time (run_main() mocks the clock), as two runs within one second
         # would: the default job files and folders, named after the {timestamp}, are then the same, and the question
@@ -1320,6 +1415,9 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             stdout, stderr, status = self.run_main(self.write_yaml(config))
         self.assertIsNone(status, stderr)
         self.assertIn("Production mode: on", stdout)
+        # Production runs are never recorded for clean_devel_data.py (docs/Devel-data.md).
+        self.assertFalse((self.tmp / "devel_data").exists())
+        self.assertNotIn("Devel data", stdout)
         home = self.tmp / "scratch" / "testproj" / "doe1" / "production"
         # Every folder of the layout that the jobs write into exists before any job runs: the folder of the run
         # directories (the run directories themselves are made by the submit scripts) and the folders of the

@@ -65,6 +65,7 @@ SCRIPTS = {
     "run_jobs.py": ROOT / "quda-laph-run" / "run_jobs.py",
     "convert_to_h5.py": ROOT / "quda-laph-run" / "convert_to_h5.py",
     "analyze_perambulators.py": ROOT / "quda-laph-run" / "analyze_perambulators.py",
+    "clean_devel_data.py": ROOT / "quda-laph-run" / "clean_devel_data.py",
     "test_render.py": ROOT / "tests" / "quda_laph_run" / "test_render.py",
     # the development tooling at the root (see docs/Testing.md)
     "setup_test_venv.sh": ROOT / "setup_test_venv.sh",
@@ -116,7 +117,7 @@ PATH_BASES = {
 # quda-build/install/quda or .venv/bin/python: paths through them are not checked.
 GENERATED_PARTS = {
     "source", "build", "install", "quda_resources", "compile.log", "compile_logs", "jobs", "run_logs",
-    "most_recent_run_log.log", "run_analysis", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
+    "most_recent_run_log.log", "run_analysis", "devel_data", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
 }  # fmt: skip
 
 # Characters that mark a placeholder rather than a real path: <name>, {cfg}, *.yaml, …, $VAR.

@@ -59,9 +59,14 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
    every absolute path a job writes to, printing `Created folder …` for each (see
    [Absolute and relative paths](The-run_details-yaml.md#absolute-and-relative-paths)). It warns about missing
    folders that a job only reads from. With `--dry-run`, it prints `Dry run: would create folder …` and
-   `Dry run: would write …` instead, and stops here.
-10. **Writes the files** of every job at their paths, links them from `jobs/<name>_timestamp<timestamp>/`, and
-    prints the paths, the command to submit each job and the `run_jobs.py` command to submit them all (with
+   `Dry run: would write …` instead, and stops here. Before it creates them, a development run
+   (`paths.production: false`) is **recorded** in `quda-laph-run/devel_data/devel_data.log`, with the folders
+   about to be created, the job files and the job folders, so that `clean_devel_data.py` can delete them later. It
+   prints `Devel data: recorded in …` (see [Devel data](Devel-data.md)). A record that cannot be written only gives
+   a warning.
+10. **Writes the files** of every job at their paths, links them from `jobs/<name>_timestamp<timestamp>/`, closes
+    the record of a development run, and prints the paths, the command to submit each job and the `run_jobs.py`
+    command to submit them all (with
     `--timestamp <timestamp>`, so that it submits exactly this batch, see
     [Submitting jobs](Submitting-jobs.md#which-generation-is-submitted)).
 

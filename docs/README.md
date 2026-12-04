@@ -17,6 +17,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | read the results in Python: the HDF5 files every job writes | [H5 conversion](H5-conversion.md) |
 | check quickly that a run's perambulators are sane (pion correlator plots) | [Perambulator analysis](Perambulator-analysis.md) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](Job-types.md#several-jobs-for-the-same-config) and [Submitting jobs](Submitting-jobs.md#dependent-jobs) |
+| delete the files of old development runs (`production: false`) | [Devel data](Devel-data.md) |
 | find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](The-run_details-yaml.md#job-files), [Production mode](The-run_details-yaml.md#production-mode) and [Run logs](Run-logs.md#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](Troubleshooting.md) |
 | change a generated file or the yaml validation | [Templates](Templates.md) and [Testing](Testing.md) |
@@ -55,6 +56,8 @@ These pages give the details: every option, every yaml key, what each script doe
   layout and conventions, and how the parallel conversion works
 - [Perambulator analysis](Perambulator-analysis.md): a quick look at a run's perambulators, the pion correlator of
   each file with checks of the data, at the end of the job (`run_jobs.py --analyze`) or by hand
+- [Devel data](Devel-data.md): the record of what development runs (`production: false`) produce, and
+  `clean_devel_data.py`, which shows that data and deletes it
 - [Build variant detection](Build-variant-detection.md): how the tools find out which quda_laph is installed
 - [Templates](Templates.md): the Jinja templates of every generated file
 - [Testing](Testing.md): the test venv for development machines, the regression tests, the linters and the
