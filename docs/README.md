@@ -18,6 +18,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | check quickly that a run's perambulators are sane (pion correlator plots) | [Perambulator analysis](Perambulator-analysis.md) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](Job-types.md#several-jobs-for-the-same-config) and [Submitting jobs](Submitting-jobs.md#dependent-jobs) |
 | delete the files of old development runs (`production: false`) | [Devel data](Devel-data.md) |
+| list the HDF5 files that production runs wrote | [The record of production files](H5-conversion.md#the-record-of-production-files) |
 | find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](The-run_details-yaml.md#job-files), [Production mode](The-run_details-yaml.md#production-mode) and [Run logs](Run-logs.md#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](Troubleshooting.md) |
 | change a generated file or the yaml validation | [Templates](Templates.md) and [Testing](Testing.md) |
@@ -53,7 +54,7 @@ These pages give the details: every option, every yaml key, what each script doe
 - [Submitting jobs](Submitting-jobs.md): the submit script, `run_jobs.py`, run directories and job order
 - [Run logs](Run-logs.md): the log of every submitted job, where it is and its copies, and the GPU monitor
 - [H5 conversion](H5-conversion.md): the HDF5 files every `perams` and `gen_perams` job writes at its end, their
-  layout and conventions, and how the parallel conversion works
+  layout and conventions, how the parallel conversion works, and the record of production files
 - [Perambulator analysis](Perambulator-analysis.md): a quick look at a run's perambulators, the pion correlator of
   each file with checks of the data, at the end of the job (`run_jobs.py --analyze`) or by hand
 - [Devel data](Devel-data.md): the record of what development runs (`production: false`) produce, and

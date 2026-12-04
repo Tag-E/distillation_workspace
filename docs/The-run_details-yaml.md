@@ -392,6 +392,10 @@ perambulators of a config go to one file list, so there is nothing to merge.)
 `h5_conversion` must be `true` (or left out): every production data set is also converted to HDF5
 ([HDF5 conversion](H5-conversion.md)). `h5_conversion: false` together with `production: true` is refused.
 
+Every HDF5 file a production job writes is recorded in `quda-laph-run/production_data.csv` when the job's
+conversion succeeds: its name, shape, size, the time it was written, the job, and more (see
+[The record of production files](H5-conversion.md#the-record-of-production-files)).
+
 Production runs are not recorded for `clean_devel_data.py`, and it never deletes anything at, inside or above a
 production home folder, of any account and user. Runs with `production: false` are recorded, so that their files
 can be deleted when they are no longer needed (see [Devel data](Devel-data.md)). Keep their home folder apart from

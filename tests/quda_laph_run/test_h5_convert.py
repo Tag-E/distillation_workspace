@@ -49,6 +49,7 @@ Usage (from the root of the repository; see docs/Testing.md):
 """
 
 import contextlib
+import csv
 import importlib.util
 import io
 import os
@@ -78,7 +79,7 @@ except ImportError:  # the conversion needs both; the other test files need neit
 
 if HAVE_H5:
     import fake_iomap  # noqa: E402  (needs numpy)
-    from scripts import h5_convert, h5_manifest, iomap  # noqa: E402
+    from scripts import h5_convert, h5_manifest, iomap, production_data  # noqa: E402
 
 CONVERTER = RUN_PACKAGE_DIR / "convert_to_h5.py"
 H5_CONVERSION_SH = RUN_PACKAGE_DIR / "scripts" / "h5_conversion.sh"
@@ -874,6 +875,188 @@ class SkipAndForceTest(ConversionTestCase):
         self.assertEqual(self.convert(manifest_of(units), force=True), 0)
         with h5py.File(self.out("p.h5"), "r") as handle:
             self.assertEqual(handle.attrs["source_stub"], other)
+
+
+class ProductionDataTest(ConversionTestCase):
+    """The record of production files (scripts/production_data.py): what a production conversion appends to its log,
+    and when it does not - files up to date and already recorded, a conversion that partly failed, a manifest of
+    another job - with real conversions of synthetic files, and the log in the temporary folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub_p = self.stub("peram")
+        fake_iomap.write_perambulators(self.stub_p, 1, NT, NEV, self.rng)
+        fake_iomap.write_perambulators(self.stub_p, 3, NT, NEV, self.rng, first_number=4)
+        self.units = [
+            {"kind": "perambulators", "stub": self.stub_p, "tsrc": 1, "output": self.out("p1.h5"), "required": True},
+            {"kind": "perambulators", "stub": self.stub_p, "tsrc": 3, "output": self.out("p3.h5"), "required": True},
+        ]
+        self.log = self.tmp / "production_data.csv"
+
+    def production(self, units=None) -> dict:
+        """The manifest of a production job: one that names the log (h5_manifest.build_manifest() does that)."""
+        return dict(manifest_of(units or self.units), production_log=str(self.log))
+
+    def rows(self) -> list:
+        """The rows of the log, as dicts (the "#" comment lines skipped, as pandas' comment="#" does)."""
+        lines = [line for line in self.log.read_text().splitlines() if not line.startswith("#")]
+        return list(csv.DictReader(lines))
+
+    def attrs(self, name: str) -> dict:
+        with h5py.File(self.out(name), "r") as handle:
+            return {key: handle.attrs[key] for key in ("converted_at", "source_signature")}
+
+    def test_the_files_of_a_production_conversion_are_recorded_once(self):
+        self.assertEqual(self.convert(self.production()), 0)
+        text = self.log.read_text()
+        self.assertTrue(text.startswith("# production_data.csv - every HDF5 file written by a production run"))
+        self.assertIn(f"# format: {production_data.FORMAT_VERSION}\n", text)
+        self.assertNotIn("\r", text)  # plain "\n" line ends: no "\r" at the end of the paths
+        rows = self.rows()
+        self.assertEqual([row["file_name"] for row in rows], ["p1.h5", "p3.h5"])
+        first = rows[0]
+        self.assertEqual(tuple(first), production_data.COLUMNS)
+        self.assertEqual(first["status"], "new")
+        self.assertEqual(first["shape"], f"{NT}x{NEV}x{NEV}x4x4")
+        self.assertEqual(first["size_bytes"], str(os.stat(self.out("p1.h5")).st_size))
+        attrs = self.attrs("p1.h5")
+        self.assertEqual(first["converted_at"], attrs["converted_at"])
+        self.assertEqual(first["signature"], attrs["source_signature"][: production_data.SIGNATURE_LENGTH])
+        self.assertEqual((first["kind"], first["dataset"], first["dtype"]), ("perambulators", "peram", "complex128"))
+        self.assertEqual((first["complete"], first["n_missing_records"]), ("true", "0"))
+        self.assertEqual((first["ensemble"], first["cfg"], first["tsrc"], first["tsnk"]), ("test", "1", "1", ""))
+        self.assertEqual((first["job_name"], first["layout_version"]), ("test_cfg0001", "2"))
+        self.assertEqual(first["path"], self.out("p1.h5"))
+        self.assertIn(f"Production : recorded in {self.log}: 2 new, 0 replaced, 0 existing (0 already recorded)",
+                      self.summary())  # fmt: skip
+        # Run again: both files are up to date - skipped - and already recorded: no row.
+        self.assertEqual(self.convert(self.production()), 0)
+        self.assertEqual(len(self.rows()), 2)
+        self.assertIn("0 new, 0 replaced, 0 existing (2 already recorded)", self.summary())
+        # quda_laph adds records to an input of p1: it is converted again, and its new write replaces the old row.
+        fake_iomap.touch_later(f"{self.stub_p}.2")
+        self.assertEqual(self.convert(self.production()), 0)
+        rows = self.rows()
+        self.assertEqual([(row["file_name"], row["status"]) for row in rows[2:]], [("p1.h5", "replaced")])
+        # The last row of a path describes the file on disk.
+        last = {row["path"]: row for row in rows}
+        self.assertEqual(last[self.out("p1.h5")]["converted_at"], self.attrs("p1.h5")["converted_at"])
+        self.assertNotEqual(rows[0]["signature"], rows[2]["signature"])
+
+    def test_up_to_date_files_not_yet_recorded_are_recorded_as_existing(self):
+        # Converted by a job that records nothing (no log in its manifest: not a production job, or generated before
+        # the record existed): no log at all.
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        self.assertFalse(self.log.exists())
+        self.assertNotIn("Production :", self.summary())
+        # A production job that finds them up to date records them, once.
+        self.assertEqual(self.convert(self.production()), 0)
+        self.assertEqual([row["status"] for row in self.rows()], ["existing", "existing"])
+        self.assertEqual(self.convert(self.production()), 0)
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_a_conversion_that_partly_failed_records_nothing_until_asked(self):
+        # Task 0 (of p1) fails, also in the retry: p3 is converted, but the conversion failed, so nothing is recorded.
+        with mock.patch.dict(os.environ, {h5_convert.FAIL_TASKS_ENV: "0"}):
+            self.assertEqual(self.convert(self.production(), max_task_bytes=1), h5_convert.EXIT_UNITS_FAILED)
+        self.assertFalse(self.log.exists())
+        summary = self.summary()
+        self.assertIn(f"Production : not recorded in {self.log} - some files failed", summary)
+        self.assertIn(f"record --manifest {self.tmp / 'work' / 'manifest.json'}", summary)
+        # `convert_to_h5.py record` records the good file on request (p1 is not on disk), converting nothing.
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            status = h5_convert.record_manifest(str(self.tmp / "work" / "manifest.json"))
+        self.assertEqual(status, h5_convert.EXIT_OK)
+        self.assertIn(f"not on disk, not recorded: {self.out('p1.h5')}", stdout.getvalue())
+        self.assertEqual([(row["file_name"], row["status"]) for row in self.rows()], [("p3.h5", "existing")])
+
+    def test_record_by_hand_needs_a_log(self):
+        # The manifest of a job generated before the record existed names no log: `record` needs --production-log,
+        # and then records its files (a backfill).
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        manifest = str(self.tmp / "work" / "manifest.json")
+        with self.assertRaisesRegex(h5_convert.ConversionError, "names no production log"):
+            h5_convert.record_manifest(manifest)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(h5_convert.record_manifest(manifest, production_log=str(self.log)), h5_convert.EXIT_OK)
+        self.assertEqual([row["status"] for row in self.rows()], ["existing", "existing"])
+        # Through the command line too: nothing new to record.
+        result = subprocess.run([sys.executable, str(CONVERTER), "record", "--manifest", manifest,
+                                 "--production-log", str(self.log)], capture_output=True, text=True)  # fmt: skip
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0 new, 0 replaced, 0 existing (2 already recorded)", result.stdout)
+
+    def test_a_log_of_another_format_is_left_alone_and_a_cut_line_is_skipped(self):
+        self.log.write_text("# format: 99\nsomething,else\n")
+        self.assertEqual(self.convert(self.production()), 0)  # recording never fails the conversion
+        self.assertIn("NOT recorded", self.summary())
+        self.assertIn("it is of format 99", self.summary())
+        self.assertEqual(self.log.read_text(), "# format: 99\nsomething,else\n")
+        # A log whose last line was cut short (a full disk): the line is skipped, the new rows start on a line of
+        # their own.
+        self.log.unlink()
+        self.assertEqual(self.convert(self.production()), 0)
+        with open(self.log, "a") as handle:
+            handle.write("p9.h5,6x3")
+        fake_iomap.touch_later(f"{self.stub_p}.2")
+        self.assertEqual(self.convert(self.production()), 0)
+        self.assertIn("1 malformed row(s) of the log skipped", self.summary())
+        lines = self.log.read_text().splitlines()
+        self.assertEqual(lines[-2], "p9.h5,6x3")
+        self.assertTrue(lines[-1].startswith("p1.h5,") and ",replaced," in lines[-1])
+
+    def test_odd_paths_round_trip(self):
+        # A comma and a quote in a path are quoted by the csv module, and read back as they were.
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        odd = str(self.tmp / "h5" / 'odd, "name".h5')
+        os.link(self.out("p1.h5"), odd)
+        result = production_data.record(self.log, [(odd, "perambulators", "peram")], h5py)
+        self.assertEqual([row["status"] for row in result.rows], ["existing"])
+        self.assertEqual(self.rows()[0]["path"], odd)
+        self.assertEqual(production_data.record(self.log, [(odd, "perambulators", "peram")], h5py).already, 1)
+
+    def test_a_locked_log_is_given_up_on_without_failing(self):
+        self.assertEqual(self.convert(manifest_of(self.units)), 0)
+        # Another process holds the lock (and keeps it until its input is closed).
+        code = ("import fcntl, os, sys\nfd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)\n"
+                "fcntl.lockf(fd, fcntl.LOCK_EX)\nprint('held', flush=True)\nsys.stdin.read()")  # fmt: skip
+        holder = subprocess.Popen([sys.executable, "-c", code, str(self.log)], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True)  # fmt: skip
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            with self.assertRaisesRegex(production_data.LogBusyError, "stayed locked"):
+                production_data.record(self.log, [(self.out("p1.h5"), "perambulators", "peram")], h5py,
+                                       lock_timeout=0.3, poll=0.1)  # fmt: skip
+        finally:
+            holder.stdin.close()
+            holder.wait(timeout=30)
+        # In a job, that ends as a line of the summary, never as a failed conversion.
+        units = [dict(unit, status="up_to_date") for unit in self.units]
+        busy = production_data.LogBusyError("it stayed locked by another program for more than 60s")
+        with mock.patch.object(production_data, "record", side_effect=busy):
+            line = h5_convert.record_production(self.production(), "/x/manifest.json", units, h5py)
+        self.assertIn(f"NOT recorded in {self.log} (it stayed locked", line)
+        self.assertIn("record --manifest /x/manifest.json", line)
+
+    def test_every_kind_has_its_shape_and_times(self):
+        eig, gen = self.stub("eig"), self.stub("gen")
+        fake_iomap.write_eigenvectors(eig, EXTENTS, NEV, self.rng, dtype="<c8")
+        fake_iomap.write_gen_perambulators(gen, 1, 4, [1, 2, 3, 4], GAMMAS3, NEV, self.rng)
+        units = [
+            {"kind": "eigenvectors", "stub": eig, "output": self.out("eig.h5"), "required": True},
+            {"kind": "gen_perambulators", "stub": gen, "tsrc": 1, "tsnk": 4, "ins_times": [1, 2, 3, 4],
+             "gammas": GAMMAS3, "output": self.out("g14.h5"), "required": True},
+        ]  # fmt: skip
+        self.assertEqual(self.convert(self.production(units)), 0)
+        rows = {row["kind"]: row for row in self.rows()}
+        self.assertEqual((rows["eigenvectors"]["shape"], rows["eigenvectors"]["dtype"]),
+                         (f"{NT}x{NEV}x2x2x2x3", "complex64"))  # fmt: skip
+        self.assertEqual((rows["eigenvectors"]["tsrc"], rows["eigenvectors"]["dataset"]), ("", "eigvecs"))
+        gen_row = rows["gen_perambulators"]
+        # (n_gamma, N_q, n_t, Nev, Nev, 4, 4): 3 Dirac matrices, zero momentum only, 4 insertion times.
+        self.assertEqual(gen_row["shape"], f"3x1x4x{NEV}x{NEV}x4x4")
+        self.assertEqual((gen_row["tsrc"], gen_row["tsnk"], gen_row["layout_version"]), ("1", "4", "3"))
 
 
 class FailureTest(ConversionTestCase):

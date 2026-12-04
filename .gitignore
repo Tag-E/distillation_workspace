@@ -92,7 +92,7 @@
 
 # devel_data/ (the record of the development runs and the deletion logs of clean_devel_data.py, see
 # docs/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added
-# for it.
+# for it. So is production_data.csv, the record of the HDF5 files of production runs (docs/H5-conversion.md).
 #
 # run_analysis/ (the PDFs of analyze_perambulators.py, see docs/Perambulator-analysis.md) is generated output too,
 # caught by the same /quda-laph-run/* rule, with no exception added for it.

@@ -284,7 +284,9 @@ At the end of the SLURM job script (`jinja_templates/slurm_job.sh.jinja`), after
       contiguous; each record holds every momentum. Tasks that failed are tried once more.
    3. **finalize** (one process): for every HDF5 file whose tasks all succeeded, compare a few random records with
       the binary files (through h5py; every value, for the small eigenvalue files), add the eigenvalues of the
-      quda_laph log to the eigenvector file, flush the file to disk and give it its final name.
+      quda_laph log to the eigenvector file, flush the file to disk and give it its final name. In a production
+      job whose files all succeeded, it then records them in `quda-laph-run/production_data.csv` (see
+      [The record of production files](#the-record-of-production-files)).
 4. The script's exit status is quda_laph's if quda_laph failed, else the conversion's (see
    [Exit status](#exit-status)).
 
@@ -333,8 +335,12 @@ Files      :
   up to date /p/scratch/.../h5_data/A653/eigenvalues/cfg2000/eigenvalue_ensA653_cfg2000.h5  (same inputs as when it was converted)
   converted  /p/scratch/.../h5_data/A653/perambulators/cfg2000/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5  (636.5 MB, complete)
   ...
+Production : recorded in /…/quda-laph-run/production_data.csv: 3 new, 0 replaced, 0 existing (2 already recorded)
 Status     : ok
 ```
+
+The `Production :` line comes only in production jobs (see
+[The record of production files](#the-record-of-production-files)).
 
 "worker time" is the time the workers spent on each kind, added up over all workers. The Result block at the end
 of the run log then splits the job's duration:
@@ -346,6 +352,101 @@ Duration  : 3712s (self-measured, epoch-diff; independent of sacct)
   H5 conversion : 46s (ok)
 Status    : success (exit code 0)
 ```
+
+## The record of production files
+
+Every HDF5 file a production job (`paths.production: true`) writes is recorded in `quda-laph-run/production_data.csv`,
+one row per file, so that the production data of all runs is listed in one place. The conversion appends the rows
+itself, at its end, **when every file of the job was converted, up to date, or (optional and) absent**: what a
+successful production run produced. Recording never changes the job's exit status.
+
+The file is plain CSV: a comment block (lines starting with `#`) that explains the columns, a line `# format: 1`,
+the header row, and the rows:
+
+```text
+file_name,shape,size_bytes,converted_at,status,kind,dataset,dtype,complete,n_missing_records,ensemble,cfg,tsrc,tsnk,slurm_job_id,job_name,layout_version,signature,recorded_at,path
+perambulator_ud_tsrc12_ensA653_cfg2000.h5,64x32x32x4x4,16791552,2026-12-05T10:41:07,new,perambulators,peram,complex128,true,0,A653,2000,12,,1234567,perams_cfg2000,2,3f6a91c2d4e5b708,2026-12-05T10:41:08,/p/scratch/myproj/doe1/production/h5_data/A653/perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
+```
+
+| Column | Content |
+| --- | --- |
+| `file_name` | the name of the HDF5 file (the production names hold the ensemble, config, flavor, source and sink time) |
+| `shape` | the shape of its main data set, the axes joined by `x` (see [The HDF5 files](#the-hdf5-files)) |
+| `size_bytes` | its size on disk |
+| `converted_at` | when the conversion wrote it (its attribute `converted_at`) |
+| `status` | `new`, `replaced` or `existing` (below) |
+| `kind`, `dataset`, `dtype` | eigenvectors, eigenvalues, perambulators or gen_perambulators; the main data set (`eigvecs`, `eigenvalues`, `peram`, `genperamb`) and its numbers (`complex128`, `complex64` for single-precision eigenvectors, `float64`) |
+| `complete`, `n_missing_records` | whether records were missing (production data is always complete) |
+| `ensemble`, `cfg`, `tsrc`, `tsnk` | what the data is (`tsrc` and `tsnk` empty where they do not apply) |
+| `slurm_job_id`, `job_name` | the job that wrote it: its [run log](Run-logs.md) has the details |
+| `layout_version` | its attribute `converter_version` (see [Versions](#versions)) |
+| `signature` | the first 16 hex digits of its `source_signature`: the fingerprint of the binary files it was made from |
+| `recorded_at` | when the row was written |
+| `path` | its full path |
+
+Every value is read from the HDF5 file itself, after it got its final name, so a row describes what is on disk.
+
+**One row per write, the last row of a path is the file now.** Each file is compared with the last row of its path:
+the same write (same `converted_at` and signature) adds no row. That is how runs that overlap are handled:
+
+| Situation | Conversion | Row |
+| --- | --- | --- |
+| the first production write of a file | converted | `new` |
+| the `perams` and the `gen_perams` job of a config share the eigenvectors (and eigenvalues) | the second job finds them up to date | none: already recorded |
+| a later run adds source times to a config | the new files are converted, the shared ones are up to date | `new` for the new files only |
+| quda_laph adds records, the binary data is computed again, the layout version changes, or `--force` | converted again, the old file replaced | `replaced` |
+| a file up to date but not recorded yet (converted by a job whose conversion failed, or before the record existed) | up to date | `existing` |
+| some files of the job failed | | none (see below) |
+
+So the file is a history: a file written three times has three rows. To get the production files as they are now,
+keep the last row of every path:
+
+```python
+import pandas as pd
+
+files = pd.read_csv("quda-laph-run/production_data.csv", comment="#").drop_duplicates("path", keep="last")
+print(files.groupby("kind").size_bytes.sum() / 1e9)  # GB per kind
+```
+
+(`comment="#"` also cuts a line at a `#` inside a field; the production paths have none.)
+
+**Recording by hand.** A conversion with a failed file records nothing, and its summary says so, with the command
+that records the good files:
+
+```text
+Production : not recorded in /…/production_data.csv - some files failed (convert again, or record the good ones by hand: python3 …/convert_to_h5.py record --manifest …/manifest.json)
+```
+
+Converting again ([Converting again by hand](#converting-again-by-hand)) records every file once the conversion
+succeeds, the earlier good ones as `existing`. `convert_to_h5.py record` records the files of a manifest that exist
+on request, without converting or checking anything, so use it for files known to be good:
+
+```bash
+module load Python SciPy-bundle h5py      # cluster.h5_modules: h5py is needed to read the files
+python3 quda-laph-run/convert_to_h5.py record --manifest <run dir>/h5_conversion/<job folder>/manifest.json
+```
+
+The manifests of jobs generated before the record existed name no log. Their files are recorded as `existing` by
+the next production job that finds them up to date, or by hand, with `--production-log`:
+
+```bash
+for manifest in /p/scratch/<project>/<user>/production/run_folders/*/cfg*/h5_conversion/*/manifest.json; do
+    python3 quda-laph-run/convert_to_h5.py record --manifest "$manifest" \
+        --production-log quda-laph-run/production_data.csv
+done
+```
+
+**How it works.** `generate_jobs.py` writes the path of the log into the manifest of every production job
+(`production_log`, see `scripts/h5_manifest.py`); other jobs' manifests have none, and record nothing. The jobs of a
+batch may finish at the same time on different nodes: the log is locked while a job reads and appends to it
+(`fcntl.lockf`, which the GPFS file systems of JSC honour across nodes). A job waits at most 60 s for the lock, and
+then gives up with a `Production : NOT recorded …` line that names the `record` command. A log of another format,
+or one whose header row is damaged, is never appended to. A line cut short (a full disk) is skipped when the log is
+read. The code is `scripts/production_data.py`.
+
+The log is in the repository, git-ignored like the run logs: `git clean -x` deletes it, and each clone of the
+repository keeps its own. Keep a copy with the data. The rows can always be written again from the manifests, with
+`record`.
 
 ## Exit status
 
@@ -373,6 +474,8 @@ python3 quda-laph-run/convert_to_h5.py run --manifest <run dir>/h5_conversion/<j
   large conversions off the login nodes.
 - Files that are up to date are skipped; `--force` converts them again (and also overwrites a file converted from
   another stub, which is otherwise refused).
+- The manifest of a production job records the files in `quda-laph-run/production_data.csv` once the conversion
+  succeeds, as at the end of the job (see [The record of production files](#the-record-of-production-files)).
 - `--run-log <file>` appends the summary to a run log; `--tasks-per-node` and `--max-task-bytes` tune the parallel
   run; `--launcher srun|local` overrides the choice.
 

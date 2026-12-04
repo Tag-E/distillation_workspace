@@ -1106,6 +1106,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn("#   bash jobs/perams_cfg2000_timestamp20260101_123045/submit_job.sh\n", slurm_text)
         h5_work_dir = self.home / "runs" / "20260101" / "cfg2000" / "h5_conversion" / job_dir.name
         self.assertIn(f"H5_WORK_DIR={shlex.quote(str(h5_work_dir))}\n", slurm_text)  # quoted as the template does
+        # Not a production run: its manifests name no log of production files (docs/H5-conversion.md).
+        self.assertNotIn("production_log", slurm_text)
 
         # Run the generated submit script for real, through its link, with a fake sbatch that prints a job id.
         result = subprocess.run(["bash", str(job_dir / "submit_job.sh")], capture_output=True, text=True,
@@ -1452,6 +1454,11 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn(f"<LaphEigenvaluesFileName>{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
                       "</LaphEigenvaluesFileName>", xml)  # fmt: skip
         self.assertIn(f'"output": "{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"', script)
+        # A production job's manifest names the log where the converter records its HDF5 files: production_data.csv
+        # in quda-laph-run/ (here generate_jobs.HERE, the temporary folder).
+        self.assertIn(f'"production_log": "{self.tmp / "production_data.csv"}"', script)
+        self.assertIn(f"Production record: every job whose conversion succeeds records its HDF5 files in "
+                      f"{self.tmp / 'production_data.csv'}", stdout)  # fmt: skip
 
     def run_production(self, **probes):
         """Run generate_jobs.main() on production.yaml, as in test_production_run (only the folders it may create are

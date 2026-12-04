@@ -63,7 +63,7 @@ REPO_ROOT = TESTS_DIR.parents[1]
 RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 sys.path.insert(0, str(RUN_PACKAGE_DIR))
 
-from scripts import h5_manifest, path_policy, repo_paths, schema  # noqa: E402  (import after the sys.path change)
+from scripts import h5_manifest, path_policy, production_data, repo_paths, schema  # noqa: E402  (after sys.path)
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GOLDEN_DIR = TESTS_DIR / "golden"
@@ -161,9 +161,11 @@ def render_case(fixture: str, variant: str, backend) -> str:
                     resolved.config, resolved.job, cfg, variant, write_eigenvalues=write_eigenvalues
                 )
 
-            # The job's HDF5 conversion manifest (None for checks/merge jobs), built as generate_jobs.py does; it
-            # ends up in the SLURM script, so the golden files pin it too.
-            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs, write_eigenvalues=write_eigenvalues)
+            # The job's HDF5 conversion manifest (None for checks/merge jobs), built as generate_jobs.py does - with the
+            # log of production files, which only the production fixture's manifests get; it ends up in the SLURM
+            # script, so the golden files pin it too.
+            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs, write_eigenvalues=write_eigenvalues,
+                                                  production_log=str(production_data.log_path(run_package_dir)))  # fmt: skip
             slurm_text = backend.render_slurm_script(
                 resolved.job,
                 config["cluster"],

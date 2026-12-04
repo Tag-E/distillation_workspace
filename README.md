@@ -109,7 +109,8 @@ distillation_workspace/
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
 │   │                          # quda_laph build detection (repo_paths.py), run-log helpers, the record
-│   │                          # of development runs (devel_data.py)
+│   │                          # of development runs (devel_data.py) and of production files
+│   │                          # (production_data.py)
 │   ├── jinja_templates/       # the layout of every generated file (see docs/Templates.md)
 │   │   ├── input_file.xml.jinja
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
@@ -124,6 +125,7 @@ distillation_workspace/
 │   ├── run_logs/              # copies of the per-job run logs (see docs/Run-logs.md): git-ignored
 │   ├── run_analysis/          # the PDFs of the perambulator analysis: git-ignored
 │   ├── devel_data/            # the record of development runs, and the deletion logs: git-ignored
+│   ├── production_data.csv    # the HDF5 files of every production run (see docs/H5-conversion.md): git-ignored
 │   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
 ├── docs/                      # the documentation (start at docs/README.md)
@@ -147,7 +149,7 @@ ignores everything it does not list). The stage folders `quda-build/`, `quda-lap
 what runs on the cluster. Running the build scripts creates
 `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache and
 the [build configuration logs](docs/Build-configuration-logs.md) `compile.log` and `compile_logs/`. Running the
-job tools creates `jobs/`, `run_logs/`, `devel_data/` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
+job tools creates `jobs/`, `run_logs/`, `devel_data/`, `production_data.csv` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
 every job where the yaml says, by default under its `paths.homefolder` (see
 [Job files](docs/The-run_details-yaml.md#job-files)). `setup_test_venv.sh` creates `.venv/` at the root, and the
 checks the caches `.pytest_cache/` and `.ruff_cache/`. All of these are generated and git-ignored.

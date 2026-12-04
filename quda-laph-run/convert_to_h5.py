@@ -19,12 +19,22 @@ during the conversion:
 (inside an salloc allocation, the work then runs as srun steps on its nodes; on a login node, as --workers local
 processes). Up-to-date HDF5 files are skipped; --force converts them again.
 
+A production job (paths.production true) also records the HDF5 files it wrote in quda-laph-run/production_data.csv,
+when its whole conversion succeeded (docs/H5-conversion.md#the-record-of-production-files). `record` does that on
+request, without converting anything:
+
+    python3 convert_to_h5.py record --manifest <run dir>/h5_conversion/<job folder>/manifest.json
+    python3 convert_to_h5.py record --manifest <manifest> --production-log <quda-laph-run>/production_data.csv
+
 Subcommands:
     run       the whole conversion: plan, fill (on all nodes / local processes), finalize - what the jobs call
     plan      phase 1: find the inputs, create the HDF5 files, write <work dir>/tasks.json
     fill      phase 2: one worker's share of the tasks (--rank/--workers, or SLURM_PROCID/SLURM_NTASKS); --retry runs
               every task not yet done
-    finalize  phase 3: check, complete and rename the HDF5 files; print the summary and append it to --run-log
+    finalize  phase 3: check, complete and rename the HDF5 files, record a production job's files; print the
+              summary and append it to --run-log
+    record    record the HDF5 files of a manifest that exist in the production log, converting nothing: the log of
+              the manifest, or --production-log (for a job generated before the record existed)
 
 The phases are normally started by `run`; they are subcommands so that `run` can start them as srun job steps.
 The work directory is the manifest's folder unless --work-dir says otherwise.
@@ -45,7 +55,8 @@ from scripts import h5_convert  # noqa: E402  (import after the sys.path change 
 
 
 def parse_args(argv=None):
-    """Return the command line as an argparse.Namespace: args.command (run, plan, fill or finalize) and its options.
+    """Return the command line as an argparse.Namespace: args.command (run, plan, fill, finalize or record) and its
+    options.
 
     `argv` is the list of arguments to parse; None (the default) means the script's own, sys.argv[1:]. Every
     subcommand has its own options (see the module docstring): `run`, the one for people and jobs, has defaults for
@@ -92,6 +103,13 @@ def parse_args(argv=None):
     finalize = commands.add_parser("finalize", help="phase 3")
     finalize.add_argument("--work-dir", required=True)
     finalize.add_argument("--run-log", help="the job's run log: the summary is appended to it")
+
+    record = commands.add_parser("record", help="record a manifest's HDF5 files in the production log")
+    record.add_argument("--manifest", required=True, help="the job's manifest.json")
+    record.add_argument(
+        "--production-log",
+        help="the log to record in (default: the manifest's production_log, which a production job's manifest names)",
+    )
     return parser.parse_args(argv)
 
 
@@ -99,7 +117,8 @@ def main(argv=None) -> int:
     """Run the subcommand of the command line `argv` (default sys.argv[1:]) and return the exit status.
 
     Each subcommand is one function of scripts/h5_convert.py: run -> orchestrate(), plan -> plan(), fill -> fill(),
-    finalize -> finalize(); their return value is the exit status (module docstring: 0, 1 or 2). An error of the
+    finalize -> finalize(), record -> record_manifest(); their return value is the exit status (module docstring: 0,
+    1 or 2). An error of the
     conversion as a whole (ConversionError, or an OSError such as an unreadable manifest) gives one line on stderr
     and status 2 (EXIT_ERROR) instead of a traceback.
     """
@@ -121,6 +140,8 @@ def main(argv=None) -> int:
             return h5_convert.plan(args.manifest, args.work_dir, args.workers, args.force, args.max_task_bytes)
         if args.command == "fill":
             return h5_convert.fill(args.work_dir, args.rank, args.workers, args.retry)
+        if args.command == "record":
+            return h5_convert.record_manifest(args.manifest, args.production_log)
         return h5_convert.finalize(args.work_dir, args.run_log)
     except (h5_convert.ConversionError, OSError) as err:
         # A problem of the conversion as a whole (an unreadable manifest, a work directory that cannot be

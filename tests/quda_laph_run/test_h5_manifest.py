@@ -34,6 +34,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -89,14 +90,16 @@ def validation_error(config: dict):
     return None
 
 
-def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, write_eigenvalues: bool = True):
+def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, write_eigenvalues: bool = True,
+                 production_log=None):  # fmt: skip
     """The manifest of jobs[index] for config number cfg (the yaml must be valid). `write_eigenvalues`: whether
-    the quda_laph build saves the LapH eigenvalues (build_manifest()'s keyword of the same name)."""
+    the quda_laph build saves the LapH eigenvalues; `production_log`: the log of production files (build_manifest()'s
+    keywords of the same names)."""
     assert validation_error(config) is None, validation_error(config)
     job = config["jobs"][index]
     resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
     return h5_manifest.build_manifest(resolved, schema.resolve_job_dir_name(job, cfg), run_dir,
-                                      write_eigenvalues=write_eigenvalues)  # fmt: skip
+                                      write_eigenvalues=write_eigenvalues, production_log=production_log)  # fmt: skip
 
 
 def summary(manifest: dict) -> list:
@@ -207,6 +210,16 @@ class ManifestTest(unittest.TestCase):
         with_them, without = manifest_for(config, 0, 100), manifest_for(config, 0, 100, write_eigenvalues=False)
         self.assertNotIn("eigenvalues", [unit["kind"] for unit in without["units"]])
         self.assertEqual(without["units"], [unit for unit in with_them["units"] if unit["kind"] != "eigenvalues"])
+
+    def test_the_production_log_is_named_by_production_manifests_only(self):
+        # The converter records the HDF5 files of a production job in the log its manifest names (made absolute);
+        # every other job's manifest names none, whatever generate_jobs.py passes, and records nothing.
+        log = "repo/quda-laph-run/production_data.csv"
+        production = manifest_for(load_fixture("production"), 0, 100, production_log=log)
+        self.assertEqual(production["production_log"], os.path.abspath(log))
+        self.assertNotIn("production_log", manifest_for(load_fixture("full"), 1, 2000, production_log=log))
+        self.assertNotIn("production_log", manifest_for(load_fixture("production"), 0, 100))
+        self.assertEqual(production["manifest_version"], 3)  # an optional key: the version did not change
 
     def test_manifest_versions(self):
         # Version 2 added the eigenvalue units, version 3 the momenta of the generalized perambulators; the converter

@@ -16,6 +16,10 @@ A manifest is a JSON object:
     quda_laph_log      the job's quda_laph log (paths.quda_laph_log_file): the eigenvalues are read from it
     run_dir            the job's run directory, against which relative stubs were made absolute
     remove_gamma4      true: the HDF5 files hold tau and J themselves, not quda_laph's [tau gamma_4], [J gamma_4]
+    production_log     only in the manifest of a production job (paths.production true): the absolute path of
+                       quda-laph-run/production_data.csv, where the converter records the HDF5 files it wrote
+                       (scripts/production_data.py). Optional, so MANIFEST_VERSION did not change: a manifest without
+                       it - any other job, or one generated before the record existed - records nothing
     units              the HDF5 files to write, one "unit" each (below)
 
 and every unit is an object with
@@ -61,6 +65,9 @@ helpers of scripts/schema.py it uses are imported inside build_manifest(), which
 import json
 import math
 import os
+
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
 
 from . import path_policy
 
@@ -205,7 +212,8 @@ def _absolute(path: str, run_dir: str) -> str:
     return os.path.normpath(path if os.path.isabs(path) else os.path.join(run_dir, path))
 
 
-def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = True) -> dict:
+def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = True,
+                   production_log: Optional[str] = None) -> dict:  # fmt: skip
     """Return the manifest of one job's HDF5 conversion, or None if the job converts nothing.
 
     Args:
@@ -218,6 +226,9 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
             (laph_eigenvalues_file_name), i.e. whether its input XML has <LaphEigenvaluesFileName>: then the manifest
             gets an eigenvalue unit. generate_jobs.py passes the same value it renders the XML with
             (repo_paths.supports_laph_eigenvalues()); the default, True, is the current quda_laph.
+        production_log: (keyword-only) the log of production files, quda-laph-run/production_data.csv
+            (production_data.log_path()). It becomes the manifest's "production_log" only if the yaml's
+            paths.production is true: then the converter records the job's HDF5 files there. None: no record.
 
     None is returned when h5_conversion is off or the job is not a perams or gen_perams job. Raises
     H5ManifestError if two different binary file sets of the job would go to the same HDF5 file (e.g. an HDF5
@@ -336,6 +347,9 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
         "remove_gamma4": True,
         "units": ordered,
     }
+    # A production job records the HDF5 files it writes (scripts/production_data.py); any other job records nothing.
+    if production_log and config["paths"]["production"]:
+        manifest["production_log"] = os.path.abspath(str(production_log))
     collisions = colliding_outputs([manifest])
     if collisions:
         output, users = collisions[0]

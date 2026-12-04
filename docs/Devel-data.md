@@ -2,8 +2,10 @@
 
 Every run of `generate_jobs.py` with `paths.production: false` (a *development run*) records what it will produce,
 and `quda-laph-run/clean_devel_data.py` shows that data and deletes it again. You no longer have to find the files
-of old test runs by hand. Production runs record nothing, and nothing of theirs is ever deleted (see
-[Production mode](The-run_details-yaml.md#production-mode)).
+of old test runs by hand. Production runs record nothing here, and nothing of theirs is ever deleted (see
+[Production mode](The-run_details-yaml.md#production-mode)); the HDF5 files they write are listed in a record of
+their own, `quda-laph-run/production_data.csv` (see
+[The record of production files](H5-conversion.md#the-record-of-production-files)).
 
 ## The short version
 

@@ -271,7 +271,8 @@ when one pair has two values -, relative stubs made absolute); the port of quda_
 for q²max 1, the counts 1, 7, 19, 27, 33, 57, 81, …, closed under q → −q) and the shapes and sizes with the momentum
 axis; collisions within a job and across a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
 `cluster.h5_tasks_per_node` / `cluster.analysis_modules`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
-manifest's JSON; and, where numpy is installed, that the converter's own list of the 16 default Dirac matrices
+manifest's JSON; that only the manifests of production jobs name the log of production files; and, where numpy is
+installed, that the converter's own list of the 16 default Dirac matrices
 equals the one of `scripts/schema.py`.
 
 ### `test_h5_convert.py`
@@ -300,6 +301,12 @@ use the reader under test):
   files (which version 3 must not convert again), and a changed one for the generalized perambulators, the same for
   a unit of a version 2 manifest and one with q²max 0;
 - up-to-date files are skipped, changed inputs and `--force` convert again, a file of another stub is kept;
+- the [record of production files](H5-conversion.md#the-record-of-production-files): the rows of a production
+  conversion (shape, size, `converted_at`, signature, … read from the files), no row for a file already recorded, a
+  `replaced` row when a file is written again, `existing` for files up to date but not recorded, nothing for a
+  conversion that partly failed or a manifest without a log, `convert_to_h5.py record` (also for a backfill), a log
+  of another format left alone, a cut line skipped, odd paths quoted, and a log locked by another process given up
+  on without failing the conversion;
 - a failing task fails only its file (no half-written file, an older one untouched), and is retried once; a file
   that fails while it is being created in the plan phase leaves no temporary file behind;
 - the spot check at the end of the conversion reads the record map of each input file only once, checks the same

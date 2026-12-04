@@ -117,7 +117,8 @@ PATH_BASES = {
 # quda-build/install/quda or .venv/bin/python: paths through them are not checked.
 GENERATED_PARTS = {
     "source", "build", "install", "quda_resources", "compile.log", "compile_logs", "jobs", "run_logs",
-    "most_recent_run_log.log", "run_analysis", "devel_data", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
+    "most_recent_run_log.log", "run_analysis", "devel_data", "production_data.csv", "__pycache__", ".venv",
+    ".pytest_cache", ".ruff_cache",
 }  # fmt: skip
 
 # Characters that mark a placeholder rather than a real path: <name>, {cfg}, *.yaml, …, $VAR.

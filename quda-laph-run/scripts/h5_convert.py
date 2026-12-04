@@ -46,6 +46,14 @@ worker) and summary.txt.
 
 Exit codes of every phase and of orchestrate(): 0 = every unit converted, up to date, or optional and absent;
 1 = at least one unit failed (the others are fine); 2 = the conversion itself could not run.
+
+The record of production files: the manifest of a production job (paths.production true) names the log
+quda-laph-run/production_data.csv ("production_log", see scripts/h5_manifest.py). When every unit of such a
+conversion is converted, up to date or absent, finalize appends a row per HDF5 file written to it
+(scripts/production_data.py: a file already recorded is not recorded again), and says so in the summary
+("Production :"). record_manifest() does the same on request, without converting anything (`convert_to_h5.py
+record`): for jobs generated before the record existed, or the good files of a conversion that partly failed.
+Recording never changes the exit status of the conversion.
 """
 
 import hashlib
@@ -66,7 +74,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import h5_manifest, iomap
+from . import h5_manifest, iomap, production_data
 from .h5_manifest import KIND_EIGENVALUES, KIND_EIGENVECTORS, KIND_GEN_PERAMBULATORS, KIND_PERAMBULATORS, NSPIN
 
 # The version of the HDF5 files this module writes (their layout and conventions).
@@ -1544,8 +1552,12 @@ def _status_text(unit: dict) -> str:
     return unit["message"]
 
 
-def summarize(plan_data: dict, units: list, reports: list, phases: dict) -> tuple:
-    """Return (text, failed units) of the summary that finalize prints and appends to the run log."""
+def summarize(plan_data: dict, units: list, reports: list, phases: dict, production: str = "") -> tuple:
+    """Return (text, failed units) of the summary that finalize prints and appends to the run log.
+
+    `production` is the line about the record of production files (record_production()), or "" for a job that is
+    not a production job: it goes right before the Status line, as "Production : <production>".
+    """
     labels = {"converted": "converted", "up_to_date": "up to date", "absent": "absent", "failed": "FAILED"}
     ok_reports = [record for record in reports if record.get("status") == "ok"]
     bytes_read = sum(record.get("bytes_read", 0) for record in ok_reports)
@@ -1585,6 +1597,8 @@ def summarize(plan_data: dict, units: list, reports: list, phases: dict) -> tupl
         target = unit["output"] if unit["status"] != "absent" else f"{unit['label']} (optional)"
         lines.append(f"  {labels[unit['status']]:<10} {target}  ({_status_text(unit)})")
     failed = [unit for unit in units if unit["status"] == "failed"]
+    if production:
+        lines.append(f"Production : {production}")
     if failed:
         lines.append(f"Status     : FAILED - {len(failed)} of {len(units)} HDF5 file(s) could not be written; the "
                      "binary files are untouched")  # fmt: skip
@@ -1606,10 +1620,85 @@ def append_to_run_log(run_log: str, text: str) -> None:
         print(f"h5: could not append to the run log {run_log}: {err}", file=sys.stderr)
 
 
-def finalize(work_dir: str, run_log: Optional[str] = None) -> int:
-    """Phase 3: finish every unit whose tasks all succeeded, then print and log the summary.
+# convert_to_h5.py, next to the scripts/ folder of this file: named in the command that records production files by
+# hand (record_command()).
+CONVERTER_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "convert_to_h5.py")
 
-    Returns EXIT_OK if every unit is converted, up to date or optional-and-absent, else EXIT_UNITS_FAILED.
+
+def record_command(manifest_path: str) -> str:
+    """Return the command that records the HDF5 files of a manifest in the production log by hand (`record`)."""
+    return f"{sys.executable} {CONVERTER_SCRIPT} record --manifest {manifest_path}"
+
+
+def recordable(units: list) -> list:
+    """Return (path, kind, data set) of the units whose HDF5 file is in place: converted now, or up to date."""
+    return [(unit["output"], unit["kind"], DATASET_NAME[unit["kind"]]) for unit in units
+            if unit["status"] in ("converted", "up_to_date")]  # fmt: skip
+
+
+def record_production(manifest: dict, manifest_path: str, units: list, h5py) -> str:
+    """Record the HDF5 files of a finished production conversion; return the summary's "Production :" text.
+
+    Only for a manifest that names a production log (a production job); "" otherwise. The files are recorded only if
+    no unit failed - the record lists what successful production runs produced. If some failed, nothing is recorded,
+    and the text gives the command that records the good files by hand. Recording never fails the conversion: an
+    error (the log locked for too long, a log of another format, a folder that cannot be written) only goes into the
+    text, with the same command to record later.
+    """
+    log = manifest.get("production_log")
+    if not log:
+        return ""
+    if any(unit["status"] == "failed" for unit in units):
+        return (f"not recorded in {log} - some files failed (convert again, or record the good ones by hand: "
+                f"{record_command(manifest_path)})")  # fmt: skip
+    converted = [unit["output"] for unit in units if unit["status"] == "converted"]
+    try:
+        return production_data.record(log, recordable(units), h5py, converted=converted).summary()
+    except (OSError, ValueError) as err:
+        return f"NOT recorded in {log} ({err}) - record later: {record_command(manifest_path)}"
+
+
+def record_manifest(manifest_path: str, production_log: Optional[str] = None) -> int:
+    """Record the HDF5 files of a manifest in the production log, without converting anything (`convert_to_h5.py
+    record`); return the exit status.
+
+    The log is `production_log`, else the manifest's "production_log". A manifest without one (not a production job,
+    or generated before the record existed) needs --production-log: then this is how its files are recorded later
+    (backfill). Every HDF5 file of the manifest that exists is recorded with the rules of scripts/production_data.py,
+    whatever its state: unlike the record at the end of a job, nothing is checked against the binary files, so this
+    is for files known to be good - e.g. those a partly failed conversion did write. Files that do not exist are
+    named and skipped. Returns EXIT_OK, or EXIT_UNITS_FAILED if a file could not be read; raises ConversionError (exit
+    status 2 in convert_to_h5.py) if there is no log, or it cannot be written.
+    """
+    manifest = load_manifest(manifest_path)
+    log = production_log or manifest.get("production_log")
+    if not log:
+        raise ConversionError(
+            f"{manifest_path} names no production log (not a production job, or generated before the record of "
+            "production files existed): pass --production-log <quda-laph-run>/production_data.csv"
+        )
+    h5py = _import_h5py()
+    present = [(unit["output"], unit["kind"], DATASET_NAME[unit["kind"]]) for unit in manifest["units"]
+               if os.path.exists(unit["output"])]  # fmt: skip
+    for unit in manifest["units"]:
+        if not os.path.exists(unit["output"]):
+            print(f"not on disk, not recorded: {unit['output']}")
+    try:
+        result = production_data.record(log, present, h5py)
+    except (OSError, ValueError) as err:
+        raise ConversionError(f"cannot record in {log}: {err}") from err
+    for row in result.rows:
+        print(f"{row['status']:<9} {row['path']}")
+    print(f"Production : {result.summary()}")
+    return EXIT_UNITS_FAILED if result.unreadable else EXIT_OK
+
+
+def finalize(work_dir: str, run_log: Optional[str] = None) -> int:
+    """Phase 3: finish every unit whose tasks all succeeded, record a production job's files, then print and log the
+    summary.
+
+    Returns EXIT_OK if every unit is converted, up to date or optional-and-absent, else EXIT_UNITS_FAILED (whatever
+    the record of production files did: see record_production()).
     """
     started = time.monotonic()
     plan_data = load_plan(work_dir)
@@ -1640,9 +1729,12 @@ def finalize(work_dir: str, run_log: Optional[str] = None) -> int:
     if os.path.exists(os.path.join(work_dir, PHASES_FILE)):
         with open(os.path.join(work_dir, PHASES_FILE)) as handle:
             phases = json.load(handle)
+    # The record of production files (a production job only): after every unit is finished, so that it sees the files
+    # at their final names; before the summary, which reports it.
+    production = record_production(manifest, plan_data["manifest"], units, h5py)
     phases.setdefault("plan", plan_data.get("plan_seconds", 0.0))
     phases["finalize"] = time.monotonic() - started
-    text, failed = summarize(plan_data, units, reports, phases)
+    text, failed = summarize(plan_data, units, reports, phases, production)
     print(text, end="", flush=True)
     with open(os.path.join(work_dir, SUMMARY_FILE), "w") as handle:
         handle.write(text)

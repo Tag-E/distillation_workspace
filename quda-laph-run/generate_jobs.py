@@ -75,7 +75,9 @@ eigenvalues, perambulators per source time, generalized perambulators per (sourc
 job's nodes.
 What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
 script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
-batch will write - see docs/H5-conversion.md.
+batch will write - see docs/H5-conversion.md. The manifest of a production job also names quda-laph-run/
+production_data.csv, where the converter records every HDF5 file the job wrote once its conversion succeeded
+(scripts/production_data.py, docs/H5-conversion.md#the-record-of-production-files).
 
 A development run (paths.production false, not --dry-run) also records what it will produce in
 devel_data/devel_data.log - the folders it creates, before it creates them, its job files and its folders in jobs/ -
@@ -95,7 +97,7 @@ from pathlib import Path
 from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scripts import devel_data, h5_manifest, path_policy, render, repo_paths, schema
+from scripts import devel_data, h5_manifest, path_policy, production_data, render, repo_paths, schema
 
 HERE = Path(__file__).resolve().parent
 
@@ -601,19 +603,25 @@ def main():
 
     # What each job converts to HDF5 at its end (None for jobs that convert nothing). The run directory, shared by
     # all job types of a config, is built from the filled-in output_dir, so it holds this run's {date}/{timestamp};
-    # relative stubs are relative to it.
+    # relative stubs are relative to it. A production job's manifest also names the log where the converter records
+    # the HDF5 files it writes, quda-laph-run/production_data.csv (scripts/production_data.py); build_manifest()
+    # leaves it out for every other job.
+    production_log = production_data.log_path(HERE)
     manifests = {}
     for cfg, _, name, resolved_job in resolved:
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
         try:
             manifests[name] = h5_manifest.build_manifest(
-                resolved_job, name, run_dir.resolve(), write_eigenvalues=write_eigenvalues
-            )
+                resolved_job, name, run_dir.resolve(), write_eigenvalues=write_eigenvalues,
+                production_log=str(production_log),
+            )  # fmt: skip
         except h5_manifest.H5ManifestError as err:
             fail(yaml_path, f"{err} - see docs/H5-conversion.md")
     if converting:
         count, total = h5_manifest.total_output_bytes(list(manifests.values()))
         print(f"H5 conversion: on - {count} HDF5 file(s) of about {total / 1e9:.2f} GB in total for this batch")
+        if config["paths"]["production"]:
+            print(f"Production record: every job whose conversion succeeds records its HDF5 files in {production_log}")
     else:
         print("H5 conversion: off")
 
