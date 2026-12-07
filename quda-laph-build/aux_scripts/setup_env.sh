@@ -33,6 +33,25 @@ export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS presents an
                                # symbol names that quda_laph's plain calls
                                # can't match. Use FlexiBLAS for this package.)
 
+# Where the generalized perambulators (LAPH_GENER_PERAMBULATORS, gen_perams jobs)
+# are contracted: quda_laph's GENPERAMB_CONTRACT cache option, added by commit
+# 305cc6c of the generalized-perambulator branch.
+#   HOST   - the host CBLAS zgemm on the CPU (quda_laph's own default; works
+#            with any QUDA, also a HIP one)
+#   CUBLAS - cuBLAS on the GPU, called from quda_laph's host code. Needs a CUDA
+#            build of QUDA, which quda-build/ produces: find_package(QUDA) then
+#            already provides the CUDA::cublas, CUDA::cudart_static and
+#            CUDA::cuda_driver targets that quda_laph links in this mode.
+# CUBLAS is the default here because JURECA's A100s are idle during the CPU
+# contraction. Note that quda_laph's doc_gen_per_gpu.pdf (section 6.2) still
+# lists the comparison of a HOST and a CUBLAS build on the cluster as to do:
+# build-quda-laph.sh --genperamb-contract HOST overrides this value for one build.
+# Only passed to CMake when the source's CMakeLists.txt has the option (upstream
+# develop and ccmake_compat don't), so the other builds are unaffected; the value
+# must be exactly HOST or CUBLAS (CMake compares it case-sensitively), and
+# build-quda-laph.sh checks that before it does anything else.
+export GENPERAMB_CONTRACT=CUBLAS
+
 # CUDA toolkit root, from the loaded CUDA module
 export GPUTOOLKIT_DIR="${CUDA_HOME:-${CUDA_ROOT:-${EBROOTCUDA:-}}}"
 if [[ -z "$GPUTOOLKIT_DIR" ]]; then

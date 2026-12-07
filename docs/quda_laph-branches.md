@@ -17,8 +17,12 @@ branch to its own CMake invocation. An unknown branch stops with a clear message
 | Built | everything | `quda_laph` and 6 test programs (below) |
 | Installed by | `cmake --install .` | the script itself (below) |
 | `LAPH_CHECK_PERAMBULATORS`, `LAPH_MERGE_PERAMBULATORS` | yes | no |
+| `GENPERAMB_CONTRACT` (CPU or GPU contraction of the generalized perambulators) | not on `develop` itself; passed when the source has it, as the generalized-perambulator branch does from commit `305cc6c` | no |
 
 How the job tools adapt their XML to the branch is on [Build variant detection](Build-variant-detection.md).
+`build-quda-laph.sh` passes `GENPERAMB_CONTRACT` whatever the layout, but only to a source whose project
+`CMakeLists.txt` names it (see
+[Building quda_laph](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators)).
 
 ## The C++20 patch
 

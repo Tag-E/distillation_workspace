@@ -146,6 +146,13 @@ reject. So `generate_jobs.py` checks for `TestingMode` as well, the tag that com
 without it in the same way. A build that fails this check has the earlier form of the task, which needs explicit
 lists: rebuild it from the current checkout of the branch.
 
+Since commit `305cc6c`, a build of the task contracts the sink and source legs either on the CPU or on the GPU
+(with cuBLAS), as chosen when quda_laph is built: on the GPU by default here, see
+[the contraction of the generalized perambulators](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators).
+The input XML, the output files and the physics are the same for both, so the job tools neither need to know nor
+check which one the binary has. The quda_laph log of each job says it, in the line `Generalized perambulator
+contraction on …`, and the timing report at the end of the task splits the contraction into its parts.
+
 ## The yaml
 
 The job has the same shape as a `perams` job: `smeared_gauge_file_name`, `smeared_quark_file_stub`, the optional

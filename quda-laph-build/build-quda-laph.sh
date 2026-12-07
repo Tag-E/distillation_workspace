@@ -6,6 +6,12 @@
 # statement below, which is the single source of truth for how each branch is
 # configured.
 #
+# Sources with quda_laph's GENPERAMB_CONTRACT option (commit 305cc6c and later
+# of the generalized-perambulator branch) also get -DGENPERAMB_CONTRACT: where
+# the generalized perambulators are contracted, HOST (CPU) or CUBLAS (GPU).
+# The default comes from aux_scripts/setup_env.sh, --genperamb-contract
+# overrides it; see the block after the C++20 patch below.
+#
 # Requires an existing QUDA install produced by quda-build/build-quda.sh
 # (must be QUDA_MPI=ON, QUDA_INTERFACE_QDP=ON).
 set -euo pipefail
@@ -37,9 +43,33 @@ Usage: $(basename "$0") [options]
                             your local copy matches (default: $QUDA_LAPH_DEFAULT_BRANCH).
   -i, --interactive         Pick a build option (branch + stable/latest, a private
                             fork, or a local copy) from a single menu instead of flags.
+  --genperamb-contract HOST|CUBLAS
+                            Where the generalized perambulators (LAPH_GENER_PERAMBULATORS)
+                            are contracted: HOST (CPU, host CBLAS) or CUBLAS (GPU, cuBLAS)
+                            (default: $GENPERAMB_CONTRACT, from aux_scripts/setup_env.sh).
+                            Passed as -DGENPERAMB_CONTRACT only to a source whose
+                            CMakeLists.txt has that option (quda_laph commit 305cc6c and later
+                            of the generalized-perambulator branch); giving it explicitly for
+                            any other source stops the build.
   --list                    Show the allow-listed remotes/branches/known-good commits.
   -h, --help                Show this help.
 EOF
+}
+
+# Checks that $1 is a value quda_laph's GENPERAMB_CONTRACT accepts: exactly
+# HOST or CUBLAS. quda_laph's CMakeLists.txt compares it with STREQUAL, which is
+# case-sensitive, and stops with a FATAL_ERROR for anything else - but only at
+# the cmake step, after the clean-up and the fetch. Checking it here, before any
+# of that, fails at once instead. $2 says where the value came from, for the
+# message. Exits the script (status 1) on a bad value.
+check_genperamb_contract() {
+    case "$1" in
+        HOST|CUBLAS) ;;
+        *)
+            echo "Invalid $2 value '$1' (expected HOST or CUBLAS)" >&2
+            exit 1
+            ;;
+    esac
 }
 
 list_versions() {
@@ -60,6 +90,16 @@ repo_url=""
 repo_path=""
 skip_branch_check=false
 interactive=false
+# Where the generalized perambulators are contracted (quda_laph's
+# GENPERAMB_CONTRACT, see setup_env.sh): the machine default from
+# setup_env.sh, unless --genperamb-contract overrides it below. The flag
+# contract_from_cli remembers whether the value was asked for
+# explicitly: an explicit request for a source without the option stops the
+# build, while the setup_env.sh default is then silently left out (so that the
+# default upstream develop build still works; see the block after the C++20
+# patch below).
+contract_choice="$GENPERAMB_CONTRACT"
+contract_from_cli=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -68,11 +108,22 @@ while [[ $# -gt 0 ]]; do
         --repo-url) repo_url=$2; skip_branch_check=true; shift 2 ;;
         --repo-path) repo_path=$2; shift 2 ;;
         -i|--interactive) interactive=true; shift ;;
+        --genperamb-contract) contract_choice=$2; contract_from_cli=true; shift 2 ;;
         --list) list_versions; exit 0 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+# Check the contraction choice now, before the interactive menu, the QUDA check,
+# the build log, the clean-up and the fetch: a typo then costs nothing. The
+# value comes either from the command line or from setup_env.sh, and the
+# message names the one that is wrong.
+if $contract_from_cli; then
+    check_genperamb_contract "$contract_choice" "--genperamb-contract"
+else
+    check_genperamb_contract "$contract_choice" "GENPERAMB_CONTRACT (aux_scripts/setup_env.sh)"
+fi
 
 if $interactive; then
     # One menu, built from the allow-list: "<branch> (stable)" (only if a
@@ -215,8 +266,11 @@ fi
 
 log_compile_section "Environment"
 log_compile_modules
+# GENPERAMB_CONTRACT here is setup_env.sh's default; the value actually used
+# (which --genperamb-contract may have overridden) and whether it was passed to
+# CMake at all are logged in the "Per-branch CMake configuration" section below.
 log_compile_vars CC CXX CMAKE CMAKE_EXTRA_FLAGS CMAKE_MAKE_FLAGS \
-    ARCH HOSTCBLAS CBLAS_LIB CBLAS_INC GPUTOOLKIT_DIR \
+    ARCH HOSTCBLAS CBLAS_LIB CBLAS_INC GPUTOOLKIT_DIR GENPERAMB_CONTRACT \
     BASE_DIR SOURCE_DIR BUILD_DIR INSTALL_DIR \
     QUDA_BASE_DIR QUDA_INSTALL_DIR QUDA_RESOURCE_DIR
 
@@ -418,6 +472,49 @@ else
     log_compile "CMakeLists patch    : not needed ($CMAKELISTS already targets C++20+, or hardcodes no standard)"
 fi
 
+# Where the generalized perambulators are contracted. quda_laph commit 305cc6c
+# (generalized-perambulator branch) added the cache option GENPERAMB_CONTRACT
+# to source/CMakeLists.txt:
+#   HOST   (quda_laph's default) - host CBLAS zgemm on the CPU;
+#   CUBLAS - cuBLAS on the GPU: defines USE_CUBLAS_CONTRACTION, compiles
+#            gen_perambulator_gpu.cc, and links CUDA::cublas,
+#            CUDA::cudart_static and CUDA::cuda_driver. These targets already
+#            exist after the project's find_package(QUDA), because QUDA's CMake
+#            package runs find_dependency(CUDAToolkit), so no module or flag
+#            beyond -DGENPERAMB_CONTRACT is needed.
+# The same commit also links OpenMP::OpenMP_CXX when CMake finds OpenMP (it
+# does with GCC), so such a source is compiled with -fopenmp in both modes,
+# without any flag from here.
+#
+# The option exists only on new enough sources: upstream develop and
+# ccmake_compat don't have it, and CMake would only warn about an unused
+# -DGENPERAMB_CONTRACT there, making the build log claim a GPU contraction that
+# isn't in the binary. So the flag is passed only when the project's own
+# CMakeLists.txt (the same file as the C++20 patch above) names the option;
+# grep -w matches the whole word, so a longer name containing it doesn't count.
+# Without the option, an explicit --genperamb-contract stops the build (the
+# requested build can't be made), while the setup_env.sh default is left out
+# and the build goes on as before.
+if grep -qw 'GENPERAMB_CONTRACT' "$CMAKELISTS"; then
+    laph_cmake_args+=(-DGENPERAMB_CONTRACT="$contract_choice")
+    contract_status="$contract_choice"
+    if $contract_from_cli; then
+        contract_status+=" (from --genperamb-contract)"
+    else
+        contract_status+=" (from setup_env.sh)"
+    fi
+elif $contract_from_cli; then
+    # Written to the build log too, so that its "failed" result says why.
+    log_compile "GENPERAMB_CONTRACT  : requested $contract_choice, but $CMAKELISTS has no GENPERAMB_CONTRACT option"
+    echo "--genperamb-contract $contract_choice needs a quda_laph source with the GENPERAMB_CONTRACT option" >&2
+    echo "(commit 305cc6c or later of the generalized-perambulator branch); $CMAKELISTS has none." >&2
+    echo "Build without --genperamb-contract, or from a source that has the option." >&2
+    exit 1
+else
+    contract_status="not passed ($CMAKELISTS has no GENPERAMB_CONTRACT option)"
+fi
+log_compile "GENPERAMB_CONTRACT  : $contract_status"
+
 echo "QUDA_DIR       = $QUDA_INSTALL_DIR"
 echo "GPUTOOLKIT_DIR = $GPUTOOLKIT_DIR"
 if [[ "$branch" == ccmake_compat ]]; then
@@ -427,6 +524,7 @@ else
     echo "CBLAS_LIB      = $CBLAS_LIB"
     echo "CBLAS_INC      = $CBLAS_INC"
 fi
+echo "GENPERAMB_CONTRACT = $contract_status"
 
 pushd "$BUILD_DIR/$PKG" > /dev/null
 

@@ -147,11 +147,15 @@ the layout, so the branch itself can have any name.
 This works as long as the branch keeps `develop`'s CMake layout and adds its code either to `.cc` files that
 already exist or to the explicit `target_sources` list in `source/CMakeLists.txt` (the list is not globbed). The
 generalized-perambulator branch does both: it puts most of its code in `perambulator_handler.cc` and
-`task_quark_perambulators.cc`, and since commit `5bec64d` (the momenta of the current) it also adds
-`gen_perambulator_kernels.cc` to that list. The build scripts need no change for it: CMake picks the file up from
-the list, and its only library call, the BLAS routine `cblas_zgemm`, comes from the FlexiBLAS that the build
-already links (`-DCBLAS_LIB`, `-DCBLAS_INC` in `build-quda-laph.sh`).
+`task_quark_perambulators.cc`, and adds new files to that list: `gen_perambulator_kernels.cc` since commit `5bec64d`
+(the momenta of the current), and `gen_perambulator_gpu.cc` since commit `305cc6c` (the contraction on the GPU).
+CMake picks the files up from the list. Their library calls are the BLAS routine `cblas_zgemm`, from the FlexiBLAS
+that the build already links (`-DCBLAS_LIB`, `-DCBLAS_INC` in `build-quda-laph.sh`), and, since commit `305cc6c`,
+cuBLAS and OpenMP, which that commit's own `CMakeLists.txt` links. The one addition the build scripts make for that
+commit is the flag `-DGENPERAMB_CONTRACT`, which chooses between the CPU and the GPU contraction (see
+[Building quda_laph](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators)).
 
 QUDA does not need rebuilding either: that branch calls the same QUDA functions as the existing perambulator
-code. A branch that needs QUDA features the current QUDA build leaves out would fail when quda_laph is linked; in
-that case, rebuild QUDA first.
+code, and the cuBLAS of the GPU contraction comes from the CUDA toolkit that QUDA's CMake package already finds. A
+branch that needs QUDA features the current QUDA build leaves out would fail when quda_laph is linked; in that
+case, rebuild QUDA first.

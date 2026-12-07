@@ -25,6 +25,7 @@ Both packages start from a clean module state, `module --force purge`, then load
 | `GPU_ARCH` | `sm_80` | | QUDA's GPU architecture (A100) |
 | `ARCH` | | `PARALLEL` | quda_laph with MPI (`SERIAL` without) |
 | `HOSTCBLAS` | | `OPENBLAS` | the CBLAS interface quda_laph uses; FlexiBLAS provides it |
+| `GENPERAMB_CONTRACT` | | `CUBLAS` | where the generalized perambulators are contracted, `HOST` (CPU) or `CUBLAS` (GPU); the default of `--genperamb-contract`, passed only to a source that has the option (see [Building quda_laph](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators)) |
 | `GPUTOOLKIT_DIR` | | from `CUDA_HOME`, `CUDA_ROOT` or `EBROOTCUDA` | CUDA toolkit root; the script stops if none is set |
 | `CBLAS_LIB`, `CBLAS_INC` | | `<FlexiBLAS root>/lib/libflexiblas.so`, `<FlexiBLAS root>/include` | the BLAS library, from `EBROOTFLEXIBLAS`; the script stops if it is not set |
 | `QUDA_RESOURCE_PATH` | `quda-build/quda_resources` | `quda-build/quda_resources` | QUDA's autotuning cache, shared by both |

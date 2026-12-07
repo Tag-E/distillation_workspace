@@ -15,6 +15,8 @@ last section lists known limitations that print no message at all.
 | `--repo-path and --repo-url are mutually exclusive` | Both were given. | Pick one. |
 | `--repo-path '…' is not a directory`, or `… overlaps the destination …` | Wrong path, or a path inside the package's own `source/` directory. | Point `--repo-path` at your own checkout, outside this repository's `source/`. |
 | `--clover-reconstruct requires --clover-dynamic …` | QUDA refuses reconstruct without dynamic clover. | See [Clover term build options](Clover-term-build-options.md); usually: pass neither. |
+| `Invalid --genperamb-contract value '…' (expected HOST or CUBLAS)`, or `Invalid GENPERAMB_CONTRACT (aux_scripts/setup_env.sh) value '…' …` | quda_laph only: the contraction is neither `HOST` nor `CUBLAS`; lower case is refused too, as by quda_laph's own `CMakeLists.txt`. | Write `HOST` or `CUBLAS`, in the option or in `quda-laph-build/aux_scripts/setup_env.sh`. |
+| `--genperamb-contract … needs a quda_laph source with the GENPERAMB_CONTRACT option …` | quda_laph only: the source has no such option (upstream `develop`, `ccmake_compat`, or the generalized-perambulator branch before commit `305cc6c`). This comes after the clean-up prompt and the fetch. | Build without `--genperamb-contract`, or update the source (see [Building quda_laph](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators)). |
 | `Unknown option: …` | A misspelled option (the usage follows). | See `--help`. |
 | `$2: unbound variable` | An option that needs an argument is the last word of the command line. | Give the argument. |
 | `…: unbound variable` after the `--interactive` menu | The reply was not a number. | Type the number of an entry. |

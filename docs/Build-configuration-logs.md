@@ -34,7 +34,7 @@ The sections, in order:
 | `Repository` | repository URL, branch, commit selector (`known-good`, `latest` or a SHA) and the git ref it resolved to; with `--repo-path`, the local path instead (and, for quda_laph, the build layout) |
 | `Environment` | the output of `module list`, the relevant variables (below), and the commit actually checked out (`Resolved commit`, or `n/a` for a local copy without `.git`) |
 | `Clover options` (QUDA) | `QUDA_CLOVER_DYNAMIC`, `QUDA_CLOVER_RECONSTRUCT`, and the warning if either is on (see [Clover term build options](Clover-term-build-options.md)) |
-| `Per-branch CMake configuration` (quda_laph) | CMake project root, install mode, build targets, and whether the [C++20 patch](quda_laph-branches.md#the-c20-patch) was applied |
+| `Per-branch CMake configuration` (quda_laph) | CMake project root, install mode, build targets, whether the [C++20 patch](quda_laph-branches.md#the-c20-patch) was applied, and the contraction of the generalized perambulators (`GENPERAMB_CONTRACT  : CUBLAS (from setup_env.sh)`, `… (from --genperamb-contract)`, or `not passed` for a source without the option; see [Building quda_laph](Building-quda_laph.md#the-contraction-of-the-generalized-perambulators)) |
 | `Commands` | every command as it was run, shell-quoted: the CMake configuration with every `-D` flag, the build, the install (for `ccmake_compat`, the `mkdir` and `cp` of the manual install) |
 | `Installed to` | the install prefix |
 | `Result` | end time, duration, and `success` or `failed (exit code N)` |
@@ -44,8 +44,9 @@ The variables in the `Environment` section are:
 - for QUDA: `CC`, `CXX`, `CMAKE`, `GPU_ARCH`, `CMAKE_EXTRA_FLAGS`, `CMAKE_MAKE_FLAGS`, `BASE_DIR`, `SOURCE_DIR`,
   `BUILD_DIR`, `INSTALL_DIR`, `RESOURCE_DIR`;
 - for quda_laph: `CC`, `CXX`, `CMAKE`, `CMAKE_EXTRA_FLAGS`, `CMAKE_MAKE_FLAGS`, `ARCH`, `HOSTCBLAS`, `CBLAS_LIB`,
-  `CBLAS_INC`, `GPUTOOLKIT_DIR`, `BASE_DIR`, `SOURCE_DIR`, `BUILD_DIR`, `INSTALL_DIR`, `QUDA_BASE_DIR`,
-  `QUDA_INSTALL_DIR`, `QUDA_RESOURCE_DIR`.
+  `CBLAS_INC`, `GPUTOOLKIT_DIR`, `GENPERAMB_CONTRACT` (the default of `setup_env.sh`; the value used is in the
+  next section), `BASE_DIR`, `SOURCE_DIR`, `BUILD_DIR`, `INSTALL_DIR`, `QUDA_BASE_DIR`, `QUDA_INSTALL_DIR`,
+  `QUDA_RESOURCE_DIR`.
 
 ## When logging starts
 

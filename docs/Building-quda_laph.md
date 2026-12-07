@@ -18,12 +18,14 @@ The `quda-laph-run/` job tools use the executable it installs,
    layout, points at the QUDA install (`quda-build/install/quda`) and at QUDA's autotuning cache
    (`quda-build/quda_resources/`, created if missing), and sources
    - `aux_scripts/setup_env.sh`: `module --force purge`, the same modules as for QUDA except `Ruby`, the
-     compilers, `ARCH=PARALLEL` (an MPI build), `HOSTCBLAS=OPENBLAS`, the CUDA toolkit root (`GPUTOOLKIT_DIR`, from
+     compilers, `ARCH=PARALLEL` (an MPI build), `HOSTCBLAS=OPENBLAS`, `GENPERAMB_CONTRACT=CUBLAS` (see
+     [below](#the-contraction-of-the-generalized-perambulators)), the CUDA toolkit root (`GPUTOOLKIT_DIR`, from
      `CUDA_HOME`, `CUDA_ROOT` or `EBROOTCUDA`) and the BLAS library (`CBLAS_LIB`, `CBLAS_INC`, from the FlexiBLAS
      module);
    - `aux_scripts/versions.sh` and `common/lib.sh`, as for QUDA.
 2. **Reads and checks the options** (table below). The branch must be `develop` or `ccmake_compat`, also with
-   `--repo-path`, where it names the build layout of the local copy.
+   `--repo-path`, where it names the build layout of the local copy. The contraction (`--genperamb-contract`, or
+   `GENPERAMB_CONTRACT` of `setup_env.sh` without it) must be exactly `HOST` or `CUBLAS`.
 3. **Checks that QUDA is installed.** If `quda-build/install/quda` does not exist, it asks
    `Build QUDA now via …/build-quda.sh? [y/N]`. Answering `y` runs `build-quda.sh` with its default options and
    continues with quda_laph afterwards; any other answer stops the script. Only the existence of the directory is
@@ -39,7 +41,9 @@ The `quda-laph-run/` job tools use the executable it installs,
    `No CMake configuration mapping known for branch '…'`.
 8. **Patches the C++ standard** if needed: `develop`'s `CMakeLists.txt` hardcodes C++17, but the QUDA headers it
    includes need C++20 (see [quda_laph branches](quda_laph-branches.md#the-c20-patch)).
-9. **Configures, builds and installs.**
+9. **Chooses the contraction of the generalized perambulators**: adds `-DGENPERAMB_CONTRACT=…` if the source has
+   that option, see [below](#the-contraction-of-the-generalized-perambulators).
+10. **Configures, builds and installs.**
 
 ## Options
 
@@ -50,6 +54,7 @@ The `quda-laph-run/` job tools use the executable it installs,
 | `--repo-url` | URL | the `upstream` remote | Fetch from this repository (a fork) instead. Skips the branch allow-list, but the branch must still be one of the two above (step 7). |
 | `--repo-path` | directory | none | Copy this local directory instead of fetching. Cannot be combined with `--repo-url`. |
 | `-i`, `--interactive` | none | off | Choose what to build from a menu. |
+| `--genperamb-contract` | `HOST` or `CUBLAS` | `GENPERAMB_CONTRACT` of `setup_env.sh`: `CUBLAS` | Where the generalized perambulators are contracted: on the CPU or on the GPU. Only for a source with this option; for any other, giving it stops the build (see [below](#the-contraction-of-the-generalized-perambulators)). |
 | `--list` | none | | Print the allow-listed remotes, branches and known-good commits, and exit. |
 | `-h`, `--help` | none | | Print the usage, and exit. |
 
@@ -71,14 +76,61 @@ quda_laph's `develop` and `ccmake_compat` branches are different CMake projects,
 
 The flags common to both are `CMAKE_C_COMPILER`/`CMAKE_CXX_COMPILER` (the MPI wrappers),
 `CMAKE_INSTALL_PREFIX=install/quda_laph`, `CMAKE_CXX_STANDARD=20`, `HOSTCBLAS=OPENBLAS`,
-`QUDA_DIR=quda-build/install/quda`, `GPUTOOLKIT_DIR` and `CMAKE_BUILD_TYPE=RELEASE`, followed by
-`$CMAKE_EXTRA_FLAGS`. The build log records the full commands.
+`QUDA_DIR=quda-build/install/quda`, `GPUTOOLKIT_DIR` and `CMAKE_BUILD_TYPE=RELEASE`, then the branch-specific ones,
+then `GENPERAMB_CONTRACT` for a source that has that option (see
+[below](#the-contraction-of-the-generalized-perambulators)), followed by `$CMAKE_EXTRA_FLAGS`. The build log records
+the full commands.
 
 **Which branch to build.** `develop` (the default) is needed for `checks` and `merge` jobs, and the job tools
 write a slightly richer input for it. `gen_perams` jobs need a private branch based on `develop` (see
 [Generalized perambulators](Generalized-perambulators.md#which-quda_laph-builds-can-run-them)). The job tools
 find out which layout is installed by probing the binary, see
 [Build variant detection](Build-variant-detection.md).
+
+## The contraction of the generalized perambulators
+
+Commit `305cc6c` of the generalized-perambulator branch of quda_laph added the CMake option `GENPERAMB_CONTRACT`.
+It says where the task `LAPH_GENER_PERAMBULATORS` (of [`gen_perams` jobs](Generalized-perambulators.md)) contracts
+the sink leg with the source leg, the matrix products (zgemm) that are almost all of the task's floating-point work:
+
+| Value | Where | What the build does |
+| --- | --- | --- |
+| `HOST` | on the CPU, with the host CBLAS (`cblas_zgemm` of FlexiBLAS) | no extra library: quda_laph's own default, the contraction of the earlier commits |
+| `CUBLAS` | on the GPU, with cuBLAS | defines `USE_CUBLAS_CONTRACTION`, which compiles the GPU code in `gen_perambulator_gpu.cc`, and links `CUDA::cublas`, `CUDA::cudart_static` and `CUDA::cuda_driver` |
+
+**The default of these scripts is `CUBLAS`**, set by `GENPERAMB_CONTRACT` in
+`quda-laph-build/aux_scripts/setup_env.sh`: with the CPU contraction, JURECA's A100s sit idle for that part of the
+task. `--genperamb-contract HOST` builds the CPU version instead, for one build:
+
+```bash
+./quda-laph-build/build-quda-laph.sh --repo-path /path/to/your/quda_laph-checkout --genperamb-contract HOST
+```
+
+- **Only a source with the option gets the flag.** The script looks for the word `GENPERAMB_CONTRACT` in the
+  project's `CMakeLists.txt` (the file of the [C++20 patch](quda_laph-branches.md#the-c20-patch)), and adds
+  `-DGENPERAMB_CONTRACT=<value>` only if it is there. Upstream `develop`, `ccmake_compat` and the commits of the
+  private branch before `305cc6c` do not have it: with the default of `setup_env.sh` they build exactly as before,
+  and the build log says `not passed`. With an explicit `--genperamb-contract`, such a build stops instead, after
+  the fetch, since the build that was asked for cannot be made.
+- **Nothing else is needed.** The `CUDA::` targets come from the CUDA toolkit that QUDA's CMake package already
+  finds (`find_package(QUDA)` runs `find_dependency(CUDAToolkit)`), so neither another module, nor another flag,
+  nor a rebuild of QUDA is needed. Only cuBLAS, the static CUDA runtime that QUDA uses too, and the CUDA driver are
+  linked, never the shared CUDA runtime.
+- **OpenMP is on from that commit, in both modes.** The commit also links `OpenMP::OpenMP_CXX`. Before, quda_laph
+  was compiled here without `-fopenmp`: it links QUDA as a plain `-lquda`, so QUDA's OpenMP flags never reached it.
+  So from now on `omp_threads` of the yaml (`OMP_NUM_THREADS` in the job) also sets the threads of quda_laph's own
+  loops: the projection onto the Dirac matrices, in `HOST` builds the phase multiplication too, and the reordering
+  of the gauge links from the order of the CLS (CERN) file into QDP's order when a configuration is read.
+- **How to tell which one a build has.** The [build log](Build-configuration-logs.md) has a line
+  `GENPERAMB_CONTRACT  : …`, and the flag in the CMake command; CMake itself prints `generalized perambulator
+  contraction on the GPU with cuBLAS` (or `… on the host with CBLAS`); and the quda_laph log of a `gen_perams` job
+  says `Generalized perambulator contraction on the GPU with cuBLAS (rank 0: device …)` or `… on the host CPU (host
+  CBLAS zgemm)`, followed by a `Host threading:` line with the number of OpenMP threads.
+- **The GPU version still has to be checked on the cluster.** quda_laph's `doc_gen_per_gpu.pdf` (section 6.2)
+  lists it as still to do: build with `HOST` and with `CUBLAS`, run the same small job in
+  [testing mode](The-run_details-yaml.md#testing-mode) with each, and compare the generalized perambulators. They
+  should agree to about $`{10^{-12}}`$, not bit by bit, since the order of the sums differs. There is only one
+  install directory, so keep the output of the first build's job before building the other.
 
 ## Directory layout
 
