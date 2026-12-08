@@ -76,6 +76,33 @@ to collaborators only*; open the *Wiki* tab and save a first page with any conte
 repository (the workflow replaces the page); then run the workflow (*Actions → Wiki → Run workflow*), or push a
 change to `wiki/`.
 
+## Repository settings (maintainer)
+
+Some protections of the repository are GitHub settings, not files, so they are recorded here. They were set up once
+on GitHub and need no maintenance:
+
+- *Settings → Rules → Rulesets*, branch ruleset `main`: it targets the default branch, with *Restrict deletions*,
+  *Block force pushes* and *Require linear history*, and an empty bypass list (a user on that list would skip all
+  three rules). Commits are still pushed directly to `main`, but its history can't be rewritten or deleted, not even
+  by mistake (e.g. `git push --force` from an old clone). A push that contains a merge commit is refused: run
+  `git pull --rebase` and push again.
+- *Settings → Rules → Rulesets*, tag ruleset `release tags`: it targets the tags `v*`, with *Restrict updates*,
+  *Restrict deletions* and *Block force pushes*, and an empty bypass list. A tag such as `v0.9-multi-upstream`
+  therefore always points to the commit it was made on.
+- *Settings → General → Pull Requests*: *Allow squash merging* and *Allow rebase merging*, but not *Allow merge
+  commits* (the ruleset `main` refuses them anyway), and *Automatically delete head branches*.
+- *Settings → General → Features*: *Issues* on; *Wikis* on with *Restrict editing to collaborators only*, since the
+  workflow overwrites the wiki with `wiki/` anyway; *Discussions*, *Projects* and *Sponsorships* off.
+- *Settings → Actions → General*: only actions created by GitHub are allowed, and only pinned to a full commit SHA;
+  the default token of a workflow can only read the repository (`wiki.yml` asks for more itself), and can't create
+  or approve pull requests; workflows of pull requests from outside contributors wait for approval.
+- *Settings → Advanced Security*: private vulnerability reporting (see [SECURITY.md](SECURITY.md)), the dependency
+  graph, Dependabot alerts and security updates, CodeQL's default setup, and secret scanning with push protection.
+
+If the history of `main` or a tag really has to change, set the enforcement status of the ruleset to *Disabled*, make
+the change, and set it back to *Active*. A secret (password, token) pushed by mistake must be revoked in any case:
+the repository is public, and rewriting the history doesn't make the secret private again.
+
 ## License
 
 This project is distributed under the GNU General Public License, version 3 or (at your option) any later version
