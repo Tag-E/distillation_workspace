@@ -30,7 +30,7 @@ test_path_policy.py:GenerateJobsEndToEndTest, which has the machinery to run gen
 Every path is in a temporary folder: the home folder of the user, the repository and the production layout are
 injected or patched, so that no test can delete anything outside it.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_devel_data.py         # run this file's tests

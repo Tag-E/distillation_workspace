@@ -1,0 +1,55 @@
+# bug_report.yml - the form GitHub shows for a new bug report (an "issue form"; each entry of body is one field).
+name: Bug report
+description: A script fails, or does not do what the documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Issues are **public**: before you paste anything below, remove account
+        (budget) names, user names, private paths, tokens and passwords.
+        Security problems go through the [security policy](https://github.com/Tag-E/distillation_workspace/security/policy), not an issue.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The command you ran, e.g. `./quda-laph-build/build-quda-laph.sh --repo-path ...` or `fyn run generate_jobs.py --yaml ...`.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The relevant part of the output, of the build log (`quda-laph-build/compile.log`) or of the job's run log.
+      render: text
+
+  - type: input
+    id: workspace-commit
+    attributes:
+      label: Commit of distillation_workspace
+      description: The output of `git rev-parse HEAD` in your clone.
+    validations:
+      required: true
+
+  - type: input
+    id: quda-laph
+    attributes:
+      label: quda_laph build
+      description: The repository, branch and commit of the quda_laph you built (the build log records them), if it matters.
+
+  - type: input
+    id: where
+    attributes:
+      label: Where it ran
+      description: The cluster and partition (e.g. JURECA, dc-gpu), or your development machine and its Python version.

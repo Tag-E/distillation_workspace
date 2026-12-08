@@ -27,7 +27,7 @@ What is tested
   - run_jobs.py: the run log of a current submit script is only reported; a submit script of the old layout (no
     RUN_LOG_STUB= line) still gets its header from scripts/run_log.py; dangling links in jobs/ are named.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_run_log.py            # run this file's tests
@@ -105,7 +105,7 @@ class TempFolderTest(unittest.TestCase):
     def assert_copy_of(self, copy: Path, run_log: Path) -> None:
         """Check that `copy` is a real copy of `run_log`: a regular file, not a symbolic link, with the same bytes.
 
-        The copies in quda-laph-run/ must be real files (docs/Run-logs.md#where-the-run-logs-are): a link to a path
+        The copies in quda-laph-run/ must be real files (wiki/Run-logs.md#where-the-run-logs-are): a link to a path
         of the cluster shows nothing on a laptop that mounts the folder with sshfs.
         """
         self.assertFalse(copy.is_symlink(), f"{copy} is a symbolic link")
@@ -546,7 +546,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
 
 
 class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
-    """The perambulator analysis at the end of a job script that converts to HDF5 (docs/Perambulator-analysis.md).
+    """The perambulator analysis at the end of a job script that converts to HDF5 (wiki/Perambulator-analysis.md).
 
     The same job as SlurmJobScriptTest (whose tests also run again on this script), rendered with its HDF5 manifest,
     so that the script ends with the conversion and the analysis step. The conversion is a stand-in that only reports
@@ -783,7 +783,7 @@ class RunJobsTest(TempFolderTest):
                       "submit_job.sh, and no jobs/<name>/submit_job.sh of older code either):", stderr)  # fmt: skip
         self.assertIn("  - perams_cfg2000\n", stderr)
 
-    # --- --analyze (docs/Perambulator-analysis.md) ---
+    # --- --analyze (wiki/Perambulator-analysis.md) ---
 
     SUBMIT_OUTPUT = "JOBID=57\nRUN_DIR=/r/cfg2000\nRUN_LOG_STUB=/h/cfg2000\nRUN_LOG=/h/cfg2000_jobid_57.log\n"
 

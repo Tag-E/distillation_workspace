@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # run_checks.sh - run the tests and the checks of this repository, in the test venv (.venv/ at its root).
 #
-# For development machines only, like the venv itself (see docs/Testing.md). The venv is set up by
+# For development machines only, like the venv itself (see wiki/Testing.md). The venv is set up by
 # setup_test_venv.sh, which this script calls by itself first when it is needed: when .venv is missing or broken, or
 # requirements-dev.txt changed since the last set-up (e.g. after a git pull). On a new machine, running this script
 # is therefore the only step.
 #
 # The checks (all four by default, in this order):
-#   - tests        every test of tests/, with pytest (tests/test_docs.py and tests/quda_laph_run/)
+#   - tests        every test of tests/, with pytest (tests/test_wiki.py and tests/quda_laph_run/)
 #   - ruff         the linter of the Python code: `ruff check` (its rules are in ruff.toml)
 #   - format       whether the Python code is laid out as `ruff format` would write it (changes nothing)
 #   - shellcheck   the linter of the bash scripts, on every *.sh file under version control

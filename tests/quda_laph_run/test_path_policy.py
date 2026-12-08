@@ -24,9 +24,9 @@ What is tested
     followed by a real run of a generated submit script with a fake `sbatch`, which writes the run log;
   - guards: no template fills in placeholders itself, every string of the fixtures that holds a placeholder is a
     path field that path_policy.py knows, and the production layout is listed in full at the top of
-    run_details/example.yaml and in docs/The-run_details-yaml.md.
+    run_details/example.yaml and in wiki/The-run_details-yaml.md.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_path_policy.py        # run this file's tests
@@ -440,7 +440,7 @@ class ProductionTest(unittest.TestCase, CheckMixin):
                     config,
                     f"paths.production is true, so {label_of(location)} must be {template!r}",
                     f"got {value!r}",
-                    "docs/The-run_details-yaml.md#production-mode",
+                    "wiki/The-run_details-yaml.md#production-mode",
                 )
 
     def test_the_message_shows_the_paths_spelled_out(self):
@@ -1106,7 +1106,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn("#   bash jobs/perams_cfg2000_timestamp20260101_123045/submit_job.sh\n", slurm_text)
         h5_work_dir = self.home / "runs" / "20260101" / "cfg2000" / "h5_conversion" / job_dir.name
         self.assertIn(f"H5_WORK_DIR={shlex.quote(str(h5_work_dir))}\n", slurm_text)  # quoted as the template does
-        # Not a production run: its manifests name no log of production files (docs/H5-conversion.md).
+        # Not a production run: its manifests name no log of production files (wiki/H5-conversion.md).
         self.assertNotIn("production_log", slurm_text)
 
         # Run the generated submit script for real, through its link, with a fake sbatch that prints a job id.
@@ -1121,7 +1121,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertEqual(run_jobs.run_dir_of_submission(result.stdout, self.config(), 2000), run_dir)
 
         # The run log: one real file under the run-log stub, a real copy of it in run_logs/ (not a symbolic link: it
-        # must be readable over sshfs, see docs/Run-logs.md), and the most-recent copy.
+        # must be readable over sshfs, see wiki/Run-logs.md), and the most-recent copy.
         (run_log,) = (self.home / "run_logs" / "ens-name").glob("cfg2000_time_*_jobid_4242.log")
         self.assertFalse(run_log.is_symlink())
         self.assertIn(f"RUN_LOG={run_log}\n", result.stdout)
@@ -1417,7 +1417,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             stdout, stderr, status = self.run_main(self.write_yaml(config))
         self.assertIsNone(status, stderr)
         self.assertIn("Production mode: on", stdout)
-        # Production runs are never recorded for clean_devel_data.py (docs/Devel-data.md).
+        # Production runs are never recorded for clean_devel_data.py (wiki/Devel-data.md).
         self.assertFalse((self.tmp / "devel_data").exists())
         self.assertNotIn("Devel data", stdout)
         home = self.tmp / "scratch" / "testproj" / "doe1" / "production"
@@ -1496,7 +1496,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIn("paths.production is true, but this quda_laph build cannot project the generalized "
                       "perambulators onto the momenta of the current", stderr)  # fmt: skip
         self.assertIn("commit 5bec64d", stderr)
-        self.assertIn("docs/Build-variant-detection.md#the-momentum-probe", stderr)
+        self.assertIn("wiki/Build-variant-detection.md#the-momentum-probe", stderr)
         self.assertFalse((self.tmp / "scratch").exists())
         self.assertFalse((self.tmp / "jobs").exists())
 
@@ -1634,7 +1634,7 @@ class GuardTest(unittest.TestCase):
         top_comment = "".join(
             itertools.takewhile(lambda line: line.startswith("#") or not line.strip(), example.splitlines(True))
         )
-        docs = (REPO_ROOT / "docs" / "The-run_details-yaml.md").read_text()
+        docs = (REPO_ROOT / "wiki" / "The-run_details-yaml.md").read_text()
         production_section = docs[docs.index("\n## Production mode\n") : docs.index("\n## Testing mode\n")]
         for content, template in path_policy.PRODUCTION_LAYOUT.items():
             with self.subTest(content=content):
@@ -1645,7 +1645,7 @@ class GuardTest(unittest.TestCase):
                 )
                 self.assertTrue(
                     f"`{template}`" in production_section,
-                    f"{template!r} is missing from docs/The-run_details-yaml.md#production-mode",
+                    f"{template!r} is missing from wiki/The-run_details-yaml.md#production-mode",
                 )
 
 

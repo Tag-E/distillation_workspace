@@ -27,7 +27,7 @@ What is tested
 The tests need numpy and h5py, the plots also matplotlib; without them they are skipped - except HelperScriptTest,
 which needs only bash.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                       # every test of the repository, in the test venv
     python3 -m unittest discover tests                          # the same, with any python3
     python3 tests/quda_laph_run/test_analyze_perambulators.py   # run this file's tests
@@ -389,7 +389,7 @@ class CommandLineTest(TempFolderTest):
         self.assertIn("absent sink leg.h5  (optional, not written by the job (its sink leg))", stdout)
         # The same summary is appended to the run log.
         log = run_log.read_text()
-        self.assertTrue(log.startswith("header\n\n--- Perambulator analysis (docs/Perambulator-analysis.md) ---\n"))
+        self.assertTrue(log.startswith("header\n\n--- Perambulator analysis (wiki/Perambulator-analysis.md) ---\n"))
         self.assertIn("Status     : PROBLEMS - 1 file(s) missing", log)
 
     def test_jobid_finds_the_manifest_through_the_run_log(self):
@@ -402,7 +402,7 @@ class CommandLineTest(TempFolderTest):
         old.write_text("Manifest   : /nowhere/manifest.json\n")
         os.utime(old, (1_000_000, 1_000_000))  # make it old
         (self.run_logs / "time_20260101_000000_jobid_123.log").write_text(
-            f"Run log\n\n--- H5 conversion (docs/H5-conversion.md) ---\nManifest   : {manifest}\nStatus     : ok\n"
+            f"Run log\n\n--- H5 conversion (wiki/H5-conversion.md) ---\nManifest   : {manifest}\nStatus     : ok\n"
         )
         status, stdout, _ = self.main("--jobid", "123")
         self.assertEqual(status, ap.EXIT_OK, stdout)
@@ -420,7 +420,7 @@ class CommandLineTest(TempFolderTest):
         real = self.tmp / "home" / "run logs" / "cfg2000_time_20260101_000000_jobid_125.log"
         real.parent.mkdir(parents=True)
         header = f"Run log\nThis file   : {real}\n"
-        real.write_text(f"{header}\n--- H5 conversion (docs/H5-conversion.md) ---\nManifest   : {manifest}\n")
+        real.write_text(f"{header}\n--- H5 conversion (wiki/H5-conversion.md) ---\nManifest   : {manifest}\n")
         (self.run_logs / "time_20260101_000000_jobid_125.log").write_text(header)
         status, stdout, _ = self.main("--jobid", "125")
         self.assertEqual(status, ap.EXIT_OK, stdout)
@@ -602,7 +602,7 @@ class EndToEndTest(TempFolderTest):
                          ["777_perambulator_ud_tsrc1.pdf", "777_perambulator_ud_tsrc4.pdf"])  # fmt: skip
         (run_log,) = run_log_stub.parent.glob("cfg1_time_*_jobid_777.log")
         text = run_log.read_text()
-        self.assertIn("--- Perambulator analysis (docs/Perambulator-analysis.md) ---", text)
+        self.assertIn("--- Perambulator analysis (wiki/Perambulator-analysis.md) ---", text)
         self.assertIn("Status     : ok - 2 PDF(s) written, every gamma5 check passed", text)
         self.assertRegex(text, r"  Analysis      : \d+s \(ok\)\n")
 

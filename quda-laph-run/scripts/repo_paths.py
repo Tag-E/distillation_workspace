@@ -42,7 +42,7 @@ quda_laph commit 54bb727 (on the same private branch) it can write the LapH eige
 binary file named by the optional tag <LaphEigenvaluesFileName>. Every other build ignores that tag
 without a word (quda_laph only reads the tags it knows), so it would never write the file that the
 HDF5 conversion then looks for. generate_jobs.py therefore asks supports_laph_eigenvalues() and
-writes the tag only for a build that reads it (see that function, and docs/Build-variant-detection.md).
+writes the tag only for a build that reads it (see that function, and wiki/Build-variant-detection.md).
 
 The last probe is for the LAPH_GENER_PERAMBULATORS task again: since quda_laph commit 5bec64d it
 projects the generalized perambulators onto the momenta of the inserted current, selected by the
@@ -100,7 +100,7 @@ def quda_laph_exec_path(repo_root: Path) -> Path:
     return repo_root / "quda-laph-build" / "install" / "quda_laph" / "bin" / "quda_laph"
 
 
-# The local index of the run logs, inside quda-laph-run/ (see docs/Run-logs.md#where-the-run-logs-are). The real
+# The local index of the run logs, inside quda-laph-run/ (see wiki/Run-logs.md#where-the-run-logs-are). The real
 # run logs are written at paths.run_log_stub; these are copies of them (real files, not symbolic links, so that
 # they can be read on a laptop that mounts this folder with sshfs), written again while the job runs:
 #   run_logs/time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log   one copy per job, named as the run logs were before
@@ -252,8 +252,9 @@ _EXTRA_TASKS = {
 # false")). make_str() takes those by reference, so the compiler keeps them in one piece: a
 # RELEASE build from before 5a27c74 stores its literals of the same kind whole too (e.g.
 # " ... will not overwrite so computation aborted", checked with grep -a). It occurs nowhere in
-# commits beacecc and 49eb768, nor on develop, ccmake_compat, main or private-work (checked with
-# git grep), and that same pre-5a27c74 build does not contain it.
+# commits beacecc and 49eb768, nor on develop, ccmake_compat, main or private-work (0d85cd0, an
+# older state of the gen-peramb branch of https://github.com/Tag-E/quda_laph; checked with git
+# grep), and that same pre-5a27c74 build does not contain it.
 _EXTRA_TASK_LAYOUT_PROBES = {
     "gen_perams": (
         (
@@ -275,8 +276,9 @@ _EXTRA_TASK_LAYOUT_PROBES = {
 # doSmearQuarkField() - std::string constructions, the case _literal_probe() describes - and inside many messages of
 # that version (e.g. "SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once"). Its first 16
 # bytes, "LaphEigenvaluesF", occur in no other version: checked with git grep on every branch of the quda_laph
-# checkout and its remotes (develop, ccmake_compat, main, private-work, upstream/sc25, upstream/sparse_grid, ...) and
-# on 54bb727^, the commit before it, with 0 hits each. So a build that lacks them ignores the tag.
+# checkout and its remotes (develop, ccmake_compat, main, private-work = 0d85cd0, upstream/sc25,
+# upstream/sparse_grid, ...) and on 54bb727^, the commit before it, with 0 hits each. So a build that lacks them
+# ignores the tag.
 LAPH_EIGENVALUES_TAG = "LaphEigenvaluesFileName"
 
 
@@ -299,10 +301,10 @@ def supports_laph_eigenvalues(exec_path: Path) -> bool:
 # std::string constructions, the case _literal_probe() describes - and inside several messages of that version (e.g.
 # "More than one <InsertionMomentumSquaredMax> tag in <ComputationSet>"). Its first 16 bytes, "InsertionMomentu",
 # occur in no other version: checked with git grep on every branch of the quda_laph checkout and its remotes
-# (develop, ccmake_compat, main, private-work, upstream/sc25, upstream/sparse_grid, ...) and on 5bec64d^, the commit
-# before it, with 0 hits each. (The class InsertionMomentumPhases of the same commit shares the prefix, which does not
-# matter: it is not in any older build either.) A build that lacks them ignores the tag and computes zero momentum
-# only, writing files without the <InsertionMomenta> header block.
+# (develop, ccmake_compat, main, private-work = 0d85cd0, upstream/sc25, upstream/sparse_grid, ...) and on 5bec64d^,
+# the commit before it, with 0 hits each. (The class InsertionMomentumPhases of the same commit shares the prefix,
+# which does not matter: it is not in any older build either.) A build that lacks them ignores the tag and computes
+# zero momentum only, writing files without the <InsertionMomenta> header block.
 INSERTION_MOMENTA_TAG = "InsertionMomentumSquaredMax"
 
 
@@ -351,7 +353,7 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
             "It only exists on quda_laph branches that add it (based on develop). Rebuild from a\n"
             "local checkout of such a branch with:\n"
             "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
-            "(see docs/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
+            "(see wiki/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -369,7 +371,7 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
             f"'{literal}' is not in {exec_path}.\n"
             "Update your local checkout of the branch and rebuild with:\n"
             "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
-            "(see docs/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
+            "(see wiki/Choosing-a-branch-commit-or-fork.md#building-a-private-branch-that-adds-tasks).",
             file=sys.stderr,
         )
         sys.exit(1)

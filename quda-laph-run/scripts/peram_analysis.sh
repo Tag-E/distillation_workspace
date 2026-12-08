@@ -1,7 +1,7 @@
 # Sourced by the generated SLURM job script of perams and gen_perams jobs (jinja_templates/slurm_job.sh.jinja), right
 # after the HDF5 conversion. Not meant to be executed directly. It runs quda-laph-run/analyze_perambulators.py, the
 # quick look at the perambulators the job wrote: one PDF per perambulator file in quda-laph-run/run_analysis/, with
-# the pion correlator and checks of the data - see docs/Perambulator-analysis.md. Only if the job was submitted with
+# the pion correlator and checks of the data - see wiki/Perambulator-analysis.md. Only if the job was submitted with
 # `run_jobs.py --analyze`.
 #
 # Call order in the job script (after the HDF5 conversion, which sets H5_STATUS - see scripts/h5_conversion.sh):
@@ -105,7 +105,7 @@ _analysis_failed() {
     if [[ -n "${RUN_LOG_FILE:-}" ]]; then
         {
             echo ""
-            echo "--- Perambulator analysis (docs/Perambulator-analysis.md) ---"
+            echo "--- Perambulator analysis (wiki/Perambulator-analysis.md) ---"
             echo "Status     : FAILED - $2"
             printf 'Rerun      : %s\n' "$ANALYSIS_RERUN"
         } >> "$RUN_LOG_FILE" 2>/dev/null

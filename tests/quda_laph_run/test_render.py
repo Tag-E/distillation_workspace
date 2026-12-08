@@ -32,7 +32,7 @@ Fixed fake paths (/fake/repo, /fake/scratch/...), a fixed generation time (for t
 independent of where and when the test runs. The paths of the fixtures are filled in exactly as
 generate_jobs.py does it, with scripts/path_policy.py:resolve_job().
 
-Usage (from the root of the repository; see docs/Testing.md)
+Usage (from the root of the repository; see wiki/Testing.md)
 ------------------------------------------------------------
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3

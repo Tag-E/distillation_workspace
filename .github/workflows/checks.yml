@@ -1,0 +1,54 @@
+# checks.yml - run every test and check of the repository (./run_checks.sh) on GitHub's runners.
+#
+# The same script as on a development machine (wiki/Testing.md): it sets up the test venv (.venv/, from
+# requirements-dev.txt) and runs pytest, ruff (lint and format) and shellcheck. It runs after every push to main, on
+# every pull request, and on demand (the "Run workflow" button of the Actions tab). The two jobs, one per Python
+# version, are the status checks "checks (Python 3.9)" and "checks (Python 3.12)" that a ruleset can require.
+#
+# Security:
+#   - the token of the job may only read the repository (permissions: contents: read);
+#   - the checkout does not keep the token in .git/config (persist-credentials: false), so the tests cannot use it;
+#   - every action is pinned to a full commit SHA, with its version in the comment next to it. A tag can be moved to
+#     other code, a commit cannot. Dependabot (.github/dependabot.yml) proposes the updates.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run of the older one, which is out of date anyway.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks (Python ${{ matrix.python }})
+    # ubuntu-24.04 rather than ubuntu-latest: actions/setup-python offers Python 3.9 for this image but not for newer
+    # ones, and 3.9 is the version of the system python3 on JURECA, the oldest one the job tools must support.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # run both versions to the end, even when one of them fails
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Puts the requested Python first on PATH as python3, which setup_test_venv.sh (called by run_checks.sh)
+      # then uses to create the venv.
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run every test and check
+        run: ./run_checks.sh

@@ -1,15 +1,23 @@
 # Ignore everything by default
 /*
 
-# ...except .gitignore, LICENSE, and the README, so they can actually be committed
+# ...except .gitignore, LICENSE, the README and the citation file (CITATION.cff, read by GitHub's "Cite this
+# repository"), so they can actually be committed
 !/.gitignore
 !/LICENSE
 !/README.md
+!/CITATION.cff
 
-# ...the documentation: the Markdown pages of docs/ (see docs/README.md)
-!/docs/
+# ...the documentation: the pages of the GitHub wiki, which .github/workflows/wiki.yml copies to the wiki at every
+# push to main that changes them (see wiki/Home.md, "About these pages")
+!/wiki/
 
-# ...the development tooling, which is never needed on the cluster (see docs/Testing.md): the
+# ...the files GitHub reads from .github/: the workflows (the checks, the publication of the wiki), Dependabot's
+# settings, the security policy, the contributing guide, CODEOWNERS and the templates of issues and pull requests.
+# Everything below .github/ is tracked: "/*" above only matches the top level, so this one line is enough.
+!/.github/
+
+# ...the development tooling, which is never needed on the cluster (see wiki/Testing.md): the
 # packages of the test venv (requirements-dev.txt), the settings of pytest (pytest.ini) and ruff
 # (ruff.toml), the script that sets up the test venv, and the script that runs every test and
 # check. There is deliberately no pyproject.toml: fyn (and uv) would take the repository for a
@@ -23,8 +31,8 @@
 !/setup_test_venv.sh
 !/run_checks.sh
 
-# ...and the tests (see docs/Testing.md). tests/ mirrors the layout of the repository: the checks
-# of the documentation at its top (tests/test_docs.py), and one sub-folder per package with tests
+# ...and the tests (see wiki/Testing.md). tests/ mirrors the layout of the repository: the checks
+# of the documentation at its top (tests/test_wiki.py), and one sub-folder per package with tests
 # (tests/quda_laph_run/ for quda-laph-run/). Track the test code at any depth, and the fixture
 # yamls and golden outputs; everything else (python's __pycache__/ folders) stays ignored.
 # "/tests/**" ignores every file below tests/, "!/tests/**/" lets git look into every sub-folder
@@ -91,10 +99,10 @@
 !/quda-laph-run/run_details/example.yaml
 
 # devel_data/ (the record of the development runs and the deletion logs of clean_devel_data.py, see
-# docs/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added
-# for it. So is production_data.csv, the record of the HDF5 files of production runs (docs/H5-conversion.md).
+# wiki/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added
+# for it. So is production_data.csv, the record of the HDF5 files of production runs (wiki/H5-conversion.md).
 #
-# run_analysis/ (the PDFs of analyze_perambulators.py, see docs/Perambulator-analysis.md) is generated output too,
+# run_analysis/ (the PDFs of analyze_perambulators.py, see wiki/Perambulator-analysis.md) is generated output too,
 # caught by the same /quda-laph-run/* rule, with no exception added for it.
 #
 # run_logs/ and most_recent_run_log.log are generated artifacts, exactly like jobs/ - already caught

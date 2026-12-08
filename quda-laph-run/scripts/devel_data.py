@@ -1,4 +1,4 @@
-"""The record of what development runs produce, and its deletion (docs/Devel-data.md).
+"""The record of what development runs produce, and its deletion (wiki/Devel-data.md).
 
 A run of generate_jobs.py on a yaml with paths.production true writes production data, which is kept for analysis:
 nothing here concerns it. Every other run - a *development* run - writes a batch of files that is usually wanted
@@ -310,7 +310,7 @@ MADE_BY_RUNTIME = "runtime"
 LEDGER_HEADER = """\
 # devel_data.log - the record of what development runs (paths.production: false) of generate_jobs.py produce.
 # Written by generate_jobs.py, read by clean_devel_data.py, which also appends a record for every path it deletes.
-# Append-only: never edit or reorder it by hand. See docs/Devel-data.md.
+# Append-only: never edit or reorder it by hand. See wiki/Devel-data.md.
 #
 # One JSON object per line (a "record"). Every record has "generation" (<timestamp>-<pid> of the run of
 # generate_jobs.py), "timestamp" (its {timestamp}), "time" (when the record was written) and "kind":
@@ -573,7 +573,7 @@ def plan_generation(*, run_package_dir: Path, timestamp: str, yaml_path: Path, h
         warnings.append(
             f"Warning: paths.homefolder {homefolder} is inside a production home folder, but paths.production is "
             "false: nothing there is recorded for clean_devel_data.py, and these jobs may overwrite production files. "
-            "Use a home folder of its own for development runs - see docs/Devel-data.md."
+            "Use a home folder of its own for development runs - see wiki/Devel-data.md."
         )
 
     # The roots: from the folders generate_jobs.py creates first, so that they win over an equal runtime one.
@@ -1508,7 +1508,7 @@ def execute(plan: DeletionPlan, entries: dict, run_package_dir: Path, *, measure
     production_homes = sorted({entry.production_home for entry in entries.values() if entry.production_home})
     started = now or datetime.now()
     log.write("=" * 70)
-    log.write("Deletion log of clean_devel_data.py (see docs/Devel-data.md)")
+    log.write("Deletion log of clean_devel_data.py (see wiki/Devel-data.md)")
     log.write(f"Started     : {started.strftime('%Y-%m-%d %H:%M:%S')}")
     log.write(f"User        : {_login()}  (host {socket.gethostname()})")
     log.write(f"Command     : {command}")

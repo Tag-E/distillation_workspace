@@ -323,8 +323,8 @@ def render_slurm_script(
             (see repo_paths.local_run_logs_dir()), absolute (see below).
         h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
             or None for a job that converts nothing. With a manifest, the script runs the
-            conversion after quda_laph (docs/H5-conversion.md), and then the optional
-            perambulator analysis (docs/Perambulator-analysis.md), which only runs when the job
+            conversion after quda_laph (wiki/H5-conversion.md), and then the optional
+            perambulator analysis (wiki/Perambulator-analysis.md), which only runs when the job
             is submitted with run_jobs.py --analyze. Required (pass None explicitly), so that no
             caller can forget it.
         job_folder: the name of this generation's folder in jobs/,

@@ -1,7 +1,7 @@
 # Sourced by the generated SLURM job script of perams and gen_perams jobs (jinja_templates/slurm_job.sh.jinja), right
 # after quda_laph has finished, when the yaml's h5_conversion is on (the default). Not meant to be executed directly.
 # It runs quda-laph-run/convert_to_h5.py, which converts the binary files the job wrote into HDF5 files, in
-# parallel on all nodes of the job's allocation - see docs/H5-conversion.md.
+# parallel on all nodes of the job's allocation - see wiki/H5-conversion.md.
 #
 # Call order in the job script (after `SRUN_EXIT=$?`):
 #   source ".../scripts/h5_conversion.sh"
@@ -101,7 +101,7 @@ _h5_conversion_failed() {
     if [[ -n "${RUN_LOG_FILE:-}" ]]; then
         {
             echo ""
-            echo "--- H5 conversion (docs/H5-conversion.md) ---"
+            echo "--- H5 conversion (wiki/H5-conversion.md) ---"
             echo "Status     : FAILED - $2; the binary files are untouched"
             printf 'Rerun      : %s\n' "$H5_RERUN"
         } >> "$RUN_LOG_FILE" 2>/dev/null

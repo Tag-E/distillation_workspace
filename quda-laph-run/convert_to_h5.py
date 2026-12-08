@@ -10,7 +10,7 @@
 
 You do not normally call this yourself: every perams and gen_perams job runs it right after quda_laph (with the
 yaml's h5_conversion on, the default), on all nodes of its allocation, and writes the timings into its run log. See
-docs/H5-conversion.md. Call it by hand to convert the output of a job again, e.g. after the job ran out of walltime
+wiki/H5-conversion.md. Call it by hand to convert the output of a job again, e.g. after the job ran out of walltime
 during the conversion:
 
     module load Python SciPy-bundle h5py                     # or any Python with numpy and h5py
@@ -20,7 +20,7 @@ during the conversion:
 processes). Up-to-date HDF5 files are skipped; --force converts them again.
 
 A production job (paths.production true) also records the HDF5 files it wrote in quda-laph-run/production_data.csv,
-when its whole conversion succeeded (docs/H5-conversion.md#the-record-of-production-files). `record` does that on
+when its whole conversion succeeded (wiki/H5-conversion.md#the-record-of-production-files). `record` does that on
 request, without converting anything:
 
     python3 convert_to_h5.py record --manifest <run dir>/h5_conversion/<job folder>/manifest.json

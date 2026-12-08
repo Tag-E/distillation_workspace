@@ -10,9 +10,9 @@
 """Quick look at the perambulators of a run: plot the pion two-point function C(t) of every perambulator file.
 
 A quick check that the data a perams or gen_perams job produced is physically sane. For every HDF5 perambulator
-file (docs/H5-conversion.md) it writes one PDF, quda-laph-run/run_analysis/<jobid>_<HDF5 file name>.pdf, with the
+file (wiki/H5-conversion.md) it writes one PDF, quda-laph-run/run_analysis/<jobid>_<HDF5 file name>.pdf, with the
 distilled pion correlator C(t) of that source time and its effective mass, and it checks the gamma_5-hermiticity of
-the data. The full explanation, with the formulas typeset, is docs/Perambulator-analysis.md.
+the data. The full explanation, with the formulas typeset, is wiki/Perambulator-analysis.md.
 
 Usage (with fyn, which reads the PEP 723 block above and installs numpy, h5py and matplotlib for you; or with any
 python3 that has them, e.g. the test venv's .venv/bin/python, or `module load Python SciPy-bundle h5py matplotlib`):
@@ -178,7 +178,7 @@ GAMMA5 = np.array(
 MANIFEST_LINE_RE = re.compile(r"^Manifest\s*:\s*(.+?)\s*$", re.MULTILINE)
 
 # The line of a run log that names the run log's own path, e.g. "This file   : /p/home/.../cfg2000_time_..._jobid_1.log",
-# written into its header by the submit script or by scripts/run_log.sh (docs/Run-logs.md). The copies of a run log in
+# written into its header by the submit script or by scripts/run_log.sh (wiki/Run-logs.md). The copies of a run log in
 # quda-laph-run/run_logs/ hold it too, which leads from a copy back to the run log itself.
 THIS_FILE_PREFIX = "This file   : "
 
@@ -226,7 +226,7 @@ def find_run_log(jobid: str, run_logs_dir: Path) -> Path:
     """Return the run log of a job, found through <run_logs_dir>/*_jobid_<jobid>.log (the newest if there are several).
 
     run_logs_dir is quda-laph-run/run_logs/, where the submit script writes a copy of every run log
-    (docs/Run-logs.md). If several match (SLURM's job-id counter wrapped around, with old logs still there), the newest
+    (wiki/Run-logs.md). If several match (SLURM's job-id counter wrapped around, with old logs still there), the newest
     one is the job's, as scripts/run_log.sh decides too. A symbolic link whose target is gone (run_logs/ held links to
     the run logs before it held copies; e.g. purged from scratch) is skipped.
 
@@ -334,7 +334,7 @@ def resolve_candidates(args, run_logs_dir: Path) -> tuple:
 class PerambulatorFile:
     """One perambulator file: what it is (from its attributes), and what was computed from it.
 
-    The attributes are those scripts/h5_convert.py writes (docs/H5-conversion.md#attributes). `correlator` is C(t)
+    The attributes are those scripts/h5_convert.py writes (wiki/H5-conversion.md#attributes). `correlator` is C(t)
     for every sink time t (pion_correlator()); `slices` keeps the few time slices tau(t, t0) the checks need.
     """
 
@@ -769,7 +769,7 @@ def analyse(candidates: list, output_dir: Path, tolerance: float) -> Report:
 
 def summary(report: Report, source: str, output_dir: Path, tolerance: float, started: datetime) -> tuple:
     """Return (text, exit status) of the summary that is printed and appended to the run log."""
-    lines = ["", "--- Perambulator analysis (docs/Perambulator-analysis.md) ---"]
+    lines = ["", "--- Perambulator analysis (wiki/Perambulator-analysis.md) ---"]
     lines.append(f"Started    : {started:%Y-%m-%d %H:%M:%S}")
     lines.append(f"Input      : {source}")
     lines.append(f"Output     : {output_dir}")
@@ -874,7 +874,7 @@ def main(argv=None, run_logs_dir: Optional[Path] = None) -> int:
         print(message, file=sys.stderr)
         append_to_run_log(
             args.run_log,
-            f"\n--- Perambulator analysis (docs/Perambulator-analysis.md) ---\nStatus     : FAILED - {err}\n",
+            f"\n--- Perambulator analysis (wiki/Perambulator-analysis.md) ---\nStatus     : FAILED - {err}\n",
         )
         return EXIT_ERROR
     text, status = summary(report, source, output_dir.resolve(), args.tolerance, started)

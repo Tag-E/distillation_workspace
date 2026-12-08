@@ -32,7 +32,7 @@ generation alone (job files, job folders, run logs, ...) always go with it.
 Before deleting, every path is checked again (never a production home folder, the repository, your home folder, a
 path that changed, files of another user), and squeue must show no job of yours that uses what is deleted (or the
 check is skipped with --no-queue-check). Each run that deletes something writes devel_data/deletion_logs/
-deletion_<YYYYmmdd_HHMMSS>.log, with every path and its fate. See docs/Devel-data.md.
+deletion_<YYYYmmdd_HHMMSS>.log, with every path and its fate. See wiki/Devel-data.md.
 """
 
 import argparse

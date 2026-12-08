@@ -550,7 +550,7 @@ cmake_args=(
 log_compile_section "Commands"
 # CMAKE_EXTRA_FLAGS and CMAKE_MAKE_FLAGS (setup_env.sh) each hold several flags in
 # one string ("--parallel 128"), so they are left unquoted on purpose: the shell
-# splits them at spaces into separate arguments (docs/Configuring-the-build-scripts.md).
+# splits them at spaces into separate arguments (wiki/Configuring-the-build-scripts.md).
 # The directives tell shellcheck (SC2086, "double quote to prevent word
 # splitting") that this splitting is intended.
 # shellcheck disable=SC2086

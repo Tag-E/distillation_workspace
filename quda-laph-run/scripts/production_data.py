@@ -1,7 +1,7 @@
 """The record of the HDF5 files that production runs produce: quda-laph-run/production_data.csv.
 
 Production runs (paths.production true) write the data kept for analysis. At the end of every perams and gen_perams
-job, the HDF5 conversion (scripts/h5_convert.py, docs/H5-conversion.md) writes the HDF5 files the analysis reads.
+job, the HDF5 conversion (scripts/h5_convert.py, wiki/H5-conversion.md) writes the HDF5 files the analysis reads.
 This module keeps a catalog of them: one row of a CSV file per HDF5 file written, with its shape, size and the time
 it was written, appended automatically at the end of every production conversion that succeeded completely
 (h5_convert.finalize()), and on request by `convert_to_h5.py record` (h5_convert.record_manifest()).
@@ -62,7 +62,7 @@ COLUMNS = (
     "tsnk",  # the sink time (generalized perambulators), else empty
     "slurm_job_id",  # the SLURM job that wrote it (empty for a conversion by hand outside SLURM)
     "job_name",  # the job's name, e.g. perams_cfg2000
-    "layout_version",  # its attribute converter_version: the layout version of its kind (docs/H5-conversion.md#versions)
+    "layout_version",  # its attribute converter_version: the layout version of its kind (wiki/H5-conversion.md#versions)
     "signature",  # the first SIGNATURE_LENGTH hex digits of its source_signature: the fingerprint of its inputs
     "recorded_at",  # when this row was written
     "path",  # the full path of the file
@@ -75,7 +75,7 @@ STATUS_NEW, STATUS_REPLACED, STATUS_EXISTING = "new", "replaced", "existing"
 HEADER_COMMENT = f"""\
 # production_data.csv - every HDF5 file written by a production run (paths.production: true) of quda-laph-run.
 # Appended by convert_to_h5.py at the end of every production conversion that succeeded completely, and by
-# `convert_to_h5.py record --manifest <manifest>`. Append-only: do not edit it by hand. See docs/H5-conversion.md.
+# `convert_to_h5.py record --manifest <manifest>`. Append-only: do not edit it by hand. See wiki/H5-conversion.md.
 #
 # One row per WRITE of an HDF5 file. The last row of a path describes the file on disk now; earlier rows of the same
 # path were replaced. status: new (first row of the path, written by this conversion), replaced (the file was written

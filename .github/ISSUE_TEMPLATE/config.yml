@@ -1,0 +1,10 @@
+# config.yml - the choices GitHub shows next to the issue forms when a new issue is opened.
+# Blank issues stay allowed, for questions that are not bug reports.
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation (wiki)
+    url: https://github.com/Tag-E/distillation_workspace/wiki
+    about: How to build QUDA and quda_laph, write the run_details yaml, submit jobs and read the results.
+  - name: Report a security problem
+    url: https://github.com/Tag-E/distillation_workspace/security/advisories/new
+    about: Please report security problems privately, not in a public issue.

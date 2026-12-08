@@ -1,4 +1,4 @@
-# The settings of ruff, the linter and formatter of the Python code (see docs/Testing.md). For development machines
+# The settings of ruff, the linter and formatter of the Python code (see wiki/Testing.md). For development machines
 # only. ruff reads this file for every Python file of the repository; run_checks.sh runs `ruff check .` and
 # `ruff format --check .` with it.
 
@@ -8,7 +8,7 @@ line-length = 120
 # suggests syntax that Python 3.9 does not know.
 target-version = "py39"
 # Only the Python files. Newer versions of ruff also format the Python code blocks of Markdown files; the examples in
-# docs/ are laid out by hand. ruff also skips .venv/ and every file that .gitignore ignores.
+# wiki/ are laid out by hand. ruff also skips .venv/ and every file that .gitignore ignores.
 include = ["*.py"]
 
 [lint]

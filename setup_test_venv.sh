@@ -3,8 +3,8 @@
 #
 # For development machines only (a laptop, a workstation), never needed on the cluster: there, only the build
 # scripts and the job tools run, and the job tools get their Python packages from `fyn run` (see
-# docs/Running-quda_laph-jobs.md). On a development machine this script gives one Python environment with everything
-# the tests and checks need (see docs/Testing.md):
+# wiki/Running-quda_laph-jobs.md). On a development machine this script gives one Python environment with everything
+# the tests and checks need (see wiki/Testing.md):
 #   - pyyaml, jinja2, numpy, h5py, matplotlib: what the job tools import, so that every test runs (none is skipped
 #     for a missing package) and the scripts themselves can be run with .venv/bin/python;
 #   - pytest, ruff, shellcheck: the test runner, and the linters of the Python and of the bash code, pinned to exact
@@ -30,7 +30,7 @@
 #   -h, --help        print this help and exit
 #
 # Afterwards:
-#   ./run_checks.sh                    # every test and check (see docs/Testing.md)
+#   ./run_checks.sh                    # every test and check (see wiki/Testing.md)
 #   source .venv/bin/activate          # or put the venv's python, pytest, ruff, shellcheck on PATH in this shell
 #
 # Requirements: python3 with its venv module (on Debian/Ubuntu: the package python3-venv), and access to PyPI the
@@ -229,7 +229,7 @@ cat <<EOF
 
 The test venv is ready: $VENV_DIR
 
-  ./run_checks.sh                  # every test and check (see docs/Testing.md)
+  ./run_checks.sh                  # every test and check (see wiki/Testing.md)
   ./run_checks.sh tests            # only the tests (the checks: tests, ruff, format, shellcheck)
   source .venv/bin/activate        # put the venv's python, pytest, ruff and shellcheck on PATH in this shell
 EOF

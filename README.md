@@ -1,9 +1,10 @@
 # distillation_workspace
 
-![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)
+[![Checks](https://github.com/Tag-E/distillation_workspace/actions/workflows/checks.yml/badge.svg)](https://github.com/Tag-E/distillation_workspace/actions/workflows/checks.yml)
+[![Documentation](https://img.shields.io/badge/docs-wiki-blue.svg)](https://github.com/Tag-E/distillation_workspace/wiki)
+[![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platform: JURECA](https://img.shields.io/badge/platform-JURECA%20(JSC)-76B900.svg)
 ![GPU: NVIDIA A100](https://img.shields.io/badge/GPU-NVIDIA%20A100-76B900.svg)
-[![Documentation](https://img.shields.io/badge/docs-docs%2F-blue.svg)](docs/README.md)
 
 Self-contained, reproducible build scripts for [QUDA](https://github.com/lattice/quda) and
 [quda_laph](https://github.com/cosmon-collaboration/quda_laph) on **JURECA**, the GPU cluster of the Jülich
@@ -27,25 +28,27 @@ to generate and submit the jobs. No manual `cmake` invocations, no hand-edited X
 To build QUDA and quda_laph on JURECA, run:
 
 ```bash
-git clone git@github.com:Tag-E/distillation_workspace.git
+git clone https://github.com/Tag-E/distillation_workspace.git
 cd distillation_workspace
 ./quda-build/build-quda.sh
 ./quda-laph-build/build-quda-laph.sh
 ```
 
 Once quda_laph is built, to generate and submit jobs (see
-[The run_details yaml](docs/The-run_details-yaml.md) for how to write `run_details/my_run.yaml`):
+[The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml) for how to write
+`run_details/my_run.yaml`):
 
 ```bash
 cd quda-laph-run
-python3 -m pip install --user fyn      # one-time setup, see docs/Running-quda_laph-jobs.md
+python3 -m pip install --user fyn      # one-time setup, see wiki/Running-quda_laph-jobs.md
 export PATH="$HOME/.local/bin:$PATH"   # where pip --user puts fyn; add this line to ~/.bashrc
 cp run_details/example.yaml run_details/my_run.yaml   # then edit it
 fyn run generate_jobs.py --yaml run_details/my_run.yaml
 fyn run run_jobs.py --yaml run_details/my_run.yaml
 ```
 
-[Getting started](docs/Getting-started.md) walks through these steps one by one.
+[Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started) walks through these steps
+one by one.
 
 ## Contents
 
@@ -55,19 +58,24 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml
 - [Requirements](#requirements)
 - [Tests](#tests)
 - [Upstream projects](#upstream-projects)
+- [Contributing and security](#contributing-and-security)
+- [Citing](#citing)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
 
 ## Documentation
 
-The documentation is in the [`docs/`](docs/README.md) folder:
+The documentation is in the [wiki](https://github.com/Tag-E/distillation_workspace/wiki) of this repository. Its
+pages are the files of the [`wiki/`](wiki) folder, which change together with the code, in the same commits, and are
+published to the wiki after every change (see the
+[contributing guide](.github/CONTRIBUTING.md#documentation-wiki)).
 
 | | |
 | --- | --- |
-| **Getting started** | [Getting started](docs/Getting-started.md): requirements, the two builds, a first job |
-| **Building** | [Building QUDA](docs/Building-QUDA.md) · [Building quda_laph](docs/Building-quda_laph.md) · [Choosing a branch, commit, or fork](docs/Choosing-a-branch-commit-or-fork.md) · [Build configuration logs](docs/Build-configuration-logs.md) · [Cleaning up](docs/Cleaning-up.md) · [Configuring the build scripts](docs/Configuring-the-build-scripts.md) · [Adding a new external library](docs/Adding-a-new-external-library.md) |
-| **Running jobs** | [Running quda_laph jobs](docs/Running-quda_laph-jobs.md) · [The run_details yaml](docs/The-run_details-yaml.md) · [Job types](docs/Job-types.md) · [Generalized perambulators](docs/Generalized-perambulators.md) · [Generating jobs](docs/Generating-jobs.md) · [Submitting jobs](docs/Submitting-jobs.md) · [Run logs](docs/Run-logs.md) · [H5 conversion](docs/H5-conversion.md) · [Perambulator analysis](docs/Perambulator-analysis.md) · [Devel data](docs/Devel-data.md) · [Build variant detection](docs/Build-variant-detection.md) · [Templates](docs/Templates.md) · [Testing](docs/Testing.md) |
-| **Reference** | [Clover term build options](docs/Clover-term-build-options.md) · [quda_laph branches](docs/quda_laph-branches.md) · [Troubleshooting](docs/Troubleshooting.md) |
+| **Getting started** | [Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started): requirements, the two builds, a first job |
+| **Building** | [Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA) · [Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph) · [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork) · [Build configuration logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs) · [Cleaning up](https://github.com/Tag-E/distillation_workspace/wiki/Cleaning-up) · [Configuring the build scripts](https://github.com/Tag-E/distillation_workspace/wiki/Configuring-the-build-scripts) · [Adding a new external library](https://github.com/Tag-E/distillation_workspace/wiki/Adding-a-new-external-library) |
+| **Running jobs** | [Running quda_laph jobs](https://github.com/Tag-E/distillation_workspace/wiki/Running-quda_laph-jobs) · [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml) · [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) · [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators) · [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs) · [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs) · [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs) · [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion) · [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) · [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) · [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection) · [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) · [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
+| **Reference** | [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options) · [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches) · [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting) |
 
 Every script also explains itself in its header comment, and `--help` prints its options.
 
@@ -101,17 +109,17 @@ distillation_workspace/
 │   │                          # and submit script (by default under paths.homefolder), linked from
 │   │                          # jobs/<name>_timestamp<timestamp>/ (one folder per job and run)
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
-│   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see docs/H5-conversion.md)
+│   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see wiki/H5-conversion.md)
 │   ├── analyze_perambulators.py  # plots the pion correlator of each perambulator file, by hand or at the end of a
-│   │                          # job with run_jobs.py --analyze (see docs/Perambulator-analysis.md)
+│   │                          # job with run_jobs.py --analyze (see wiki/Perambulator-analysis.md)
 │   ├── clean_devel_data.py    # shows and deletes what development runs (production: false) produced
-│   │                          # (see docs/Devel-data.md)
+│   │                          # (see wiki/Devel-data.md)
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
 │   │                          # quda_laph build detection (repo_paths.py), run-log helpers, the record
 │   │                          # of development runs (devel_data.py) and of production files
 │   │                          # (production_data.py)
-│   ├── jinja_templates/       # the layout of every generated file (see docs/Templates.md)
+│   ├── jinja_templates/       # the layout of every generated file (see wiki/Templates.md)
 │   │   ├── input_file.xml.jinja
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
 │   │   ├── slurm_job.sh.jinja
@@ -122,17 +130,17 @@ distillation_workspace/
 │   │   ├── example.yaml       # documented example: copy it, don't edit it in place
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)
 │   ├── jobs/                  # generated per-job folders, links to the job files: git-ignored
-│   ├── run_logs/              # copies of the per-job run logs (see docs/Run-logs.md): git-ignored
+│   ├── run_logs/              # copies of the per-job run logs (see wiki/Run-logs.md): git-ignored
 │   ├── run_analysis/          # the PDFs of the perambulator analysis: git-ignored
 │   ├── devel_data/            # the record of development runs, and the deletion logs: git-ignored
-│   ├── production_data.csv    # the HDF5 files of every production run (see docs/H5-conversion.md): git-ignored
+│   ├── production_data.csv    # the HDF5 files of every production run (see wiki/H5-conversion.md): git-ignored
 │   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
-├── docs/                      # the documentation (start at docs/README.md)
+├── wiki/                      # the documentation: the pages of the wiki (start at wiki/Home.md)
 │
-│   # development only (tests and checks, never needed on the cluster; see docs/Testing.md):
+│   # development only (tests and checks, never needed on the cluster; see wiki/Testing.md):
 ├── tests/                     # the tests, laid out like the repository
-│   ├── test_docs.py           # checks of the documentation: links, sections, paths, options
+│   ├── test_wiki.py           # checks of the wiki pages: links, sections, sidebar, paths, options, formulas
 │   └── quda_laph_run/         # the tests of quda-laph-run/: fixture yamls + golden outputs of every
 │                              # template, the yaml validation, the rules about paths, the run logs,
 │                              # the build probes and the HDF5 conversion
@@ -140,19 +148,24 @@ distillation_workspace/
 ├── run_checks.sh              # runs every test and the linters (ruff, shellcheck) in the test venv
 ├── requirements-dev.txt       # the packages of the test venv
 ├── pytest.ini                 # the settings of pytest (where the tests are)
-└── ruff.toml                  # the settings of ruff (line length, rules)
+├── ruff.toml                  # the settings of ruff (line length, rules)
+├── CITATION.cff               # how to cite this repository (GitHub's "Cite this repository")
+└── .github/                   # GitHub: the workflows (checks, publication of the wiki), Dependabot, the
+                               # security policy, the contributing guide, the issue and pull-request templates
 ```
 
 Only the scripts, the templates, `run_details/example.yaml`, the documentation and the development tools (the
-tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files) are version-controlled (`.gitignore`
-ignores everything it does not list). The stage folders `quda-build/`, `quda-laph-build/` and `quda-laph-run/` hold only
-what runs on the cluster. Running the build scripts creates
-`source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache and
-the [build configuration logs](docs/Build-configuration-logs.md) `compile.log` and `compile_logs/`. Running the
-job tools creates `jobs/`, `run_logs/`, `devel_data/`, `production_data.csv` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of
-every job where the yaml says, by default under its `paths.homefolder` (see
-[Job files](docs/The-run_details-yaml.md#job-files)). `setup_test_venv.sh` creates `.venv/` at the root, and the
-checks the caches `.pytest_cache/` and `.ruff_cache/`. All of these are generated and git-ignored.
+tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files), plus `.github/` and
+`CITATION.cff`, are version-controlled (`.gitignore` ignores everything it does not list). The stage folders
+`quda-build/`, `quda-laph-build/` and `quda-laph-run/` hold only what runs on the cluster. Running the build scripts
+creates `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache
+and the [build configuration logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs)
+`compile.log` and `compile_logs/`. Running the job tools creates `jobs/`, `run_logs/`, `devel_data/`,
+`production_data.csv` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of every job where the yaml
+says, by default under its `paths.homefolder` (see
+[Job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files)).
+`setup_test_venv.sh` creates `.venv/` at the root, and the checks the caches `.pytest_cache/` and `.ruff_cache/`. All
+of these are generated and git-ignored.
 
 ## Requirements
 
@@ -167,7 +180,7 @@ checks the caches `.pytest_cache/` and `.ruff_cache/`. All of these are generate
 - For development only (the tests and checks, on your own machine): **Python ≥ 3.9** with its `venv` module, and
   access to PyPI the first time `setup_test_venv.sh` runs.
 
-See [Getting started](docs/Getting-started.md#requirements) for details.
+See [Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started#requirements) for details.
 
 ## Tests
 
@@ -180,8 +193,9 @@ the repository:
 ```
 
 The tests are plain `unittest`, so `python3 -m unittest discover tests` also runs them, with any `python3` that has
-`pyyaml` and `jinja2`. [Testing](docs/Testing.md) explains what they check, and how to update the golden files after
-an intended change of a template.
+`pyyaml` and `jinja2`. [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) explains what they
+check, and how to update the golden files after an intended change of a template. On GitHub, the same checks run on
+every push to `main` and every pull request (the "Checks" badge above).
 
 ## Upstream projects
 
@@ -190,9 +204,31 @@ This repository contains only build and job scripts. [QUDA](https://github.com/l
 from their repositories at build time: they are not part of this repository and are distributed under their own
 licenses. Please cite and acknowledge them as their authors ask when you publish results obtained with them.
 
+The generalized perambulators (`gen_perams` jobs), the saved LapH eigenvalues and the momenta of the current need
+the branch `gen-peramb` of [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), a fork of quda_laph by the author
+of this repository that keeps the full history of the original. It is built from a local clone; see
+[Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#the-fork-with-the-generalized-perambulators).
+
+## Contributing and security
+
+Bug reports, questions and pull requests are welcome: see the
+[contributing guide](.github/CONTRIBUTING.md) for how to run the checks and where the documentation lives. Please do
+not report security problems in public issues: the [security policy](.github/SECURITY.md) explains how to report them
+privately.
+
+## Citing
+
+If you use distillation_workspace in your work, please cite it: GitHub's "Cite this repository" button, made from
+[`CITATION.cff`](CITATION.cff), gives the reference in several formats. Please cite QUDA and quda_laph too, as their
+authors ask.
+
 ## License
 
-Distributed under the GNU General Public License v3.0: see [LICENSE](LICENSE).
+distillation_workspace is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option)
+any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text
+(SPDX: `GPL-3.0-or-later`).
 
 ## Acknowledgments
 

@@ -1,0 +1,76 @@
+# wiki.yml - publish the wiki (https://github.com/Tag-E/distillation_workspace/wiki).
+#
+# The pages of the wiki are written in the wiki/ folder of this repository, so that they are reviewed in pull requests
+# and checked by the tests (tests/test_wiki.py) like the code. A GitHub wiki is a separate git repository
+# (Tag-E/distillation_workspace.wiki), which this workflow updates with the content of wiki/, unchanged, at every push
+# to main that changes it. Pages edited in the web editor of the wiki are therefore overwritten: edit wiki/ instead.
+#
+# One-time setup (see .github/CONTRIBUTING.md, "Documentation (wiki)"): the wiki must be enabled in the repository
+# settings, and its first page must be created by hand in the web editor, because the wiki repository only exists
+# after that. Then run this workflow (the "Run workflow" button of the Actions tab).
+#
+# Security:
+#   - it never runs for pull requests, so only content that is already on main is ever published;
+#   - only this repository publishes (the `if:` of the job): a copy of the repository never writes to a wiki;
+#   - the job's token may write the repository's contents, which is what pushing to the wiki needs, and nothing else;
+#   - every action is pinned to a full commit SHA, with its version in the comment (a tag can be moved to other code,
+#     a commit cannot); Dependabot (.github/dependabot.yml) proposes the updates.
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths: ["wiki/**", ".github/workflows/wiki.yml"]
+  workflow_dispatch: # "Run workflow" in the Actions tab, e.g. to publish the wiki for the first time
+
+# No permission by default; the job asks for the one it needs.
+permissions: {}
+
+# Two runs never push to the wiki at the same time: a new run waits for the previous one to finish.
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Copies of the repository have their own (usually empty) wiki: publish only from the original repository.
+    if: github.repository == 'Tag-E/distillation_workspace'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # pushing to the wiki repository counts as writing to the repository contents
+    steps:
+      # The repository, for its wiki/ folder. Its credentials are not needed afterwards, so they are not stored.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The wiki repository, into wiki-repo/. The job's token gives access to it, and checkout stores the credentials
+      # for the push below (in wiki-repo/.git only), so the token never appears in a URL or in the log. This step
+      # fails with "repository not found" if the wiki has not been created yet (see the one-time setup above).
+      - name: Check out the wiki repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki-repo
+
+      # Make wiki-repo/ an exact copy of wiki/: changed and new pages are copied, and pages deleted from wiki/ are
+      # deleted from the wiki too (--delete). The .git folder of the wiki repository is left alone.
+      - name: Copy wiki/ into the wiki repository
+        run: rsync --archive --delete --exclude .git wiki/ wiki-repo/
+
+      # Commit as the GitHub Actions bot, with a message that names the commit of this repository the pages come
+      # from, and push. Nothing is pushed if the pages did not change.
+      - name: Commit and push the changes
+        working-directory: wiki-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The wiki is already up to date"
+            exit 0
+          fi
+          git commit --message "Update from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+          git push

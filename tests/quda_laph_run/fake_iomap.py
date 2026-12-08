@@ -3,7 +3,7 @@
 This is a test helper, not a test (unittest's discovery only collects test*.py). It writes the four kinds of file
 quda_laph writes - perambulators, generalized perambulators, eigenvectors, eigenvalues - byte by byte with `struct`,
 following the format as quda_laph writes it (io_map.h, io_fm_handler.cc, perambulator_handler.cc,
-quark_smearing_handler.cc) and as described in docs/H5-conversion.md. It deliberately does NOT use
+quark_smearing_handler.cc) and as described in wiki/H5-conversion.md. It deliberately does NOT use
 scripts/iomap.py: a reader and a writer built from the same (possibly wrong) understanding would agree with each
 other and prove nothing.
 

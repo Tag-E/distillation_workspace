@@ -5,7 +5,7 @@
 # kind, then its config number (folder cfg<cfg>, unpadded). The path names everything that needs
 # inversions of its own (ensemble, config, quark flavor {flavor}, and for the HDF5 files the source
 # time {tsrc} and sink time {tsnk}); each file holds what one such batch of inversions yields, ending
-# in the axes (times, Nev, Nev, 4, 4) (docs/H5-conversion.md#paths-and-axes).
+# in the axes (times, Nev, Nev, 4, 4) (wiki/H5-conversion.md#paths-and-axes).
 # With production: true, each path below must be exactly the one shown: written with the
 # placeholders as here, or spelled out in full (the same file either way, e.g.
 # /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
@@ -60,7 +60,7 @@
 #     {homefolder}/run_logs/{ensemble_name}/cfg{cfg}
 #
 # The only path left free in production is paths.gauge_config_file: the gauge configuration is an
-# input, read where it already is. See docs/The-run_details-yaml.md#production-mode.
+# input, read where it already is. See wiki/The-run_details-yaml.md#production-mode.
 # ====================================================================================================
 
 # Example run_details file. Copy this to e.g. run_details/my_run.yaml, fill in the
@@ -76,7 +76,7 @@
 # default, testing_mode false); the subset selections that need testing_mode: true are shown as
 # comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the
 # inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
-# docs/The-run_details-yaml.md and docs/Job-types.md list every key.
+# wiki/The-run_details-yaml.md and wiki/Job-types.md list every key.
 #
 # Every path this file writes follows the PRODUCTION LAYOUT above, also with production: false:
 # the run directories, the smeared gauge field, the eigenvectors and eigenvalues, the (generalized)
@@ -99,7 +99,7 @@ verbosity: none
 # allowed in every mode.)
 # true allows subsets (e.g. for a short test run): every perams/gen_perams task gets
 # <TestingMode>true</TestingMode>, and generate_jobs.py warns that the output files may not hold
-# the full set. Refused with paths.production: true. See docs/The-run_details-yaml.md#testing-mode.
+# the full set. Refused with paths.production: true. See wiki/The-run_details-yaml.md#testing-mode.
 testing_mode: false
 
 # Optional, true or false (unquoted), default TRUE; must be true with paths.production: true. With it,
@@ -109,7 +109,7 @@ testing_mode: false
 # per (source, sink) pair,
 # at the paths.h5_* paths below. The timings go into the job's run log, and the job fails if the
 # conversion fails (the binary files are kept either way). Allow some walltime for it.
-# See docs/H5-conversion.md.
+# See wiki/H5-conversion.md.
 h5_conversion: true
 
 cluster:
@@ -133,20 +133,20 @@ cluster:
   # --mail-user lines. mail_type defaults to "ALL" when omitted.
   mail_type: ALL
   mail_user: CHANGE_ME
-  # Optional - the HDF5 conversion at the end of perams/gen_perams jobs (docs/H5-conversion.md).
+  # Optional - the HDF5 conversion at the end of perams/gen_perams jobs (wiki/H5-conversion.md).
   # h5_modules: the environment modules that give it a python3 with numpy and h5py on the compute
   # nodes (loaded after quda_laph has finished); default [Python, SciPy-bundle, h5py], the JSC names.
   # h5_tasks_per_node: converter processes per node of the job; default 16.
   # h5_modules: [Python, SciPy-bundle, h5py]
   # h5_tasks_per_node: 16
   # Optional - the perambulator analysis after the conversion, which runs only for jobs submitted
-  # with `run_jobs.py --analyze` (docs/Perambulator-analysis.md). analysis_modules: the modules
+  # with `run_jobs.py --analyze` (wiki/Perambulator-analysis.md). analysis_modules: the modules
   # loaded on top of h5_modules so that python3 can also import matplotlib; default [matplotlib],
   # the JSC name ([] if h5_modules provide matplotlib already).
   # analysis_modules: [matplotlib]
 
 # Every path of this file (here and in the jobs) may contain placeholders, filled in by
-# generate_jobs.py (docs/The-run_details-yaml.md#placeholders-in-paths):
+# generate_jobs.py (wiki/The-run_details-yaml.md#placeholders-in-paths):
 #   {cfg}            the config number, unpadded (2000)
 #   {date}           the day generate_jobs.py ran, YYYYMMDD (one value for the whole batch)
 #   {timestamp}      the moment generate_jobs.py ran, YYYYMMDD_HHMMSS (one value for the whole batch)
@@ -285,7 +285,7 @@ jobs:
       time: "04:00:00"
       npartitions: [2, 2, 2, 2]
       # Optional - background `nvidia-smi -l 5` around srun, logging GPU utilization to
-      # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See docs/Run-logs.md#gpu-monitor.
+      # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See wiki/Run-logs.md#gpu-monitor.
       gpu_monitor: false
     # The binary data goes to the production layout (see the top of this file): one folder per
     # ensemble, kind and config number, created by generate_jobs.py for every config number, with the
@@ -299,7 +299,7 @@ jobs:
     # quda_laph writes it only when it computes the eigenvectors (not when it finds their files), never
     # overwrites it, and needs its folder, which generate_jobs.py creates. Jobs sharing the eigenvector
     # stub must share this file too (generate_jobs.py checks this). With an older quda_laph build it is
-    # left out, with a warning (refused in production). See docs/Job-types.md.
+    # left out, with a warning (refused in production). See wiki/Job-types.md.
     laph_eigenvalues_file_name: "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
     smear_quark_field:
       verbosity: low
@@ -357,7 +357,7 @@ jobs:
 
   - type: merge
     # Consolidates separate perambulator output stubs from prior `perams` sub-jobs into one
-    # final file list - see docs/Job-types.md#merge-jobs for what this is for. Only
+    # final file list - see wiki/Job-types.md#merge-jobs for what this is for. Only
     # submit this job's submit_job.sh after every perams job that writes one of the
     # input_file_lists stubs below has finished - generate_jobs.py/run_jobs.py do not enforce
     # job ordering themselves.
@@ -391,7 +391,7 @@ jobs:
     # the same inversions (see perambulator_file_list below). This task only exists on
     # quda_laph branches that add it - generate_jobs.py checks the installed binary for it
     # (in its version that also writes the ordinary perambulators) and refuses otherwise.
-    # See docs/Generalized-perambulators.md.
+    # See wiki/Generalized-perambulators.md.
     #
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
     # Both skip their work when their output files already exist, so using the same two
@@ -464,7 +464,7 @@ jobs:
           # direction (no aliasing). The value is part of the file headers: every task writing the
           # same file_name_stub must use the same value, and files already written with another
           # value need another stub (quda_laph aborts otherwise). See
-          # docs/Generalized-perambulators.md#momenta-of-the-current.
+          # wiki/Generalized-perambulators.md#momenta-of-the-current.
           insertion_momentum_squared_max: 6
           # testing_mode: true only - the inserted Dirac matrices G. Without this key (the
           # default) quda_laph uses all 16 G = gamma1^i gamma2^j gamma3^k gamma4^l, stored with

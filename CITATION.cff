@@ -1,0 +1,26 @@
+# CITATION.cff - how to cite this repository, in the Citation File Format (https://citation-file-format.github.io).
+# GitHub reads it to show the "Cite this repository" button, with the reference in APA and BibTeX.
+# Add "version" and "date-released" here when a release is made.
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: distillation_workspace
+abstract: >-
+  Build scripts for QUDA and quda_laph on the JURECA GPU cluster of the Jülich Supercomputing Centre, and tools that
+  generate, submit and record quda_laph distillation (LapH) jobs from one yaml file and convert their output to HDF5.
+authors:
+  - family-names: Taggi
+    given-names: Emilio
+    affiliation: Forschungszentrum Jülich GmbH
+    orcid: "https://orcid.org/0009-0000-0406-5985"
+repository-code: "https://github.com/Tag-E/distillation_workspace"
+url: "https://github.com/Tag-E/distillation_workspace/wiki"
+license: GPL-3.0-or-later
+keywords:
+  - lattice QCD
+  - distillation
+  - LapH
+  - perambulators
+  - QUDA
+  - HPC
+  - SLURM

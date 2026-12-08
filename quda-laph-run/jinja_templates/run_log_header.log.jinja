@@ -7,7 +7,7 @@
   submit script was generated before the run log was written at submission (the current
   submit scripts write their header themselves, from run_log_info.log.jinja). It starts the
   file run_logs/time_<timestamp>_jobid_<jobid>.log; on the compute node, scripts/run_log.sh
-  later appends a runtime block and a result footer (see docs/Run-logs.md).
+  later appends a runtime block and a result footer (see wiki/Run-logs.md).
 
   Variables passed in:
     jobid, name, cfg   SLURM job id, the job's resolved name, the gauge-configuration number

@@ -7,7 +7,7 @@
   the job, the submit script writes the lines only it knows (job id, submission time, host,
   user, the run log's own path) into <run_log_stub>_time_<ts>_jobid_<id>.log, followed by this
   text, unchanged. On the compute node, scripts/run_log.sh later appends a runtime block and a
-  result footer (see docs/Run-logs.md).
+  result footer (see wiki/Run-logs.md).
 
   It is written into the submit script inside a quoted bash "here-document" (<<'END...'), whose
   text bash copies as it is: nothing here is expanded by the shell, so the paths may contain

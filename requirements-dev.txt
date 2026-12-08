@@ -1,5 +1,5 @@
 # The packages of the test venv (.venv/ at the root of the repository), installed by setup_test_venv.sh with
-# `python -m pip install -r requirements-dev.txt` (see docs/Testing.md).
+# `python -m pip install -r requirements-dev.txt` (see wiki/Testing.md).
 #
 # For development machines only. Nothing on the cluster reads this file: there, the job tools get their packages
 # from `fyn run`, which reads the PEP 723 block at the top of each script. run_checks.sh sets the venv up again
@@ -10,13 +10,13 @@
 # differently in each minor release, so `ruff format --check` could pass in one venv and fail in a venv set up a few
 # weeks later. With the pins, every venv runs the same versions and gets the same result. pip enforces the pins: a
 # venv with another version of a pinned tool gets the pinned one at its next set-up. Bump the pins deliberately, as
-# described in docs/Testing.md#updating-the-pinned-tools. The libraries above them are not pinned, on purpose: the
+# described in wiki/Testing.md#updating-the-pinned-tools. The libraries above them are not pinned, on purpose: the
 # PEP 723 blocks of the job tools do not pin them either, so `fyn run` gives the scripts the newest versions, and the
 # tests should run against those too.
 
 # What the job tools themselves import: generate_jobs.py and run_jobs.py need pyyaml (to read the run_details yaml)
 # and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py; analyze_perambulators.py
-# also needs matplotlib, to draw its plots (see docs/Perambulator-analysis.md).
+# also needs matplotlib, to draw its plots (see wiki/Perambulator-analysis.md).
 pyyaml
 jinja2
 numpy

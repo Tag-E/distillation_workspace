@@ -3,7 +3,7 @@
 This is the code behind quda-laph-run/convert_to_h5.py, which every perams and gen_perams job runs right after
 quda_laph (jinja_templates/slurm_job.sh.jinja, scripts/h5_conversion.sh). What to convert comes from the job's
 manifest (scripts/h5_manifest.py): one "unit" per HDF5 file to write. The layout of the HDF5 files is described in
-docs/H5-conversion.md#the-hdf5-files.
+wiki/H5-conversion.md#the-hdf5-files.
 
 How it works: three phases, run by the orchestrator orchestrate() ("convert_to_h5.py run")
 ---------------------------------------------------------------------------------------------
@@ -80,7 +80,7 @@ from .h5_manifest import KIND_EIGENVALUES, KIND_EIGENVECTORS, KIND_GEN_PERAMBULA
 # The version of the HDF5 files this module writes (their layout and conventions).
 #   1  the first version: generalized perambulators (n_t, n_gamma, Nev, Nev, 4, 4)
 #   2  generalized perambulators (n_gamma, n_t, Nev, Nev, 4, 4): the Dirac matrix first, so that every
-#      (generalized) perambulator data set ends in (times, Nev, Nev, 4, 4) (docs/H5-conversion.md#paths-and-axes)
+#      (generalized) perambulator data set ends in (times, Nev, Nev, 4, 4) (wiki/H5-conversion.md#paths-and-axes)
 #   3  generalized perambulators (n_gamma, N_q, n_t, Nev, Nev, 4, 4): the momenta of the current (quda_laph commit
 #      5bec64d) on the second axis, listed in the new data set "momenta". The other kinds did not change.
 # The HDF5 files of the LapH eigenvalues (a new kind of file, added between 2 and 3) did not change any existing file,
@@ -743,9 +743,9 @@ def _open_h5_for_writing(path: str, h5py):
 
 
 def _common_attributes(planned: dict, manifest: dict, header_xml: str) -> dict:
-    """The attributes every converted HDF5 file gets (see docs/H5-conversion.md#attributes)."""
+    """The attributes every converted HDF5 file gets (see wiki/H5-conversion.md#attributes)."""
     return {
-        "format": "quda_laph output converted to HDF5 by quda-laph-run (docs/H5-conversion.md)",
+        "format": "quda_laph output converted to HDF5 by quda-laph-run (wiki/H5-conversion.md)",
         # The version in which the layout of this kind of file last changed (see LAYOUT_VERSION), consistent with the
         # file's source_signature: e.g. 3 for generalized perambulators with the momentum axis, 2 for the others.
         "converter_version": LAYOUT_VERSION[planned["kind"]],
@@ -801,7 +801,7 @@ def create_output(planned: dict, manifest: dict, scanned: dict, h5py, job_tag: s
             })  # fmt: skip
         elif kind == KIND_EIGENVALUES:
             # The LapH eigenvalues: real numbers, written by quda_laph in double precision whatever the ensemble's
-            # cpu_precision. What they are, and how they relate to the eigenvector file (docs/H5-conversion.md).
+            # cpu_precision. What they are, and how they relate to the eigenvector file (wiki/H5-conversion.md).
             attributes.update({
                 "precision": "double",
                 "extents_xyzt": np.asarray(manifest["lattice_extents"], dtype=np.int64),
@@ -1563,7 +1563,7 @@ def summarize(plan_data: dict, units: list, reports: list, phases: dict, product
     bytes_read = sum(record.get("bytes_read", 0) for record in ok_reports)
     bytes_written = sum(record.get("bytes_written", 0) for record in ok_reports)
     fill_seconds = phases.get("fill", 0.0) + phases.get("retry", 0.0)
-    lines = ["", "--- H5 conversion (docs/H5-conversion.md) ---"]
+    lines = ["", "--- H5 conversion (wiki/H5-conversion.md) ---"]
     if phases.get("started"):
         lines.append(f"Started    : {phases['started']}")
     lines.append(f"Manifest   : {plan_data['manifest']}")
@@ -1815,7 +1815,7 @@ def orchestrate(
         return code
 
     def give_up(message: str) -> int:
-        text = (f"\n--- H5 conversion (docs/H5-conversion.md) ---\nStatus     : FAILED - {message}; the binary files "
+        text = (f"\n--- H5 conversion (wiki/H5-conversion.md) ---\nStatus     : FAILED - {message}; the binary files "
                 f"are untouched\nRerun      : {rerun}\n")  # fmt: skip
         print(text, end="", file=sys.stderr, flush=True)
         append_to_run_log(run_log, text)

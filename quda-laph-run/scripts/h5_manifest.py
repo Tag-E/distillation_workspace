@@ -2,7 +2,7 @@
 
 At the end of every perams and gen_perams job (with the yaml's h5_conversion on, the default), the job script runs
 quda-laph-run/convert_to_h5.py, which converts the binary files quda_laph just wrote into HDF5 files
-(scripts/h5_convert.py, docs/H5-conversion.md). What to convert is decided HERE, at generation time, from the
+(scripts/h5_convert.py, wiki/H5-conversion.md). What to convert is decided HERE, at generation time, from the
 resolved job, and written into the job script as a small JSON document - the manifest - so that the converter needs
 neither the yaml nor pyyaml on the compute node, and a job always converts exactly what it was generated to compute.
 
@@ -167,7 +167,7 @@ def unit_momenta(unit: dict) -> list:
 
 
 def output_shape(unit: dict, manifest: dict) -> tuple:
-    """Return the shape of the main data set of a unit's HDF5 file (see docs/H5-conversion.md#the-hdf5-files).
+    """Return the shape of the main data set of a unit's HDF5 file (see wiki/H5-conversion.md#the-hdf5-files).
 
     eigenvectors       (T, Nev, Z, Y, X, 3)                    [t, n, z, y, x, color]
     eigenvalues        (T, Nev)                                [t, n]
@@ -179,7 +179,7 @@ def output_shape(unit: dict, manifest: dict) -> tuple:
     t; the converter transposes them). Both kinds of perambulator end in the same axes (times, Nev, Nev, 4, 4): the
     Dirac matrix and the momentum of the current of a generalized perambulator come first, so that gen[g, i_q] has the
     shape of a perambulator (with the n_t insertion times in place of the T sink times) - see
-    docs/H5-conversion.md#paths-and-axes. The N_q momenta (unit_momenta()) are all in one file, not in its path: they
+    wiki/H5-conversion.md#paths-and-axes. The N_q momenta (unit_momenta()) are all in one file, not in its path: they
     cost no inversion of their own (quda_laph applies the phase in the contraction and writes all of them into each
     record), so by the rule of the production layout (scripts/path_policy.py) they are an axis of the file.
     """
@@ -324,7 +324,7 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
                     "max_momentum_squared": max_momentum_squared,
                 })  # fmt: skip
                 # The ordinary perambulators the same inversions give: the source leg (always written) and the
-                # sink leg (written only if quda_laph inverts it - see docs/Generalized-perambulators.md).
+                # sink leg (written only if quda_laph inverts it - see wiki/Generalized-perambulators.md).
                 for time, required in ((tsrc, True), (tsnk, False)):
                     add({"kind": KIND_PERAMBULATORS, "stub": peram_stub, "tsrc": time,
                          "output": output_of(KIND_PERAMBULATORS, tsrc=time), "required": required})  # fmt: skip

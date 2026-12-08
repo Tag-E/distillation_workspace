@@ -17,7 +17,7 @@ EveryAcceptedYamlRendersTest checks that promise systematically: it deletes each
 fixture yamls in turn, and whenever validation still accepts the result, renders every file of
 every job, which must work. The other tests pin down specific rules and their messages.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_schema.py             # run this file's tests
@@ -332,7 +332,7 @@ class TestingModeTest(unittest.TestCase):
         self.assert_refused(
             config,
             "paths.production is true, so testing_mode must be false",
-            "docs/The-run_details-yaml.md#production-mode",
+            "wiki/The-run_details-yaml.md#production-mode",
         )
         config["testing_mode"] = False  # explicitly false: fine
         self.assert_valid(config)
@@ -504,7 +504,7 @@ class InsertionMomentumTest(TestingModeTest):
         self.assert_refused(
             config,
             f"{GEN_CS_LABEL}: missing required key '{MOMENTUM_KEY}' - it is required in production mode",
-            "docs/Generalized-perambulators.md#momenta-of-the-current",
+            "wiki/Generalized-perambulators.md#momenta-of-the-current",
         )
         # Outside production it may be left out: quda_laph's default, 0 (zero momentum only).
         config["paths"]["production"] = False

@@ -30,7 +30,7 @@ REQUIRED_CLUSTER_KEYS = ["account", "partition", "userid"]
 # laph_eigenvalues_file_name of perams and gen_perams jobs, the file of the LapH eigenvalues.)
 REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "production"]
 
-# The optional cluster keys of the HDF5 conversion (see docs/H5-conversion.md):
+# The optional cluster keys of the HDF5 conversion (see wiki/H5-conversion.md):
 #   h5_modules          the environment modules the conversion step loads after quda_laph has finished, to get a
 #                       Python with numpy and h5py on the compute nodes (the job script starts from `module --force
 #                       purge`, see quda-laph-build/aux_scripts/setup_env.sh). The JSC module names by default.
@@ -38,7 +38,7 @@ REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "product
 DEFAULT_H5_MODULES = ("Python", "SciPy-bundle", "h5py")
 DEFAULT_H5_TASKS_PER_NODE = 16
 # The optional cluster key of the perambulator analysis that `run_jobs.py --analyze` adds after the conversion (see
-# docs/Perambulator-analysis.md):
+# wiki/Perambulator-analysis.md):
 #   analysis_modules    the environment modules loaded on top of h5_modules, so that python3 can also import
 #                       matplotlib. The JSC module name by default; may be an empty list, where h5_modules already
 #                       provide matplotlib.
@@ -53,7 +53,7 @@ def h5_conversion(config: dict) -> bool:
 
     With it on, every perams and gen_perams job converts the binary files it wrote (eigenvectors, eigenvalues,
     perambulators, generalized perambulators) to HDF5 as soon as quda_laph is done, in the same SLURM job
-    (scripts/h5_convert.py, docs/H5-conversion.md). It may only be switched off outside production. The default
+    (scripts/h5_convert.py, wiki/H5-conversion.md). It may only be switched off outside production. The default
     itself lives in scripts/path_policy.py:h5_conversion_on(), which the path rules need too; this is its name for
     the other modules. Only call it on a yaml that passed validate_config(), which makes sure the value is a real
     boolean.
@@ -1040,7 +1040,7 @@ def _validate_insertion_momentum_squared_max(
                 f"{cs_where}: missing required key '{key}' - it is required in production mode (paths.production: "
                 "true): the maximum n^2 of the momenta of the current, q = 2 pi n / L, written as "
                 "<InsertionMomentumSquaredMax> (0 for zero momentum only) - see "
-                "docs/Generalized-perambulators.md#momenta-of-the-current",
+                "wiki/Generalized-perambulators.md#momenta-of-the-current",
             )
         return
     value = comp_set[key]
@@ -1326,7 +1326,7 @@ def _check_gen_momenta_per_stub(config: dict, yaml_path: Path) -> None:
 
     The stubs are compared in path_policy.comparable() form, as in _check_gen_perams_stubs_distinct(). Files already
     on disk (e.g. from an earlier yaml with another value) are not looked at: this check reads the yaml only, and
-    quda_laph still refuses those at run time (see docs/Troubleshooting.md). Called after _validate_paths(), so
+    quda_laph still refuses those at run time (see wiki/Troubleshooting.md). Called after _validate_paths(), so
     every stub is a well-formed path.
     """
     values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
@@ -1527,7 +1527,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
         _fail(
             yaml_path,
             "paths.production is true, so testing_mode must be false: production runs compute the full set of "
-            "(generalized) perambulators - see docs/The-run_details-yaml.md#production-mode",
+            "(generalized) perambulators - see wiki/The-run_details-yaml.md#production-mode",
         )
     # The top-level h5_conversion (optional, default TRUE - see h5_conversion()): whether perams and gen_perams jobs
     # convert their binary output to HDF5 at the end. A real yaml boolean for the same reason as the two above. In
@@ -1539,7 +1539,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
         _fail(
             yaml_path,
             "paths.production is true, so h5_conversion must be true (or left out): production jobs always convert "
-            "their output to HDF5 - see docs/The-run_details-yaml.md#production-mode",
+            "their output to HDF5 - see wiki/The-run_details-yaml.md#production-mode",
         )
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)

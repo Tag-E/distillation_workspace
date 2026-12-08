@@ -32,7 +32,7 @@ and everything the tools do with paths goes through it:
     overwrites those of an earlier run (see the comment of PRODUCTION_LAYOUT).
 
   - **HDF5 output files.** With the yaml's top-level h5_conversion true (the default), every perams and gen_perams
-    job converts its binary output to HDF5 when quda_laph is done (scripts/h5_convert.py, docs/H5-conversion.md).
+    job converts its binary output to HDF5 when quda_laph is done (scripts/h5_convert.py, wiki/H5-conversion.md).
     Four optional keys of `paths` say where the HDF5 files go (H5_FIELDS): one file per eigenvector set, per
     eigenvalue file (both: one per config), per perambulator source time {tsrc} and per generalized-perambulator pair
     ({tsrc}, {tsnk}). Like the job files, a key that is left out gets its PRODUCTION_LAYOUT entry as its default.
@@ -132,7 +132,7 @@ from typing import Optional
 # required, in production too.
 #
 # To change the layout, edit the strings below. Then update the table in
-# docs/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
+# wiki/The-run_details-yaml.md#production-mode, the comment at the top of run_details/example.yaml (and the paths
 # of its jobs, which follow the layout) and tests/quda_laph_run/fixtures/production.yaml (at the root of the
 # repository); tests/quda_laph_run/test_path_policy.py checks that the first two list every entry of this table, and
 # that example.yaml passes as a production yaml.
@@ -172,7 +172,7 @@ PRODUCTION_LAYOUT = {
         "gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
     ),
     # The HDF5 files the conversion at the end of each perams and gen_perams job writes (scripts/h5_convert.py,
-    # docs/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file and
+    # wiki/H5-conversion.md). Keys of `paths`: h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file and
     # h5_gen_perambulators_file. One file per eigenvector set (config), per eigenvalue file (config), per perambulator
     # source time {tsrc} and per generalized-perambulator pair of source time {tsrc} and sink time {tsnk}: each source
     # (and sink) time needs inversions of its own, so it is a folder of the path, below the config (see the rule above).
@@ -871,7 +871,7 @@ def check_production(config: dict) -> None:
             spelled_out = f" (= {got!r})" if got != path_field.value else ""
             raise PathPolicyError(
                 f"paths.production is true, so {path_field.label} must be {template!r} (here {expected!r}), got "
-                f"{path_field.value!r}{spelled_out} - see docs/The-run_details-yaml.md#production-mode"
+                f"{path_field.value!r}{spelled_out} - see wiki/The-run_details-yaml.md#production-mode"
             )
 
 

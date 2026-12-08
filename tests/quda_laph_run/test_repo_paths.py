@@ -17,7 +17,7 @@ No real build is needed: the tests write small fake "binaries" that hold the pro
 build stores them (only the first 16 bytes of a long literal are guaranteed to be in one piece, see
 repo_paths._literal_probe()), and nothing else.
 
-Only Python's standard library is used. Usage (from the root of the repository; see docs/Testing.md):
+Only Python's standard library is used. Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_repo_paths.py         # run this file's tests

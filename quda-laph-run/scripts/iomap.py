@@ -6,7 +6,7 @@ many processes can read different parts of the same files at the same time witho
 
 It needs only the standard library and numpy - NOT h5py: the parallel workers of the HDF5 conversion
 (scripts/h5_convert.py, "fill" phase) import this module and must stay free of h5py, which on the JSC systems may be
-built with MPI support and then must not be imported outside an srun step (see docs/H5-conversion.md).
+built with MPI support and then must not be imported outside an srun step (see wiki/H5-conversion.md).
 
 The container, byte by byte (all integers little-endian; offsets are absolute byte positions in the file)
 -------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,26 @@
+# dependabot.yml - let Dependabot propose updates, as pull requests that the checks (workflows/checks.yml) then test.
+#
+# Dependabot only proposes: nothing changes until a pull request is merged by hand. Its security alerts (Settings,
+# Advanced Security) are separate from this file and cover the dependencies whatever is configured here.
+version: 2
+updates:
+  # The actions of the workflows are pinned to full commit SHAs (see workflows/checks.yml); Dependabot proposes the
+  # SHA of each new release, with the version in the comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The pinned development tools of requirements-dev.txt (pytest, ruff, shellcheck-py). These pins are bumped
+  # deliberately (wiki/Testing.md#updating-the-pinned-tools): a new ruff can lay out code differently, so merge such
+  # a pull request only once its checks pass, after reformatting if needed. One grouped pull request a month.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      development-tools:
+        patterns: ["*"]

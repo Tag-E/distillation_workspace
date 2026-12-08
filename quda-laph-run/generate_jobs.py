@@ -29,7 +29,7 @@ the shared run directory (paths.output_dir/cfg<NNNN>), submits the job script fr
 starts the job's run log. The jobs are automatically pointed at this repo's own quda-laph-build
 install and adapted to whichever quda_laph branch is built (detected by probing the installed
 binary; pass --variant to assert it yourself if a private fork's binary doesn't match either
-known signature - see docs/Build-variant-detection.md). Use run_jobs.py to submit an entire batch
+known signature - see wiki/Build-variant-detection.md). Use run_jobs.py to submit an entire batch
 at once.
 
 Each file is written ONCE, where the yaml's paths.input_xml_file, paths.slurm_job_file and
@@ -52,22 +52,22 @@ filled in here, with the moment this script started for {date}/{timestamp}. Befo
 written, the script checks that every absolute gauge configuration exists and that no two jobs
 share a job file, and creates paths.output_dir, the folders of the job files and the folder of
 every absolute path a job writes to (quda_laph does not create folders itself) - see
-scripts/path_policy.py and docs/The-run_details-yaml.md.
+scripts/path_policy.py and wiki/The-run_details-yaml.md.
 
 The perambulator tasks compute the full set unless the yaml's top-level testing_mode is true, which allows subsets
 (and is refused in production mode); the script prints the mode and warns when it is on - see
-docs/The-run_details-yaml.md#testing-mode.
+wiki/The-run_details-yaml.md#testing-mode.
 
 The SMEAR_QUARK_FIELD task of every perams and gen_perams job also saves the LapH eigenvalues into the job's
 laph_eigenvalues_file_name (by default the production-layout path), if the installed quda_laph can (commit 54bb727 or
 later, probed from the binary). An older build gets a warning and jobs without it; in production it is refused - see
-docs/Build-variant-detection.md#the-eigenvalue-probe.
+wiki/Build-variant-detection.md#the-eigenvalue-probe.
 
 The gen_perams tasks project the generalized perambulators onto the momenta of the inserted current, all n with
 n^2 <= insertion_momentum_squared_max (required in production), if the installed quda_laph can (commit 5bec64d or
 later, probed from the binary). The script prints q^2max and the number of momenta; an older build is refused for a
 task with q^2max > 0 and in production, and otherwise gets a warning - see
-docs/Build-variant-detection.md#the-momentum-probe.
+wiki/Build-variant-detection.md#the-momentum-probe.
 
 With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
 perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
@@ -75,13 +75,13 @@ eigenvalues, perambulators per source time, generalized perambulators per (sourc
 job's nodes.
 What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
 script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
-batch will write - see docs/H5-conversion.md. The manifest of a production job also names quda-laph-run/
+batch will write - see wiki/H5-conversion.md. The manifest of a production job also names quda-laph-run/
 production_data.csv, where the converter records every HDF5 file the job wrote once its conversion succeeded
-(scripts/production_data.py, docs/H5-conversion.md#the-record-of-production-files).
+(scripts/production_data.py, wiki/H5-conversion.md#the-record-of-production-files).
 
 A development run (paths.production false, not --dry-run) also records what it will produce in
 devel_data/devel_data.log - the folders it creates, before it creates them, its job files and its folders in jobs/ -
-so that clean_devel_data.py can show that data and delete it later (scripts/devel_data.py, docs/Devel-data.md).
+so that clean_devel_data.py can show that data and delete it later (scripts/devel_data.py, wiki/Devel-data.md).
 Production runs record nothing. The record never stops a generation: if it cannot be written, a warning says so.
 """
 
@@ -251,8 +251,8 @@ def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
             yaml_path,
             "paths.production is true, but this quda_laph build cannot save the LapH eigenvalues "
             f"(<LaphEigenvaluesFileName> is not in {quda_exec}): production jobs must save them. Rebuild quda_laph "
-            "from commit 54bb727 or later of its private-work-gen-peramb branch - see "
-            "docs/Build-variant-detection.md#the-eigenvalue-probe",
+            "from commit 54bb727 or later of the gen-peramb branch of https://github.com/Tag-E/quda_laph - see "
+            "wiki/Build-variant-detection.md#the-eigenvalue-probe",
         )
     print(
         "Warning: this quda_laph build cannot save the LapH eigenvalues (no <LaphEigenvaluesFileName>; quda_laph "
@@ -304,7 +304,8 @@ def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
         return
     hint = (
         f"(<InsertionMomentumSquaredMax> is not in {quda_exec}). Rebuild quda_laph from commit 5bec64d or later of "
-        "its private-work-gen-peramb branch - see docs/Build-variant-detection.md#the-momentum-probe"
+        "the gen-peramb branch of https://github.com/Tag-E/quda_laph - see "
+        "wiki/Build-variant-detection.md#the-momentum-probe"
     )
     if config["paths"]["production"]:
         fail(
@@ -616,7 +617,7 @@ def main():
                 production_log=str(production_log),
             )  # fmt: skip
         except h5_manifest.H5ManifestError as err:
-            fail(yaml_path, f"{err} - see docs/H5-conversion.md")
+            fail(yaml_path, f"{err} - see wiki/H5-conversion.md")
     if converting:
         count, total = h5_manifest.total_output_bytes(list(manifests.values()))
         print(f"H5 conversion: on - {count} HDF5 file(s) of about {total / 1e9:.2f} GB in total for this batch")
@@ -659,7 +660,7 @@ def main():
             yaml_path,
             f"{len(h5_collisions)} HDF5 file(s) would be written from different binary files:{listing}\n"
             "Put {cfg}, {tsrc}, {tsnk} (or {job}) into the HDF5 paths of `paths`, or use the same file list for "
-            "these jobs - see docs/H5-conversion.md.",
+            "these jobs - see wiki/H5-conversion.md.",
         )
 
     # Every job reads its gauge configuration: a missing one would only fail after the queue wait. (A relative
@@ -727,7 +728,7 @@ def main():
 
     # A development run (paths.production false) records what it will produce, so that clean_devel_data.py can delete
     # it later: BEFORE the folders exist, since afterwards a new folder could not be told from an old one. Production
-    # runs record nothing (docs/Devel-data.md).
+    # runs record nothing (wiki/Devel-data.md).
     devel_plan = None
     if not config["paths"]["production"]:
         devel_plan = record_devel_data(config, yaml_path, clock["timestamp"], resolved, job_folders, jobs_root,

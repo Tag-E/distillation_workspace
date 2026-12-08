@@ -30,7 +30,7 @@
                    quda-laph-run/run_logs/ and quda-laph-run/most_recent_run_log.log (the local
                    copies of the run logs), and the scripts/run_log.sh helper it sources
     h5             None for a job without HDF5 conversion (checks/merge jobs, h5_conversion
-                   false), else what the conversion after quda_laph needs (see docs/H5-conversion.md):
+                   false), else what the conversion after quda_laph needs (see wiki/H5-conversion.md):
                      h5.manifest_json   the manifest (scripts/h5_manifest.py) as JSON text
                      h5.work_dir        <run_dir>/h5_conversion/<job_folder>: manifest, timings,
                                         reports (one per generation of the job)
@@ -39,7 +39,7 @@
                      h5.modules         the modules that provide python3 with numpy and h5py
                      h5.tasks_per_node  converter processes per node
     analysis       None exactly when h5 is None, else what the optional perambulator analysis after
-                   the conversion needs (see docs/Perambulator-analysis.md):
+                   the conversion needs (see wiki/Perambulator-analysis.md):
                      analysis.script    quda-laph-run/analyze_perambulators.py
                      analysis.helper    scripts/peram_analysis.sh, which defines run_perambulator_analysis
                      analysis.output_dir  quda-laph-run/run_analysis, where the PDFs go
@@ -86,7 +86,7 @@
 {% endif %}
 
 {#
-  Run-log metadata and setup (scripts/run_log.sh; see docs/Run-logs.md). run_log.sh finds the
+  Run-log metadata and setup (scripts/run_log.sh; see wiki/Run-logs.md). run_log.sh finds the
   run log that the submit script started, <RUN_LOG_STUB>_time_<ts>_jobid_<id>.log, and appends
   to it. If there is none (the job was submitted with sbatch directly, or the submit script
   could not write it), run_log.sh builds a shorter header from these variables. Either way, it
@@ -173,7 +173,7 @@ kill "$NVIDIA_SMI_PID" 2>/dev/null || true
 {% if h5 %}
 {#
   Conversion of the binary files quda_laph just wrote (eigenvectors, eigenvalues, perambulators, generalized
-  perambulators) into HDF5 files, on all nodes of the allocation - see docs/H5-conversion.md. The manifest says
+  perambulators) into HDF5 files, on all nodes of the allocation - see wiki/H5-conversion.md. The manifest says
   what to convert; it is written into the job's work directory first (a quoted here-document: the shell takes its
   lines literally, and the END_OF_H5_MANIFEST line, at the start of a line, ends it). Only after a successful
   quda_laph run: a file quda_laph did not close cannot be read. The conversion's timings go into the run log.
@@ -191,7 +191,7 @@ else
     skip_h5_conversion "$SRUN_EXIT"
 fi
 {#
-  The optional quick look at the perambulators the job wrote (docs/Perambulator-analysis.md): one PDF per
+  The optional quick look at the perambulators the job wrote (wiki/Perambulator-analysis.md): one PDF per
   perambulator file in quda-laph-run/run_analysis/, with the pion correlator and gamma_5-hermiticity checks of the
   data. It runs only when the job was submitted with `run_jobs.py --analyze`, which sets QUDA_LAPH_RUN_ANALYZE=1 (sbatch
   passes it on to the job); otherwise run_perambulator_analysis only prints that it was not requested. It uses the

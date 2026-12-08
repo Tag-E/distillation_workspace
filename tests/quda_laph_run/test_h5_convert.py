@@ -39,7 +39,7 @@ What is tested
 The tests need numpy and h5py; without them they are skipped (the rest of the suite needs neither) - except
 RerunCommandTest, which needs only bash.
 
-Usage (from the root of the repository; see docs/Testing.md):
+Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
     python3 -m unittest discover tests                     # the same, with any python3
     python3 tests/quda_laph_run/test_h5_convert.py         # run this file's tests
@@ -1369,7 +1369,7 @@ exit $status
         self.assertIn("--nodes=2 --ntasks=4 --ntasks-per-node=2 --cpus-per-task=2", calls[1])
         self.assertTrue(all("--wait=0 --kill-on-bad-exit=0" in call for call in calls))
         self.assertEqual(len(list((self.work / "reports").glob("worker-*.jsonl"))), 1)  # one task: one worker
-        self.assertIn("--- H5 conversion (docs/H5-conversion.md) ---", run_log)
+        self.assertIn("--- H5 conversion (wiki/H5-conversion.md) ---", run_log)
         self.assertIn("Launcher   : srun - 2 node(s) x 2 worker(s) = 4 fill worker(s)", run_log)
         self.assertIn("Status     : ok", run_log)
         self.assertIn("  quda_laph     : 7s (srun exit code 0)\n", run_log)
