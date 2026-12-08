@@ -407,11 +407,12 @@ These pages are the files of the `wiki/` folder of the repository. Nothing else 
 - `Home.md`, `_Sidebar.md` and `_Footer.md` exist, no page starts with a `# Title` line (the wiki shows the page
   name as the title), page names are valid, and the sidebar lists every page;
 - every link points to something that exists, and every `#section` to an existing heading: links to wiki pages,
-  to files of the repository and to sections of the README, in these pages, in the README and in the Markdown files
-  of `.github/`, and the `wiki/…` references (and wiki addresses) in the code and comments of the repository;
+  to files of the repository and to sections of the README, in these pages, in the README, in `CLAUDE.md` (the
+  instructions for Claude Code) and in the Markdown files of `.github/`, and the `wiki/…` references (and wiki
+  addresses) in the code and comments of the repository;
 - links in these pages are full addresses (the wiki is a separate git repository, in which a relative path would
-  point nowhere), the README links to pages by their wiki address, and `[[` appears only in code, since a wiki reads
-  `[[Name]]` as a link to a page;
+  point nowhere), the README and `CLAUDE.md` link to pages by their wiki address, and `[[` appears only in code,
+  since a wiki reads `[[Name]]` as a link to a page;
 - the paths of the repository named in the pages (`quda-laph-run/scripts/schema.py`, …) exist;
 - the command-line options shown with one of the scripts (`build-quda.sh --repo-path …`) are options of that
   script, and every other option named in the text is an option of one of the scripts (or of a known external

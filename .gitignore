@@ -8,6 +8,11 @@
 !/README.md
 !/CITATION.cff
 
+# ...the instructions for Claude Code (CLAUDE.md, which Claude Code reads at the start of every session in this
+# repository): the context of the repository and the working rules. Public like every tracked file, so it holds no
+# personal data; tests/test_wiki.py checks its paths, options and links like those of the README
+!/CLAUDE.md
+
 # ...the documentation: the pages of the GitHub wiki, which .github/workflows/wiki.yml copies to the wiki at every
 # push to main that changes them (see wiki/Home.md, "About these pages")
 !/wiki/

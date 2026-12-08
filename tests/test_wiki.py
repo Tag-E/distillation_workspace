@@ -24,9 +24,9 @@ Conventions checked here (they are also described in .github/CONTRIBUTING.md, "D
   - "[[" is written only in code: in a wiki, [[Name]] is a link to the page "Name";
   - inline math is written $`{...}`$ (braced) and display math in ```math blocks, outside lists and quotes.
 
-The README and the Markdown files of .github/ (contributing guide, security policy, pull-request template) are
-checked too. They live in the repository itself, so they may link to its files with relative paths, but they link
-to the documentation by the addresses of the wiki pages.
+The README, CLAUDE.md (the instructions for Claude Code) and the Markdown files of .github/ (contributing guide,
+security policy, pull-request template) are checked too. They live in the repository itself, so they may link to its
+files with relative paths, but they link to the documentation by the addresses of the wiki pages.
 
 Only Python's standard library is used, so the tests run with any python3 >= 3.9 (also the system python3 of a
 JURECA login node), without the test venv.
@@ -53,6 +53,7 @@ HOME = WIKI / "Home.md"  # the start page of the wiki
 SIDEBAR = WIKI / "_Sidebar.md"  # shown next to every page
 FOOTER = WIKI / "_Footer.md"  # shown under every page
 README = ROOT / "README.md"  # the README of the repository, which links to the pages of the wiki
+CLAUDE = ROOT / "CLAUDE.md"  # the instructions for Claude Code, which name many paths, options and pages
 
 # The repository on GitHub, its wiki, and the branch that links to files of the repository point to.
 REPO_URL = "https://github.com/Tag-E/distillation_workspace"
@@ -63,8 +64,10 @@ BRANCH = "main"
 # _Sidebar.md and _Footer.md are not pages: GitHub shows them next to and under every page.
 WIKI_FILES = sorted(WIKI.glob("*.md"))
 PAGES = {path.stem: path for path in WIKI_FILES if not path.name.startswith("_")}
-# The other Markdown files that people read on GitHub: the README and the files of .github/.
-OTHER_DOCUMENTS = [README] + sorted((ROOT / ".github").rglob("*.md"))
+# The other Markdown files of the repository: the README, CLAUDE.md and the files of .github/. The two root files
+# are named one by one rather than found with ROOT.glob("*.md"): the root also holds local files that git ignores,
+# which are not part of the repository and must not be checked.
+OTHER_DOCUMENTS = [README, CLAUDE] + sorted((ROOT / ".github").rglob("*.md"))
 # Every Markdown file whose links, paths, options and formulas are checked.
 DOCUMENTS = WIKI_FILES + OTHER_DOCUMENTS
 
@@ -130,6 +133,7 @@ PATH_BASES = {
     "run_checks.sh": [ROOT],
     ".github/": [ROOT],
     "CITATION.cff": [ROOT],
+    "CLAUDE.md": [ROOT],
     "scripts/": [ROOT / "quda-laph-run"],
     "jinja_templates/": [ROOT / "quda-laph-run"],
     "run_details/": [ROOT / "quda-laph-run"],
@@ -397,7 +401,7 @@ class LinksTest(unittest.TestCase):
                     )
 
     def test_other_documents_link_to_the_wiki(self):
-        """The README and the files of .github/ link to the documentation by the addresses of the wiki pages.
+        """The README, CLAUDE.md and the files of .github/ link to the documentation by the addresses of the wiki pages.
 
         A relative link to wiki/<Page>.md would show the raw file in the repository, without the sidebar, and its
         links would leave the version of the repository being read. The folder wiki/ itself may be linked, as the

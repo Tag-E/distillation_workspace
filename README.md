@@ -150,13 +150,14 @@ distillation_workspace/
 ├── pytest.ini                 # the settings of pytest (where the tests are)
 ├── ruff.toml                  # the settings of ruff (line length, rules)
 ├── CITATION.cff               # how to cite this repository (GitHub's "Cite this repository")
+├── CLAUDE.md                  # the instructions for Claude Code (an AI coding assistant) in this repository
 └── .github/                   # GitHub: the workflows (checks, publication of the wiki), Dependabot, the
                                # security policy, the contributing guide, the issue and pull-request templates
 ```
 
 Only the scripts, the templates, `run_details/example.yaml`, the documentation and the development tools (the
-tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files), plus `.github/` and
-`CITATION.cff`, are version-controlled (`.gitignore` ignores everything it does not list). The stage folders
+tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files), plus `.github/`, `CITATION.cff`
+and `CLAUDE.md`, are version-controlled (`.gitignore` ignores everything it does not list). The stage folders
 `quda-build/`, `quda-laph-build/` and `quda-laph-run/` hold only what runs on the cluster. Running the build scripts
 creates `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache
 and the [build configuration logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs)
