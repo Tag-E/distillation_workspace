@@ -92,8 +92,15 @@ class TempFolderTest(unittest.TestCase):
         os.chmod(self.bin / "sbatch", 0o755)
 
     def env(self, **extra) -> dict:
-        """The environment of the scripts: the fake programs in self.bin come first on PATH."""
-        return dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", **extra)
+        """The environment of the scripts: the fake programs in self.bin come first on PATH.
+
+        Shell functions exported by the shell that runs the tests are left out: bash passes an exported function to
+        its children as an environment variable named BASH_FUNC_<name>%%, and a function wins over a program of the
+        same name on PATH. On HPC systems such as JURECA, `module` (Lmod) is such a function, so without this the
+        real `module` would run instead of the fake one of SlurmJobScriptAnalysisTest.
+        """
+        inherited = {name: value for name, value in os.environ.items() if not name.startswith("BASH_FUNC_")}
+        return dict(inherited, PATH=f"{self.bin}:{os.environ['PATH']}", **extra)
 
     def assert_copy_of(self, copy: Path, run_log: Path) -> None:
         """Check that `copy` is a real copy of `run_log`: a regular file, not a symbolic link, with the same bytes.
@@ -417,7 +424,7 @@ class SlurmJobScriptTest(TempFolderTest):
 
     The fake root's folder name holds characters that bash treats specially even inside double quotes ($, ") or
     that end a single-quoted word ('), so the tests that run the script also check that every path built from the
-    root (config.sh, the quda_laph executable, the run-log helper, ...) reaches bash literally (DIS-Q27).
+    root (config.sh, the quda_laph executable, the run-log helper, ...) reaches bash literally.
     """
 
     FAKE_SRUN = """#!/bin/bash
@@ -493,7 +500,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         # srun -n <nodes x gpus_per_node> <quda_laph> -i <input XML> -npartitions X Y Z T. The executable and the
-        # input XML have spaces in their paths, and must still arrive as one argument each (DIS-Q21).
+        # input XML have spaces in their paths, and must still arrive as one argument each.
         self.assertEqual(
             (self.bin / "srun_args").read_text().splitlines(),
             ["-n", "16", str(self.exec_path), "-i", self.job_files["input_xml_file"], "-npartitions", "2", "2", "2", "2"],
@@ -510,7 +517,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
     def test_a_failed_environment_set_up_still_ends_the_run_log(self):
         # setup_env.sh, sourced by config.sh, ends the job with `exit 1` when the CUDA or FlexiBLAS module did not
         # load. The run log must still get its runtime block, Result section and sacct footer: config.sh is
-        # sourced after init_run_log has installed the EXIT trap that writes them (DIS-D15).
+        # sourced after init_run_log has installed the EXIT trap that writes them.
         self.config_sh.write_text(
             "echo 'setup_env.sh: could not determine CUDA toolkit root (CUDA_HOME/CUDA_ROOT/EBROOTCUDA all unset); "
             "is the CUDA module loaded?' >&2\n"

@@ -1465,8 +1465,8 @@ def spot_check(unit: dict, dataset, rng) -> int:
             raise ConversionError(f"spot check: the eigenvalues in the HDF5 file differ from {path}")
         return unit["nev"]  # every record (one per level) was compared
     # The record map of each input file is read when that file is first drawn, and kept for the later checks of
-    # this call: at most one map read per input file (<= 4, one per source spin) instead of one per check
-    # (DIS-Q33). It is filled lazily, inside the loop, for two reasons: filling it draws nothing from `rng`, so the
+    # this call: at most one map read per input file (<= 4, one per source spin) instead of one per check.
+    # It is filled lazily, inside the loop, for two reasons: filling it draws nothing from `rng`, so the
     # same records are checked as before; and a file that is never drawn is never read, as before. The cache only
     # lives during this call: five int64 arrays, ~40 MB per file of 10^6 records.
     places = {}  # input path -> _spot_check_places(unit, path)

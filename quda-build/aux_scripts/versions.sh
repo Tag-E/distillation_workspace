@@ -1,7 +1,13 @@
 #!/bin/bash
+# shellcheck disable=SC2034
 # Allow-listed remotes/branches/known-good commits for QUDA.
 # Sourced by config.sh. Edit this file to add branches, known-good pins, or
 # a personal fork once you start patching QUDA.
+#
+# The directive above (it applies to the whole file because it follows the
+# "#!" line directly) silences shellcheck's SC2034, "variable appears unused":
+# this file only defines variables, and build-quda.sh, which sources it through
+# config.sh, is the one that reads them.
 
 declare -A QUDA_REMOTES=(
     [upstream]="https://github.com/lattice/quda.git"

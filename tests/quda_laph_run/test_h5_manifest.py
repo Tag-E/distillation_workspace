@@ -172,7 +172,7 @@ class ManifestTest(unittest.TestCase):
         # The manifest of a gen_perams job without insertion_gammas lists schema.DEFAULT_INSERTION_GAMMAS (see
         # test_production_jobs). The converter marks such an HDF5 file with default_gammas = True by comparing that
         # list with its own copy, h5_convert.default_gamma_names(), rebuilt there because schema.py needs pyyaml.
-        # The two must stay equal, in the same order (DIS-Q34).
+        # The two must stay equal, in the same order.
         self.assertEqual(h5_convert.default_gamma_names(), list(schema.DEFAULT_INSERTION_GAMMAS))
 
     def test_merged_computations_subsets_and_canonical_gammas(self):

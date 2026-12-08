@@ -19,7 +19,10 @@ export CC=mpicc
 export CXX=mpicxx
 export CMAKE=cmake
 export CMAKE_EXTRA_FLAGS="-DCMAKE_EXPORT_COMPILE_COMMANDS=1"
-export CMAKE_MAKE_FLAGS="--parallel $(nproc)"
+# Assigned, then exported: `export X="$(nproc)"` would hide a failure of nproc
+# (the exit status of that line would be the one of `export`).
+CMAKE_MAKE_FLAGS="--parallel $(nproc)"
+export CMAKE_MAKE_FLAGS
 
 ## quda_laph-specific CMake cache variables (see quda_laph/source/CMakeLists.txt)
 export ARCH=PARALLEL          # PARALLEL (MPI) or SERIAL

@@ -133,6 +133,9 @@ if $interactive; then
     menu_labels+=("local copy (specify path)")
 
     echo "Select a build option:"
+    # `select` needs a variable name, but the choice is read from $REPLY (the
+    # number typed), so `opt` itself is never used: hence the directive.
+    # shellcheck disable=SC2034
     select opt in "${menu_labels[@]}"; do
         idx=$((REPLY - 1))
         (( idx >= 0 && idx < ${#menu_labels[@]} )) || continue
@@ -325,9 +328,16 @@ cmake_args=(
 )
 
 log_compile_section "Commands"
-run_logged $CMAKE "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
-run_logged $CMAKE --build . $CMAKE_MAKE_FLAGS
-run_logged $CMAKE --install .
+# CMAKE_EXTRA_FLAGS and CMAKE_MAKE_FLAGS (setup_env.sh) each hold several flags in
+# one string ("--parallel 128"), so they are left unquoted on purpose: the shell
+# splits them at spaces into separate arguments (docs/Configuring-the-build-scripts.md).
+# The directives tell shellcheck (SC2086, "double quote to prevent word
+# splitting") that this splitting is intended.
+# shellcheck disable=SC2086
+run_logged "$CMAKE" "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
+# shellcheck disable=SC2086
+run_logged "$CMAKE" --build . $CMAKE_MAKE_FLAGS
+run_logged "$CMAKE" --install .
 popd > /dev/null
 
 log_compile "Installed to     : $INSTALL_DIR/$PKG"

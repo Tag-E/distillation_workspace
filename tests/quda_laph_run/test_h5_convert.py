@@ -809,7 +809,8 @@ class SignatureTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_H5, "needs numpy and h5py")
     def test_the_other_kinds_keep_their_signatures(self):
-        # Frozen: computed with the converter of version 2 (commit 05f672a), for the same units, manifest and inputs.
+        # Frozen: computed with the converter of version 2 (the one that added the LapH eigenvalues), for the same
+        # units, manifest and inputs.
         # Equal hashes mean that every existing eigenvector, eigenvalue and perambulator file stays up to date.
         frozen = {
             ("eigenvectors", "/b/e", None): "bb7c007c03a3ba908e8b82a0edf1e130095bab2f7459c9c51436533f10d05dba",
@@ -1091,7 +1092,7 @@ class FailureTest(ConversionTestCase):
     def test_failure_after_the_temporary_file_exists_removes_it(self):
         # create_output() first creates the unit's temporary HDF5 file, then its data set, attributes and the
         # read-back check. A failure in between must not leave that file behind: in production it is already as big
-        # as a whole perambulator, and it would stay on scratch (DIS-Q30). plan_unit() is called directly, in this
+        # as a whole perambulator, and it would stay on scratch. plan_unit() is called directly, in this
         # process, because convert() runs the plan phase as a subprocess, which mock.patch cannot reach.
         injected = h5_convert.ConversionError("injected failure: the data set cannot be created")
         # mock.patch.object() replaces h5_convert.create_contiguous_dataset for the duration of the `with` block;
@@ -1151,7 +1152,7 @@ class SpotCheckTest(ConversionTestCase):
 
     def test_each_record_map_is_read_once(self):
         # SPOT_CHECKS (6) draws from the 4 input files must draw some file more than once; its record map (up to
-        # 10^6 records in production) is read the first time only (DIS-Q33).
+        # 10^6 records in production) is read the first time only.
         self.assertLess(len(self.unit["inputs"]), h5_convert.SPOT_CHECKS)
         checked, maps_read, records = self.spot_check(seed=1000)
         self.assertEqual(checked, h5_convert.SPOT_CHECKS)  # every file has records of the output: none is skipped
@@ -1211,7 +1212,7 @@ class EigenvalueParserTest(ConversionTestCase):
 class RerunCommandTest(unittest.TestCase):
     """The command that scripts/h5_conversion.sh prints to convert again by hand ("Convert again with:"), pasted into
     a new bash: it must run python3 with exactly the converter and the manifest as single arguments, however odd
-    their paths, and load modules only when there are some (DIS-Q32).
+    their paths, and load modules only when there are some.
 
     Needs only bash (not numpy or h5py), so unlike the rest of this file it also runs without them.
     """

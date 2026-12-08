@@ -133,7 +133,18 @@ init_run_log() {
         # header for this job id, so the runtime block below is appended to that file. Newest by
         # mtime, in the extremely unlikely case of a job-id-counter wraparound colliding with an
         # old, never-pruned log from a previous era - see docs/Run-logs.md#file-names.
-        RUN_LOG_FILE="$(ls -t "${matches[@]}" | head -n1)"
+        # The newest file is found in bash itself rather than by parsing `ls -t`, which would
+        # break on a file name with a newline: [[ A -nt B ]] is true if A was modified after B.
+        # The matches come in alphabetical order (the order of the glob), so of two files with the
+        # same time the first one stays, as with `ls -t`. An `if` rather than `[[ ]] && ...`, whose
+        # false test would make the loop's status non-zero under `set -e`.
+        local candidate
+        RUN_LOG_FILE="${matches[0]}"
+        for candidate in "${matches[@]}"; do
+            if [[ "$candidate" -nt "$RUN_LOG_FILE" ]]; then
+                RUN_LOG_FILE="$candidate"
+            fi
+        done
     else
         # No submission-time header found - the job was submitted with sbatch directly, or its
         # submit script could not write the header. Build one from the RUN_LOG_* vars

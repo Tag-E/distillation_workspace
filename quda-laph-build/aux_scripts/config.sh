@@ -13,8 +13,11 @@ _config_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)"
 
 # Root directory for everything quda_laph-related; kept in sync with our own
 # location so the whole tree stays relocatable instead of relying on a
-# hardcoded path (_config_dir is aux_scripts/, BASE_DIR is its parent)
-export BASE_DIR="$(dirname "$_config_dir")"
+# hardcoded path (_config_dir is aux_scripts/, BASE_DIR is its parent).
+# Assigned first and exported on its own line: `export X="$(cmd)"` would hide a
+# failure of cmd, because the exit status of that line is the one of `export`.
+BASE_DIR="$(dirname "$_config_dir")"
+export BASE_DIR
 
 # Directory layout under BASE_DIR
 export SOURCE_DIR="$BASE_DIR/source"       # cloned repositories
@@ -27,8 +30,10 @@ mkdir -p "$SOURCE_DIR" "$BUILD_DIR" "$INSTALL_DIR"
 # the sibling quda-build/ project (see ../../quda-build), produced by its own
 # build-quda.sh (must be QUDA_MPI=ON, QUDA_INTERFACE_QDP=ON). The QUDA autotuning
 # cache belongs to that library, not to quda_laph, so we reuse it rather than
-# creating a separate one.
-export QUDA_BASE_DIR="$(dirname "$BASE_DIR")/quda-build"
+# creating a separate one. (Assigned, then exported, for the same reason as
+# BASE_DIR above.)
+QUDA_BASE_DIR="$(dirname "$BASE_DIR")/quda-build"
+export QUDA_BASE_DIR
 export QUDA_INSTALL_DIR="$QUDA_BASE_DIR/install/quda"
 export QUDA_RESOURCE_DIR="$QUDA_BASE_DIR/quda_resources"
 

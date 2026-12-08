@@ -13,15 +13,16 @@ module load HDF5
 module load FlexiBLAS
 module list
 
-QUDA=quda
-
 ## COMPILE ENV
 export GPU_ARCH=sm_80                                        # target GPU architecture (A100)
 export CC=mpicc
 export CXX=mpicxx
 export CMAKE=cmake
 export CMAKE_EXTRA_FLAGS="-DCMAKE_EXPORT_COMPILE_COMMANDS=1"
-export CMAKE_MAKE_FLAGS="--parallel $(nproc)"
+# Assigned, then exported: `export X="$(nproc)"` would hide a failure of nproc
+# (the exit status of that line would be the one of `export`).
+CMAKE_MAKE_FLAGS="--parallel $(nproc)"
+export CMAKE_MAKE_FLAGS
 
 ## RUNTIME ENV
 export QUDA_RESOURCE_PATH="$RESOURCE_DIR"  # autotuning cache; must exist before QUDA runs

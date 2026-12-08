@@ -149,6 +149,9 @@ if $interactive; then
     menu_labels+=("local copy (specify path + build layout)")
 
     echo "Select a build option:"
+    # `select` needs a variable name, but the choice is read from $REPLY (the
+    # number typed), so `opt` itself is never used: hence the directive.
+    # shellcheck disable=SC2034
     select opt in "${menu_labels[@]}"; do
         idx=$((REPLY - 1))
         (( idx >= 0 && idx < ${#menu_labels[@]} )) || continue
@@ -380,7 +383,7 @@ case "$branch" in
         laph_blas_lib="$(dirname "$CBLAS_LIB")"
 
         laph_cmake_args=(
-            -DPARALLEL_BUILD=$parallel_build
+            -DPARALLEL_BUILD="$parallel_build"
             -DBLAS_LIB="$laph_blas_lib"
             -DBLAS_INC="$laph_blas_inc"
             # tests/CMakeLists.txt and the QudaLaph static lib never link
@@ -545,16 +548,24 @@ cmake_args=(
 )
 
 log_compile_section "Commands"
-run_logged $CMAKE "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
+# CMAKE_EXTRA_FLAGS and CMAKE_MAKE_FLAGS (setup_env.sh) each hold several flags in
+# one string ("--parallel 128"), so they are left unquoted on purpose: the shell
+# splits them at spaces into separate arguments (docs/Configuring-the-build-scripts.md).
+# The directives tell shellcheck (SC2086, "double quote to prevent word
+# splitting") that this splitting is intended.
+# shellcheck disable=SC2086
+run_logged "$CMAKE" "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
 
 if (( ${#laph_build_targets[@]} > 0 )); then
     target_flags=()
     for t in "${laph_build_targets[@]}"; do
         target_flags+=(--target "$t")
     done
-    run_logged $CMAKE --build . "${target_flags[@]}" $CMAKE_MAKE_FLAGS
+    # shellcheck disable=SC2086
+    run_logged "$CMAKE" --build . "${target_flags[@]}" $CMAKE_MAKE_FLAGS
 else
-    run_logged $CMAKE --build . $CMAKE_MAKE_FLAGS
+    # shellcheck disable=SC2086
+    run_logged "$CMAKE" --build . $CMAKE_MAKE_FLAGS
 fi
 
 if [[ "$laph_install_mode" == manual ]]; then
@@ -569,7 +580,7 @@ if [[ "$laph_install_mode" == manual ]]; then
         run_logged cp "tests/$t" "$INSTALL_DIR/$PKG/bin/tests/"
     done
 else
-    run_logged $CMAKE --install .
+    run_logged "$CMAKE" --install .
 fi
 popd > /dev/null
 

@@ -13,8 +13,11 @@ _config_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)"
 
 # Root directory for everything QUDA-related; kept in sync with our own
 # location so the whole tree stays relocatable instead of relying on a
-# hardcoded path (_config_dir is aux_scripts/, BASE_DIR is its parent)
-export BASE_DIR="$(dirname "$_config_dir")"
+# hardcoded path (_config_dir is aux_scripts/, BASE_DIR is its parent).
+# Assigned first and exported on its own line: `export X="$(cmd)"` would hide a
+# failure of cmd, because the exit status of that line is the one of `export`.
+BASE_DIR="$(dirname "$_config_dir")"
+export BASE_DIR
 
 # Directory layout under BASE_DIR
 export SOURCE_DIR="$BASE_DIR/source"       # cloned repositories

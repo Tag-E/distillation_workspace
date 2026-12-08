@@ -618,7 +618,7 @@ class WrongTypesTest(unittest.TestCase):
         for fragment in fragments:
             self.assertIn(fragment, message)
 
-    # --- jobs (DIS-Q23) ---------------------------------------------------------------------------------------
+    # --- jobs -------------------------------------------------------------------------------------------------
 
     def test_jobs_must_be_a_list(self):
         # A mapping of jobs (keyed by name, without the "-" of a list), a single job type written as a string,
@@ -639,7 +639,7 @@ class WrongTypesTest(unittest.TestCase):
                     config, "jobs[1] must be a mapping of the job's keys", "(e.g. '- type: perams')", f"got {value!r}"
                 )
 
-    # --- the computation_set of a perams task (DIS-Q24) -------------------------------------------------------
+    # --- the computation_set of a perams task -----------------------------------------------------------------
 
     def test_perams_computation_set_must_be_a_mapping(self):
         # A number used to raise TypeError ("argument of type 'int' is not iterable"); a string or a list gave a
@@ -662,7 +662,7 @@ class WrongTypesTest(unittest.TestCase):
                     f"{YAML_PATH}: {PERAMS_TASK_LABEL}.computation_set: 'computations' must be a non-empty list",
                 )
 
-    # --- inverter.mg_preconditioner (DIS-Q22) -----------------------------------------------------------------
+    # --- inverter.mg_preconditioner ---------------------------------------------------------------------------
 
     def test_mg_preconditioner_must_be_a_mapping(self):
         # A number used to raise TypeError at `"num_levels" not in mg`.
