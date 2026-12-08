@@ -95,3 +95,9 @@ with `--repo-path` and the layout `develop` (see
 [Building a private branch that adds tasks](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#building-a-private-branch-that-adds-tasks)).
 The branch `gen-peramb` of the fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), which adds the
 generalized perambulators, is such a branch: it has the layout `develop`.
+
+Since commit `a6775f1`, the sources of `gen-peramb` are sorted into one folder per tier, `source/tier1_infrastructure/`
+to `source/tier6_tasks/` (see the [source layout](https://github.com/Tag-E/quda_laph/wiki#source-layout) in the
+fork's wiki). The build scripts do not need to know the folders: `source/CMakeLists.txt` is still the project root
+and lists every `.cc` file with its folder, and the two things `build-quda-laph.sh` looks for in it,
+`set(CMAKE_CXX_STANDARD 17)` and the option `GENPERAMB_CONTRACT`, did not change.

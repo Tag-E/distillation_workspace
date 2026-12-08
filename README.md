@@ -208,6 +208,8 @@ The generalized perambulators (`gen_perams` jobs), the saved LapH eigenvalues an
 the branch `gen-peramb` of [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), a fork of quda_laph by the author
 of this repository that keeps the full history of the original. It is built from a local clone; see
 [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#the-fork-with-the-generalized-perambulators).
+The fork's own [wiki](https://github.com/Tag-E/quda_laph/wiki) documents quda_laph itself, starting with the layout
+of its sources.
 
 ## Contributing and security
 

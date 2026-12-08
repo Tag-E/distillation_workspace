@@ -161,10 +161,14 @@ already exist or to the explicit `target_sources` list in `source/CMakeLists.txt
 generalized-perambulator branch does both: it puts most of its code in `perambulator_handler.cc` and
 `task_quark_perambulators.cc`, and adds new files to that list: `gen_perambulator_kernels.cc` since commit `5bec64d`
 (the momenta of the current), and `gen_perambulator_gpu.cc` since commit `305cc6c` (the contraction on the GPU).
-CMake picks the files up from the list. Their library calls are the BLAS routine `cblas_zgemm`, from the FlexiBLAS
-that the build already links (`-DCBLAS_LIB`, `-DCBLAS_INC` in `build-quda-laph.sh`), and, since commit `305cc6c`,
-cuBLAS and OpenMP, which that commit's own `CMakeLists.txt` links. The one addition the build scripts make for that
-commit is the flag `-DGENPERAMB_CONTRACT`, which chooses between the CPU and the GPU contraction (see
+CMake picks the files up from the list. Since commit `a6775f1`, which sorted the sources into one folder per tier,
+the list names each file with its folder: `task_quark_perambulators.cc` is in `source/tier6_tasks/`, the other
+three in `source/tier5_handlers/` (see
+[quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches#adding-a-branch)).
+The library calls of these files are the BLAS routine `cblas_zgemm`, from the FlexiBLAS that the build already links
+(`-DCBLAS_LIB`, `-DCBLAS_INC` in `build-quda-laph.sh`), and, since commit `305cc6c`, cuBLAS and OpenMP, which that
+commit's own `CMakeLists.txt` links. The one addition the build scripts make for that commit is the flag
+`-DGENPERAMB_CONTRACT`, which chooses between the CPU and the GPU contraction (see
 [Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph#the-contraction-of-the-generalized-perambulators)).
 
 QUDA does not need rebuilding either: that branch calls the same QUDA functions as the existing perambulator

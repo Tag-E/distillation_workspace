@@ -21,6 +21,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | find out what a message means | [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting) |
 | change a generated file or the yaml validation | [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) and [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
 | support another cluster or GPU | [Configuring the build scripts](https://github.com/Tag-E/distillation_workspace/wiki/Configuring-the-build-scripts) |
+| read about quda_laph itself, e.g. the layout of its sources | the [wiki of the fork Tag-E/quda_laph](https://github.com/Tag-E/quda_laph/wiki) |
 
 ## Pages
 

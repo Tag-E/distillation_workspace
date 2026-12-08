@@ -127,9 +127,9 @@ def insertion_momentum_list(max_momentum_squared: int) -> list:
     Since quda_laph commit 5bec64d, LAPH_GENER_PERAMBULATORS projects the inserted current onto every integer
     three-momentum n = (nx, ny, nz) with nx^2 + ny^2 + nz^2 <= q^2max (the momentum is q = 2 pi n / L, the phase
     exp(-i q.x)), and stores all of them in each record, momentum index iq first. This is a port of quda_laph's
-    insertionMomentumList() (source/gen_perambulator_kernels.cc): every n of the cube [-nmax, nmax]^3, nmax =
-    floor(sqrt(q^2max)), inside the sphere n^2 <= q^2max, sorted by n^2 and then lexicographically by (nx, ny, nz)
-    with signed components (Momentum::operator<). So iq = 0 is always (0, 0, 0), and q^2max = 1 gives
+    insertionMomentumList() (source/tier5_handlers/gen_perambulator_kernels.cc): every n of the cube [-nmax, nmax]^3,
+    nmax = floor(sqrt(q^2max)), inside the sphere n^2 <= q^2max, sorted by n^2 and then lexicographically by
+    (nx, ny, nz) with signed components (Momentum::operator<). So iq = 0 is always (0, 0, 0), and q^2max = 1 gives
     (0,0,0), (-1,0,0), (0,-1,0), (0,0,-1), (0,0,1), (0,1,0), (1,0,0). The number of momenta N_q is 1, 7, 19, 27, 33,
     57, 81 for q^2max = 0, 1, ..., 6.
 
