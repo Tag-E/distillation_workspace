@@ -126,11 +126,13 @@ task. `--genperamb-contract HOST` builds the CPU version instead, for one build:
   contraction on the GPU with cuBLAS` (or `… on the host with CBLAS`); and the quda_laph log of a `gen_perams` job
   says `Generalized perambulator contraction on the GPU with cuBLAS (rank 0: device …)` or `… on the host CPU (host
   CBLAS zgemm)`, followed by a `Host threading:` line with the number of OpenMP threads.
-- **The GPU version still has to be checked on the cluster.** quda_laph's `doc_gen_per_gpu.pdf` (section 6.2)
-  lists it as still to do: build with `HOST` and with `CUBLAS`, run the same small job in
-  [testing mode](The-run_details-yaml.md#testing-mode) with each, and compare the generalized perambulators. They
-  should agree to about $`{10^{-12}}`$, not bit by bit, since the order of the sums differs. There is only one
-  install directory, so keep the output of the first build's job before building the other.
+- **The GPU results still have to be compared with the CPU ones.** The `CUBLAS` build runs on JURECA: the revision
+  of 8 December 2026 of quda_laph's `doc_gen_per_gpu.pdf` reports a much shorter contraction and a higher GPU usage
+  than with `HOST`. Its section 6.2 still lists the check of the numbers as to do: build with `HOST` and with
+  `CUBLAS`, run the same small job in [testing mode](The-run_details-yaml.md#testing-mode) with each, and compare the
+  generalized perambulators. They should agree to about $`{10^{-12}}`$, not bit by bit, since the order of the sums
+  differs. There is only one install directory, so keep the output of the first build's job before building the
+  other.
 
 ## Directory layout
 

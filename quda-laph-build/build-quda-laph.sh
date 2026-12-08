@@ -476,9 +476,12 @@ fi
 # (generalized-perambulator branch) added the cache option GENPERAMB_CONTRACT
 # to source/CMakeLists.txt:
 #   HOST   (quda_laph's default) - host CBLAS zgemm on the CPU;
-#   CUBLAS - cuBLAS on the GPU: defines USE_CUBLAS_CONTRACTION, compiles
-#            gen_perambulator_gpu.cc, and links CUDA::cublas,
-#            CUDA::cudart_static and CUDA::cuda_driver. These targets already
+#   CUBLAS - cuBLAS on the GPU: defines USE_CUBLAS_CONTRACTION, which turns
+#            on the GPU code of gen_perambulator_gpu.cc (the file is always
+#            compiled, but its whole body is inside #ifdef
+#            USE_CUBLAS_CONTRACTION, so HOST builds compile it empty), and
+#            links CUDA::cublas, CUDA::cudart_static and
+#            CUDA::cuda_driver. These targets already
 #            exist after the project's find_package(QUDA), because QUDA's CMake
 #            package runs find_dependency(CUDAToolkit), so no module or flag
 #            beyond -DGENPERAMB_CONTRACT is needed.
