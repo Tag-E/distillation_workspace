@@ -248,6 +248,7 @@ class Recorded:
     malformed: int = 0
 
     def count(self, status: str) -> int:
+        """Return how many of the appended rows have the status `status` ("new", "replaced" or "existing")."""
         return sum(1 for row in self.rows if row["status"] == status)
 
     def summary(self) -> str:

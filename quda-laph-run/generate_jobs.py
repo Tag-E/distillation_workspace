@@ -88,15 +88,15 @@ Production runs record nothing. The record never stops a generation: if it canno
 import argparse
 import getpass
 import os
+import shlex
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-# NoReturn: the type annotation of a function that never returns, since it always exits (fail()).
-from typing import NoReturn
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# A problem of the yaml found here (not by schema.validate_config()) stops the script through schema._fail(), the
+# exit of every yaml check: one line "<yaml>: <message>" on stderr and exit status 1, the same for all of them.
 from scripts import devel_data, h5_manifest, path_policy, production_data, render, repo_paths, schema
 
 HERE = Path(__file__).resolve().parent
@@ -148,12 +148,6 @@ def parse_args():
         ),
     )
     return p.parse_args()
-
-
-def fail(yaml_path: Path, message: str) -> NoReturn:
-    """Print "<yaml_path>: <message>" to stderr and exit with status 1, like the yaml checks of scripts/schema.py."""
-    print(f"{yaml_path}: {message}", file=sys.stderr)
-    sys.exit(1)
 
 
 # The job files whose existence means that a job was generated (or even run) before, in the order the overwrite
@@ -247,7 +241,7 @@ def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
               "<LaphEigenvaluesFileName>)")  # fmt: skip
         return True
     if config["paths"]["production"]:
-        fail(
+        schema._fail(
             yaml_path,
             "paths.production is true, but this quda_laph build cannot save the LapH eigenvalues "
             f"(<LaphEigenvaluesFileName> is not in {quda_exec}): production jobs must save them. Rebuild quda_laph "
@@ -308,14 +302,14 @@ def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
         "wiki/Build-variant-detection.md#the-momentum-probe"
     )
     if config["paths"]["production"]:
-        fail(
+        schema._fail(
             yaml_path,
             "paths.production is true, but this quda_laph build cannot project the generalized perambulators onto "
             f"the momenta of the current {hint}",
         )
     for where, value in values:
         if value > 0:
-            fail(
+            schema._fail(
                 yaml_path,
                 f"{where}.computation_set.insertion_momentum_squared_max is {value}, but this quda_laph build ignores "
                 f"it and would compute zero momentum only {hint}",
@@ -538,8 +532,8 @@ def main():
     memory; record a development run (paths.production false) in devel_data/devel_data.log; then create the
     folders, write the files, link them from jobs/<name>_timestamp<timestamp>/, close the record, and print how to
     submit the jobs. A dry run stops before recording, creating or writing anything. Every refusal prints its reason
-    on stderr and exits with status 1 (the yaml's problems through fail() and schema.py's checks, which name the
-    yaml; the quda_laph build's through scripts/repo_paths.py).
+    on stderr and exits with status 1 (the yaml's problems through schema._fail(), the one exit of every yaml
+    check, which names the yaml; the quda_laph build's through scripts/repo_paths.py).
     """
     # The moment of generation, which fills every {date} and {timestamp} of the yaml's paths. Taken once, first
     # thing, so that every job of the batch gets the same value.
@@ -617,7 +611,7 @@ def main():
                 production_log=str(production_log),
             )  # fmt: skip
         except h5_manifest.H5ManifestError as err:
-            fail(yaml_path, f"{err} - see wiki/H5-conversion.md")
+            schema._fail(yaml_path, f"{err} - see wiki/H5-conversion.md")
     if converting:
         count, total = h5_manifest.total_output_bytes(list(manifests.values()))
         print(f"H5 conversion: on - {count} HDF5 file(s) of about {total / 1e9:.2f} GB in total for this batch")
@@ -644,7 +638,7 @@ def main():
     collisions = path_policy.colliding_job_files(resolved_jobs)
     if collisions:
         listing = "".join(f"\n  - {path}, used by: {', '.join(users)}" for path, users in collisions)
-        fail(
+        schema._fail(
             yaml_path,
             f"{len(collisions)} job file(s) would be shared by several jobs or files:{listing}\n"
             "Put {cfg} and {job} into the job files' paths of `paths` (as their defaults do).",
@@ -656,7 +650,7 @@ def main():
     h5_collisions = h5_manifest.colliding_outputs(list(manifests.values()))
     if h5_collisions:
         listing = "".join(f"\n  - {path}, from: {'; '.join(users)}" for path, users in h5_collisions)
-        fail(
+        schema._fail(
             yaml_path,
             f"{len(h5_collisions)} HDF5 file(s) would be written from different binary files:{listing}\n"
             "Put {cfg}, {tsrc}, {tsnk} (or {job}) into the HDF5 paths of `paths`, or use the same file list for "
@@ -669,7 +663,7 @@ def main():
     missing = path_policy.missing_gauge_configs(resolved_jobs)
     if missing:
         listing = "".join(f"\n  - {path}" for path in missing)
-        fail(
+        schema._fail(
             yaml_path,
             f"paths.gauge_config_file: {len(missing)} gauge configuration(s) do not exist:{listing}\n"
             "Fix paths.gauge_config_file or the config numbers (paths.cfg/cfg_range, --cfg/--cfg-range).",
@@ -691,7 +685,7 @@ def main():
     # Render every file into memory first: a template error (e.g. a value the XML cannot hold) then stops the
     # script before it has created any folder or written any job - and --dry-run checks the rendering too.
     rendered = []  # (name, job_dir, [GeneratedFile, ...]) per job
-    for cfg, job, name, resolved_job in resolved:
+    for cfg, _, name, resolved_job in resolved:
         # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
@@ -706,7 +700,7 @@ def main():
     try:
         to_create = path_policy.directories_to_create(resolved_jobs)
     except path_policy.PathPolicyError as err:
-        fail(yaml_path, str(err))
+        schema._fail(yaml_path, str(err))
     for label, folder in path_policy.missing_read_dirs(resolved_jobs, set(to_create)):
         print(
             f"Warning: {label} reads from {folder}, which does not exist (no job of this yaml writes there) - "
@@ -737,7 +731,7 @@ def main():
     try:
         path_policy.create_directories(to_create)
     except path_policy.PathPolicyError as err:
-        fail(yaml_path, str(err))
+        schema._fail(yaml_path, str(err))
     for folder in to_create:
         print(f"Created folder {folder}")
 
@@ -760,9 +754,13 @@ def main():
         cfg_options = f" --cfg {args.cfg}"
     elif args.cfg_range:
         cfg_options = " --cfg-range " + " ".join(str(value) for value in args.cfg_range)
+    # The command is meant to be copied into a shell, so the yaml path is written as ONE shell word: shlex.quote()
+    # puts it in single quotes when it holds a space, parentheses, $ or the like, and leaves a plain path as it is
+    # (the same quoting as the shell_quote filter of the templates, scripts/render.py). The config numbers (integers)
+    # and the timestamp (digits and "_") never need it.
     print(
         "\nOr submit all of them at once with:\n"
-        f"  fyn run run_jobs.py --yaml {yaml_path}{cfg_options} --timestamp {clock['timestamp']}"
+        f"  fyn run run_jobs.py --yaml {shlex.quote(str(yaml_path))}{cfg_options} --timestamp {clock['timestamp']}"
     )
 
 

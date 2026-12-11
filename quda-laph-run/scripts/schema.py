@@ -484,8 +484,9 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
       - each path on its own (path_policy.check_field()): a non-empty string, with only known placeholders, used
         where they make sense; the home folder absolute;
       - paths.gauge_config_file contains the literal text {cfg} (a gauge configuration per config number);
-      - the values of {account}, {userid}, {ensemble_name} and {job}, when a path uses them (the default job
-        files use {ensemble_name} and {job}), are plain folder names (path_policy.check_component_values());
+      - the values of {account}, {userid}, {ensemble_name}, {flavor} and {job}, when a path uses them (the
+        default job files use {ensemble_name} and {job}, the default HDF5 output paths {ensemble_name} and
+        {flavor}), are plain folder names (path_policy.check_component_values());
       - paths.slurm_out_file (or its default) can be written into #SBATCH --output (path_policy.check_job_files());
       - with paths.production true, the production layout and job types (path_policy.check_production()).
     The first problem is reported through _fail(), like every other check of this module. The six job-file keys

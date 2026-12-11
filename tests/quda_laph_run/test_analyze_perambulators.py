@@ -16,7 +16,8 @@ What is tested
     the two halves; gamma_5 is the one of quda_laph's Dirac-Pauli basis;
   - the gamma_5-hermiticity checks: synthetic data that obey it pass (at equal times and across files), data with a
     gamma_4 left in (the convention bug the check is there for) fail, missing records (NaN) skip a check and are
-    flagged; the files are paired per family (same header) and source time, each with the next one;
+    flagged, NaN that are not missing records (attribute n_missing_records) are flagged as inconsistent; the files
+    are paired per family (same header) and source time, each with the next one;
   - the command line: --h5-dir (generalized perambulators and eigenvectors skipped, the PDFs named after the
     attribute slurm_job_id or --jobid), --manifest (missing required and absent optional files), --jobid (the run
     log and its "Manifest   :" line), the run-log summary, and the exit statuses 0, 1 and 2;
@@ -42,6 +43,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Optional
 
 # This file is tests/quda_laph_run/test_analyze_perambulators.py: the root of the repository is two levels up, and the
 # code under test is in quda-laph-run/ at that root.
@@ -94,9 +96,18 @@ def header(tsrc: int, flavor: str = "ud", bc: str = "antiperiodic", smearing: in
     )
 
 
-def write_peram(path: Path, tsrc: int, peram, jobid: str = "4242", **header_args) -> Path:
-    """Write a perambulator HDF5 file as scripts/h5_convert.py does: /peram (T, Nev, Nev, 4, 4) and its attributes."""
+def write_peram(path: Path, tsrc: int, peram, jobid: str = "4242", n_missing_records: Optional[int] = None,
+                **header_args) -> Path:  # fmt: skip
+    """Write a perambulator HDF5 file as scripts/h5_convert.py does: /peram (T, Nev, Nev, 4, 4) and its attributes.
+
+    `n_missing_records` is the attribute of that name. None: counted as the converter counts it, so that every NaN of
+    `peram` belongs to a missing record. A record is the vector over the sink eigenvector n (axis 1) for one
+    (sink time, source eigenvector, sink spin, source spin): a record is missing when that vector is NaN. Give a
+    number to write a file whose NaN are NOT all missing records (e.g. 0 for NaN inside the data on file).
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    if n_missing_records is None:
+        n_missing_records = int(np.isnan(peram).any(axis=1).sum()) if peram is not None else 0
     with h5py.File(path, "w") as handle:
         handle.create_dataset("peram", data=peram)
         handle.attrs["src_time"] = tsrc
@@ -104,9 +115,8 @@ def write_peram(path: Path, tsrc: int, peram, jobid: str = "4242", **header_args
         handle.attrs["cfg"] = 1
         handle.attrs["slurm_job_id"] = jobid
         handle.attrs["header_xml"] = header(tsrc, **header_args)
-        missing = int(np.isnan(peram).any(axis=(1, 2, 3, 4)).sum()) if peram is not None else 0
-        handle.attrs["n_missing_records"] = missing
-        handle.attrs["complete"] = missing == 0
+        handle.attrs["n_missing_records"] = n_missing_records
+        handle.attrs["complete"] = n_missing_records == 0
     return path
 
 
@@ -280,12 +290,49 @@ class ChecksTest(TempFolderTest):
                                             write_peram(self.tmp / "p3.h5", 3, partial)])  # fmt: skip
         peram = files[1]
         self.assertIsNone(peram.equal_time)  # the slice tau(3, 3) has NaN: nothing to compare
+        # 16 records are missing, one per (sink spin, source spin), each leaving its NEV numbers NaN: every NaN is a
+        # missing record, so the file is consistent.
+        self.assertEqual(peram.n_missing_records, 4 * 4)
         self.assertEqual(peram.nan_entries, NEV * 4 * 4)
+        self.assertIsNone(ap.nan_mismatch(peram))
         # C(3) is the sum without the missing numbers: smaller than the full one, but no NaN.
         self.assertLess(peram.correlator[3], correlator_shape(3, 3))
         self.assertTrue(np.isfinite(peram.correlator).all())
         (problem,) = ap.problems_of(peram, ap.DEFAULT_TOLERANCE)
-        self.assertIn("partial sum", problem)
+        self.assertEqual(problem, f"{NEV * 4 * 4} NaN entries (records not on file): C(t) is a partial sum")
+
+    def test_nan_that_are_not_missing_records_are_flagged(self):
+        # A missing record leaves exactly NEV NaN numbers, so a file with any other NaN count than
+        # n_missing_records * NEV is inconsistent. More NaN: NaN inside a record that is on file (e.g. an inversion
+        # that broke down), which C(t) would otherwise skip without a word.
+        lattice = SyntheticLattice()
+        broken = lattice.perambulator(3)
+        broken[5, 0, 1, 2, 3] = np.nan  # one number of a record on file
+        (peram,) = self.analyse_without_plots([write_peram(self.tmp / "p3.h5", 3, broken, n_missing_records=0)])
+        self.assertEqual((peram.nan_entries, peram.n_missing_records), (1, 0))
+        (problem,) = ap.problems_of(peram, ap.DEFAULT_TOLERANCE)
+        self.assertEqual(problem, f"1 NaN entries, but the 0 records not on file account for 0 ({NEV} each): NaN in "
+                                  "the data on file; C(t) is a partial sum")  # fmt: skip
+        # Fewer NaN: records counted as missing hold numbers. C(t) is complete, so no "partial sum".
+        (peram,) = self.analyse_without_plots([write_peram(self.tmp / "p3.h5", 3, lattice.perambulator(3),
+                                                           n_missing_records=2)])  # fmt: skip
+        (problem,) = ap.problems_of(peram, ap.DEFAULT_TOLERANCE)
+        self.assertEqual(problem, f"0 NaN entries, but the 2 records not on file account for {2 * NEV} ({NEV} each): "
+                                  "records counted as missing hold numbers")  # fmt: skip
+
+    def test_a_file_without_n_missing_records_is_not_compared(self):
+        # Without the attribute there is nothing to compare the NaN with: they are reported as before, as records
+        # not on file, and never as an inconsistency (a default of 0 would blame every NaN on the data).
+        partial = SyntheticLattice().perambulator(3)
+        partial[3, :, 1] = np.nan
+        path = write_peram(self.tmp / "p3.h5", 3, partial)
+        with h5py.File(path, "a") as handle:  # "a": open for changing
+            del handle.attrs["n_missing_records"]
+        (peram,) = self.analyse_without_plots([path])
+        self.assertIsNone(peram.n_missing_records)
+        self.assertIsNone(ap.nan_mismatch(peram))
+        (problem,) = ap.problems_of(peram, ap.DEFAULT_TOLERANCE)
+        self.assertEqual(problem, f"{NEV * 4 * 4} NaN entries (records not on file): C(t) is a partial sum")
 
     def test_files_are_paired_within_their_family_only(self):
         def fake(tsrc, group, path="p"):
@@ -450,6 +497,15 @@ class CommandLineTest(TempFolderTest):
         self.assertEqual(status, ap.EXIT_PROBLEMS)
         self.assertIn("equal-time gamma5 check failed", stdout)
         self.assert_pdf("4242_perambulator_ud_tsrc3.pdf")  # still drawn: the plot shows what is wrong
+
+    def test_nan_in_the_data_on_file_is_exit_status_1(self):
+        broken = SyntheticLattice().perambulator(3)
+        broken[5, 0, 1, 2, 3] = np.nan  # in a record on file: the converter found every record
+        write_peram(self.p3, 3, broken, n_missing_records=0)
+        status, stdout, _ = self.main("--h5-dir", str(self.data))
+        self.assertEqual(status, ap.EXIT_PROBLEMS)
+        self.assertIn("NaN in the data on file", stdout)
+        self.assert_pdf("4242_perambulator_ud_tsrc3.pdf")  # drawn, with the inconsistency in its text box
 
     def test_nothing_to_analyse(self):
         empty = self.tmp / "empty"

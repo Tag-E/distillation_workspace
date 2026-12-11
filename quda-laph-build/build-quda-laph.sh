@@ -25,6 +25,10 @@ PKG=quda_laph
 # so init_compile_log can still log the original invocation verbatim.
 ORIGINAL_ARGV=("$@")
 
+# Print the help text (-h/--help): every option, with the defaults that
+# versions.sh and setup_env.sh set (sourced by config.sh above, which is why
+# even --help needs the cluster's modules). Also printed to stderr after an
+# unknown option.
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
@@ -72,6 +76,10 @@ check_genperamb_contract() {
     esac
 }
 
+# Print the allow-list of aux_scripts/versions.sh (--list): the known remotes
+# (name -> URL) and the allow-listed branches, each with its registered
+# known-good commit, if any (what --commit known-good builds: "stable" in the
+# -i menu).
 list_versions() {
     echo "Allow-listed remotes:"
     for r in "${!QUDA_LAPH_REMOTES[@]}"; do
@@ -326,7 +334,7 @@ fi
 #     QudaBLASParam by value; the installed QUDA's blasGEMMQuda wants a
 #     QudaBLASParam* (a real, isolated source bug in this one test file, no
 #     other call site in the tree - verified). Also skipped rather than
-#     patched, per your call: less to maintain than a source patch, at the
+#     patched, by design: less to maintain than a source patch, at the
 #     cost of this one test binary.
 #   - TestMesonContract and TestBaryonContract call cblas_zdotu, the
 #     non-standard, function-return-style OpenBLAS extension (not the

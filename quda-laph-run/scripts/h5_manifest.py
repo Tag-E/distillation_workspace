@@ -111,7 +111,10 @@ class H5ManifestError(ValueError):
 
 
 def unit_label(unit: dict) -> str:
-    """A short description of a unit for messages, e.g. "perambulators tsrc 12" or "gen_perambulators 0 -> 12"."""
+    """A short description of a unit for messages.
+
+    E.g. "perambulators tsrc 12", "gen_perambulators tsrc 0 tsnk 12", "eigenvalues".
+    """
     if unit["kind"] == KIND_PERAMBULATORS:
         return f"perambulators tsrc {unit['tsrc']}"
     if unit["kind"] == KIND_GEN_PERAMBULATORS:
@@ -247,13 +250,21 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
     ensemble = config["ensemble"]
 
     def output_of(kind: str, **times) -> str:
-        # The HDF5 path of the kind, with this unit's {tsrc}/{tsnk} filled in (format specs such as {tsrc:02d} are
-        # applied, as for {cfg}).
+        """Return the absolute HDF5 path of a unit of `kind`, with its `times` ({tsrc}, {tsnk}) filled in.
+
+        Format specs such as {tsrc:02d} are applied, as for {cfg}; a relative path is relative to the run directory.
+        """
         return _absolute(path_policy.substitute(resolved.h5_paths[H5_PATH_KEY[kind]], times), run_dir)
 
     units = {}  # (kind, stub, tsrc, tsnk) -> unit; dict keeps the first listing's order, sorted at the end
 
     def add(unit: dict) -> None:
+        """Add `unit` to `units`, or merge it into the unit already listed for the same files and times.
+
+        A unit is the same when its kind, stub, tsrc and tsnk are. Merged: required if either listing is, and, for
+        generalized perambulators, the union of the insertion times. Raises H5ManifestError if the two listings
+        of a generalized-perambulator pair differ in their Dirac matrices or their q^2max.
+        """
         key = (unit["kind"], unit["stub"], unit.get("tsrc"), unit.get("tsnk"))
         known = units.get(key)
         if known is None:

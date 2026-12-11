@@ -16,12 +16,13 @@ Both scripts list exactly what they will remove and ask `Continue? [y/N]`. Only 
 answer prints `Aborted.` and exits with status 1. They are safe to run again: paths that do not exist are
 skipped.
 
-`-y` or `--yes` as the **first** argument skips the question. The build scripts use it when you agree to
-rebuild over an existing build, so you rarely need it yourself, except to clean without a terminal (in a batch
-job, say). Other arguments are ignored, and there is no `--help`.
+`-y` or `--yes` skips the question. The build scripts use it when you agree to rebuild over an existing build, so
+you rarely need it yourself, except to clean without a terminal (in a batch job, say). `-h` or `--help` prints the
+help. Any other argument is refused with `Unknown option: …` and exit status 1.
 
-The clean scripts source the package's `config.sh` like the build scripts, so they also load the modules (and
-need the `module` command of the cluster).
+The clean scripts read their options first. Only then do they source the package's `config.sh`, as the build
+scripts do, which creates the build folders and loads the modules (and needs the `module` command of the cluster).
+So `--help` and a mistyped option work on any machine, and they create, load and remove nothing.
 
 ## Consequences to keep in mind
 

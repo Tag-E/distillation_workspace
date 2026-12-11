@@ -11,6 +11,9 @@ PKG=quda
 # so init_compile_log can still log the original invocation verbatim.
 ORIGINAL_ARGV=("$@")
 
+# Print the help text (-h/--help): every option, with the defaults that
+# versions.sh sets (sourced by config.sh above, which is why even --help needs
+# the cluster's modules). Also printed to stderr after an unknown option.
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
@@ -46,6 +49,10 @@ Usage: $(basename "$0") [options]
 EOF
 }
 
+# Print the allow-list of aux_scripts/versions.sh (--list): the known remotes
+# (name -> URL) and the allow-listed branches, each with its registered
+# known-good commit, if any (what --commit known-good builds: "stable" in the
+# -i menu).
 list_versions() {
     echo "Allow-listed remotes:"
     for r in "${!QUDA_REMOTES[@]}"; do

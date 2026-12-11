@@ -108,6 +108,15 @@ _run_log_update_copies() {
 }
 
 # Usage: init_run_log <run_logs_dir>
+# Start the compute-node part of this job's run log; called once, near the top of the job script
+# (slurm_job.sh.jinja). It finds the run log the submit script started for this job id (the newest
+# match of RUN_LOG_STUB, or of <run_logs_dir> for an old job without a stub), or, if there is none
+# (the job was submitted with sbatch directly), creates one with a header built from the RUN_LOG_*
+# variables. It then appends the runtime block (start time, nodes, user, quda_laph build), installs
+# the EXIT trap (finalize_run_log, which writes the Result block however the job ends) and the TERM
+# trap, and writes the copies in quda-laph-run/ (_run_log_update_copies). Sets the globals
+# RUN_LOG_FILE, RUN_LOG_START_EPOCH and RUN_LOG_COPIES_DIR (<run_logs_dir>, which it creates), which
+# finalize_run_log reads later.
 init_run_log() {
     local run_logs_dir=$1
     mkdir -p "$run_logs_dir"

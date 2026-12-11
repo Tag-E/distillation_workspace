@@ -118,6 +118,10 @@ with --tolerance (default 1e-4; real data gives about 1e-12 to 1e-10):
     and the file of source time t0 (its slice t1). These are two independent sets of inversions that must agree.
     Files are paired only if they belong together: same ensemble, config, quark action, smearing (the file headers,
     minus the source time and spin). Within such a group, each file is paired with the next source time.
+
+A record that is not on file is NaN in /peram: its C(t) is then a partial sum, which is reported. Since each missing
+record leaves exactly Nev NaN numbers, a file whose NaN count differs from n_missing_records * Nev (its attribute) is
+reported as inconsistent: NaN inside the data on file, e.g. from an inversion that broke down (nan_mismatch()).
 """
 
 import argparse
@@ -348,9 +352,12 @@ class PerambulatorFile:
     flavor: str
     boundary: str  # the fermion boundary condition in time, e.g. "antiperiodic", or "unknown"
     group: str  # files with the same group belong together (see group_key())
-    n_missing_records: int
+    # The attribute n_missing_records: how many records the converter did not find on file (None: the file does not
+    # say). Compared with nan_entries by nan_mismatch().
+    n_missing_records: Optional[int]
     correlator: Optional[np.ndarray] = None
-    nan_entries: int = 0  # numbers of /peram that are NaN (records not on file), counted while reading
+    # The numbers of /peram that are NaN, counted while reading: Nev of them for each record not on file.
+    nan_entries: int = 0
     slices: dict = field(default_factory=dict)  # sink time -> tau(t, t0), shape (Nev, Nev, 4, 4)
     equal_time: Optional[float] = None  # relative deviation of the equal-time check, None if not done
     cross: list = field(default_factory=list)  # (other file's source time, relative deviation or None)
@@ -413,7 +420,9 @@ def read_metadata(candidate: Candidate) -> Optional[PerambulatorFile]:
             flavor=flavor.group(1) if flavor else "?",
             boundary=bc.group(1).lower() if bc else "unknown",
             group=group_key(attrs),
-            n_missing_records=int(attrs.get("n_missing_records", 0)),
+            # None rather than 0 when the attribute is absent: a file that does not say how many records were
+            # missing must not be blamed for its NaN (nan_mismatch() skips the comparison then).
+            n_missing_records=int(attrs["n_missing_records"]) if "n_missing_records" in attrs else None,
         )
 
 
@@ -490,8 +499,12 @@ def effective_mass(correlator: np.ndarray, tsrc: int, periodic: bool) -> tuple:
     dt = np.arange(n_dt)
 
     def log_ratio(first: np.ndarray, second: np.ndarray) -> np.ndarray:
-        # C at the times `first`, divided by C at `second`; NaN where a time is outside the lattice (open
-        # boundaries) or C is not positive. np.where(cond, a, b) picks a where cond holds, else b.
+        """Return ln[C(first) / C(second)] entry by entry, for the arrays of sink times `first` and `second`.
+
+        NaN where a time is outside the lattice (open boundaries; with a periodic correlator the times wrap around
+        instead) or where the ratio is not a finite number (C zero, negative or NaN).
+        """
+        # np.where(cond, a, b) picks a where cond holds, else b.
         inside = (first >= 0) & (first < nt) & (second >= 0) & (second < nt)
         if periodic:
             first, second, inside = first % nt, second % nt, np.ones(n_dt, dtype=bool)  # % nt: wrap around
@@ -555,10 +568,36 @@ def check_passed(deviation: Optional[float], tolerance: float) -> Optional[bool]
     return None if deviation is None else deviation <= tolerance
 
 
+def nan_mismatch(peram: PerambulatorFile) -> Optional[str]:
+    """Return why the NaN of /peram are not just the records not on file, or None if they are (or it cannot be told).
+
+    scripts/h5_convert.py writes NaN + NaN j for each of the Nev numbers of a record that is not on file (a record is
+    the vector over the sink eigenvector n, for one sink time, source eigenvector, sink spin and source spin), and
+    counts those records in the attribute n_missing_records. A sound file therefore has exactly
+    n_missing_records * Nev NaN numbers. More of them are NaN inside records that are on file (e.g. from an inversion
+    that broke down), which C(t) would silently skip; fewer mean that records counted as missing hold numbers. Either
+    way the attribute does not describe the data. None also for a file without the attribute: nothing to compare.
+    Needs nan_entries, i.e. pion_correlator() must have read the file.
+    """
+    if peram.n_missing_records is None:
+        return None
+    expected = peram.n_missing_records * peram.nev
+    if peram.nan_entries == expected:
+        return None
+    what = "NaN in the data on file" if peram.nan_entries > expected else "records counted as missing hold numbers"
+    return (
+        f"{peram.nan_entries} NaN entries, but the {peram.n_missing_records} records not on file account for "
+        f"{expected} ({peram.nev} each): {what}"
+    )
+
+
 def problems_of(peram: PerambulatorFile, tolerance: float) -> list:
     """Return the problems of an analysed file, as short texts (empty: all fine)."""
     problems = []
-    if peram.nan_entries:
+    mismatch = nan_mismatch(peram)
+    if mismatch:
+        problems.append(mismatch + ("; C(t) is a partial sum" if peram.nan_entries else ""))
+    elif peram.nan_entries:
         problems.append(f"{peram.nan_entries} NaN entries (records not on file): C(t) is a partial sum")
     if check_passed(peram.equal_time, tolerance) is False:
         problems.append(f"equal-time gamma5 check failed ({peram.equal_time:.1e})")
@@ -646,12 +685,22 @@ def plot_correlator(peram: PerambulatorFile, pdf_path: Path, tolerance: float) -
 
     # Bottom: the facts and the checks, as text in an empty panel (axis("off") hides its frame and ticks).
     box.axis("off")
+    # The NaN line: the records not on file, or - when the NaN are not just those (nan_mismatch()) - the mismatch.
+    if nan_mismatch(peram):
+        expected = peram.n_missing_records * peram.nev
+        nan_line = (
+            f"NaN numbers: {peram.nan_entries}, but {peram.n_missing_records} records not on file account for "
+            f"{expected} - INCONSISTENT" + (", C(t) is only a PARTIAL sum" if peram.nan_entries else "")
+        )
+    elif peram.nan_entries:
+        nan_line = f"records not on file (NaN): {peram.nan_entries} numbers - C(t) is only a PARTIAL sum"
+    else:
+        nan_line = "records not on file (NaN): none"
     lines = [
         f"file: {peram.path.name}",
         f"fermion time boundary condition: {peram.boundary}"
         + ("" if peram.boundary in PERIODIC_BCS else " (correlator taken as periodic)" if peram.periodic else ""),
-        "records not on file (NaN): "
-        + ("none" if not peram.nan_entries else f"{peram.nan_entries} numbers - C(t) is only a PARTIAL sum"),
+        nan_line,
         f"gamma5-hermiticity, relative deviation (tolerance {tolerance:.0e}):",
         "  "
         + _check_text(f"tau({tsrc},{tsrc}) vs g5 tau({tsrc},{tsrc})^dag g5 (equal times)", peram.equal_time, tolerance),

@@ -42,7 +42,7 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 | `quda-build/`, `quda-laph-build/` | one package each: `build-*.sh`, `clean-*.sh`, and `aux_scripts/` with `config.sh` (directory layout), `setup_env.sh` (modules, compilers, CMake flags) and `versions.sh` (allow-listed remotes, branches, known-good commits) |
 | `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `convert_to_h5.py`, `analyze_perambulators.py` and `clean_devel_data.py`; their modules in `scripts/`; the templates of every generated file in `jinja_templates/`; `run_details/example.yaml` |
 | `wiki/` | the documentation: the pages of the GitHub wiki |
-| `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`, and `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/` |
+| `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`; `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/`; `tests/quda_build/` and `tests/quda_laph_build/` for the options of the clean scripts (the build scripts themselves are not tested) |
 | root | `run_checks.sh`, `setup_test_venv.sh`, `requirements-dev.txt`, `pytest.ini`, `ruff.toml`, `CITATION.cff`, and `.github/` (workflows, contributing guide, security policy, templates) |
 
 - `.gitignore` starts with `/*` and then lists what is tracked. A new top-level file or folder, or a new kind of

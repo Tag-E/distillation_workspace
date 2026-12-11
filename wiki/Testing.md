@@ -15,13 +15,16 @@ The tests are plain Python `unittest`:
 | Tests | What they check |
 | --- | --- |
 | `tests/quda_laph_run/` | `quda-laph-run/`: the generated files, the yaml validation, the rules about paths, the run logs, the probes of the quda_laph build and the HDF5 conversion |
+| `tests/quda_build/`, `tests/quda_laph_build/` | the options of the clean scripts `clean-quda.sh` and `clean-quda-laph.sh` |
 | `tests/test_wiki.py` | these documentation pages, and the references to them in the code |
 
 A package's tests are in a sub-folder of `tests/` named like the package, with `_` in place of `-`, since Python
-cannot import a name with `-` in it: `tests/quda_laph_run/` for `quda-laph-run/`. The build scripts,
-`quda-build/` and `quda-laph-build/`, have no tests, since they need the cluster, its modules and its GPUs; the
-[linter of the bash scripts](#shellcheck) reads their code. A package that gets tests gets its own sub-folder, with
-an empty `__init__.py` (see `tests/quda_laph_run/__init__.py` for why it is needed).
+cannot import a name with `-` in it: `tests/quda_laph_run/` for `quda-laph-run/`. The build scripts of
+`quda-build/` and `quda-laph-build/` have no tests, since they need the cluster, its modules and its GPUs; the
+[linter of the bash scripts](#shellcheck) reads their code. Only the option parsing of their clean scripts is tested
+(see [The tests of the clean scripts](#the-tests-of-the-clean-scripts)): it runs before anything of the cluster is
+loaded. A package that gets tests gets its own sub-folder, with an empty `__init__.py` (see
+`tests/quda_laph_run/__init__.py` for why it is needed).
 
 ## The test venv
 
@@ -226,7 +229,8 @@ The rules about paths of `scripts/path_policy.py` (see
   or a refusal in production), and the momenta of the current (printed with their number, written into the XML
   and the manifest; with a build from before commit `5bec64d`, a refusal for q²max > 0 and in production, and a
   warning at zero momentum). A generated submit script is then run for real, with a stand-in for `sbatch`, and
-  the run log and its two links are checked. The record of [development runs](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data): what a run records
+  the run log and its two links are checked. The `run_jobs.py` command printed at the end quotes a yaml path with
+  a space and parentheses as one shell word. The record of [development runs](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data): what a run records
   (and a dry run or a production run does not), two runs within one second, and a whole cycle of two generations,
   a real submission and `clean_devel_data.py`, first for the older generation alone, then for all;
 - guards: no template fills in placeholders itself, every string with a placeholder in the fixtures and in
@@ -333,7 +337,8 @@ that obeys $`{\gamma_5}`$-hermiticity exactly and has a known correlator (a cosh
   the two halves of a cosh agree; the $`{\gamma_5}`$ of the analysis is quda_laph's (Dirac-Pauli, from its
   $`{\gamma_\mu}`$);
 - the checks: correct data pass at equal times and across files, a $`{\gamma_4}`$ left in fails both, missing
-  records skip a check and are flagged; files are paired within their family only;
+  records skip a check and are flagged, and NaN that are not missing records (more or fewer than
+  `n_missing_records` × $`{N_\mathrm{ev}}`$) are flagged as inconsistent; files are paired within their family only;
 - the command line: `--h5-dir`, `--manifest` (missing and optional files) and `--jobid` (through a run log), the
   names of the PDFs, the summary in the run log, the exit statuses;
 - `scripts/peram_analysis.sh` with a fake `module` and `python3`: not requested, ok, problems, failures, skipped
@@ -362,6 +367,16 @@ deleted:
 - the deletion: everything recorded and logged, a job that appears in the queue half-way, a folder that can only be
   deleted in part, a refused path; and the command line: `--list`, `--dry-run`, the selections, the questions of
   the interactive mode, and the refusal when the queue cannot be checked.
+
+## The tests of the clean scripts
+
+`tests/quda_build/test_clean_quda.py` and `tests/quda_laph_build/test_clean_quda_laph.py` test the options of
+[the clean scripts](https://github.com/Tag-E/distillation_workspace/wiki/Cleaning-up): `-h` and `--help` print the help and exit with status 0, and any other
+argument (a typo of `--yes`, a bare word, a wrong option after `-y`) is refused with exit status 1 before the list
+of what would be removed. The scripts delete the build folders, so a test never runs one where it lives. It copies
+the script alone into a temporary folder and runs the copy, with no answer on its input. With no
+`aux_scripts/config.sh` next to the copy, a script that got past its options would stop there, so nothing outside
+the temporary folder can be touched. They need only bash. The clean-up itself needs the cluster and is not tested.
 
 ## Linters
 

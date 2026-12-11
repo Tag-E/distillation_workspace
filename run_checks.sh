@@ -7,7 +7,8 @@
 # is therefore the only step.
 #
 # The checks (all four by default, in this order):
-#   - tests        every test of tests/, with pytest (tests/test_wiki.py and tests/quda_laph_run/)
+#   - tests        every test of tests/, with pytest (tests/test_wiki.py, and one sub-folder per package with
+#                  tests: tests/quda_laph_run/, tests/quda_build/, tests/quda_laph_build/)
 #   - ruff         the linter of the Python code: `ruff check` (its rules are in ruff.toml)
 #   - format       whether the Python code is laid out as `ruff format` would write it (changes nothing)
 #   - shellcheck   the linter of the bash scripts, on every *.sh file under version control
@@ -48,6 +49,7 @@ usage() {
     awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"
 }
 
+# Print "run_checks.sh: error: <message>" (all arguments, joined by spaces) to stderr and exit with status 1.
 die() {
     echo "run_checks.sh: error: $*" >&2
     exit 1

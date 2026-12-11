@@ -1147,6 +1147,20 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertFalse((self.tmp / "most_recent_run_log.log").is_symlink())
         self.assertEqual((self.tmp / "most_recent_run_log.log").read_text(), second.read_text())
 
+    def test_the_printed_run_jobs_command_quotes_the_yaml_path(self):
+        # The run_jobs.py command printed at the end is meant to be copied into a shell. A yaml path with a space and
+        # parentheses must come out as ONE shell word (shlex.quote()): split as a shell splits it (shlex.split()), the
+        # line gives the path back unchanged.
+        yaml_path = self.tmp / "my run (1).yaml"
+        yaml_path.write_text(yaml.safe_dump(self.config()))
+        stdout, stderr, status = self.run_main(yaml_path, "--cfg", "2000")
+        self.assertIsNone(status, stderr)
+        (line,) = [line for line in stdout.splitlines() if line.startswith("  fyn run run_jobs.py")]
+        self.assertEqual(line, f"  fyn run run_jobs.py --yaml {shlex.quote(str(yaml_path))} --cfg 2000 "
+                               "--timestamp 20260101_123045")  # fmt: skip
+        self.assertEqual(shlex.split(line), ["fyn", "run", "run_jobs.py", "--yaml", str(yaml_path), "--cfg", "2000",
+                                             "--timestamp", "20260101_123045"])  # fmt: skip
+
     def devel_records(self) -> list:
         """Return the records of the ledger devel_data/devel_data.log in the temporary folder (see run_main())."""
         records, warnings = devel_data.read_records(self.tmp)

@@ -567,6 +567,7 @@ def plan_generation(*, run_package_dir: Path, timestamp: str, yaml_path: Path, h
     untracked = {}  # reason -> [paths], for the warnings at the end
 
     def record(kind: str, **fields) -> dict:
+        """Return a record of this generation: make_record() with its id, timestamp and time, `kind` and `fields`."""
         return make_record(generation, timestamp, kind, now, **fields)
 
     if production_relation(real(homefolder)) in ("at", "inside"):
@@ -597,6 +598,11 @@ def plan_generation(*, run_package_dir: Path, timestamp: str, yaml_path: Path, h
             del roots[root]
 
     def untracked_reason(path: str, is_root: bool) -> Optional[str]:
+        """Return why `path` must not be recorded (the text of the warning), or None if it may be.
+
+        No path at, inside or above this yaml's production home folder; and no root (`is_root`) that is the user's
+        home folder or above it, or fewer than 3 levels below / (see the rules in the docstring above).
+        """
         relation = production_relation(path, [production_home])
         if relation is not None:
             return f"{relation} a production home folder"
@@ -847,6 +853,12 @@ def discover_submissions(entries: dict, run_package_dir: Path) -> None:
     copies = {}
 
     def assign(run_log: str, text: str, job_id: str) -> None:
+        """Give the run log at `run_log` (its content `text`, of the job `job_id`) to every job it belongs to.
+
+        A job owns the run log when the log lies in the folder of the job's run-log stub, its name is the stub's name
+        followed by "_time_<ts>_jobid_<id>.log", and its text names the job's SLURM script and {timestamp}
+        (run_log_matches()). The owners are collected in `owners`, each (entry, job, job id) once.
+        """
         folder, name = os.path.split(run_log)
         for entry, job, prefix, slurm_script in by_stub_dir.get(folder, []):
             if not name.startswith(prefix) or not RUN_LOG_TAIL_RE.fullmatch(name[len(prefix) :]):
@@ -1024,6 +1036,7 @@ class DeletionPlan:
     outputs: list
 
     def of_action(self, action: str) -> list:
+        """Return the decisions whose action is `action` (e.g. "delete", "kept"; see Decision), in plan order."""
         return [decision for decision in self.decisions if decision.action == action]
 
     def kept_users(self) -> list:
@@ -1144,6 +1157,12 @@ def measure(path: str, uid: Optional[int] = None) -> Measure:
     seen_inodes = set()
 
     def look(entry_path: str, info: os.stat_result) -> None:
+        """Add one entry, `entry_path` with its os.lstat() result `info`, to `result`.
+
+        An entry of another user is counted as foreign (the first FOREIGN_SHOWN are listed); the newest modification
+        time is kept. Every entry but a folder counts as a file; the size of a regular file or a link is added once
+        per inode, so that a file with several hard links adds its size only once.
+        """
         if info.st_uid != uid:
             result.foreign_count += 1
             if len(result.foreign) < FOREIGN_SHOWN:
@@ -1169,6 +1188,7 @@ def measure(path: str, uid: Optional[int] = None) -> Measure:
         result.error = f"cannot list it: {err.strerror or err}"
 
     def on_error(err: OSError) -> None:
+        """The error handler of os.walk(): keep the first folder that cannot be listed in result.error; walk on."""
         result.error = result.error or f"cannot list {err.filename}: {err.strerror or err}"
 
     for folder, folder_names, file_names in os.walk(path, followlinks=False, onerror=on_error):
@@ -1350,6 +1370,10 @@ def remove(path: str, is_folder: bool) -> list:
         return errors
 
     def handle(_function, failed_path, exc) -> None:
+        """The error handler of shutil.rmtree(): note that `failed_path` could not be deleted, and let rmtree go on.
+
+        `_function` is the os function that failed (unused). An entry that is already gone is not a failure.
+        """
         # onexc passes the exception, onerror the tuple of sys.exc_info(): (type, value, traceback).
         err = exc if isinstance(exc, BaseException) else exc[1]
         if not isinstance(err, FileNotFoundError):  # something already gone is not a failure
@@ -1371,6 +1395,10 @@ class DeletionLog:
     """
 
     def __init__(self, run_package_dir: Path, now: Optional[datetime] = None):
+        """Create the log file in devel_data/deletion_logs/ of `run_package_dir`, and keep it open for writing.
+
+        Its name holds `now` (default: the current time); if a log of that name exists, "_2", "_3", ... is added.
+        """
         now = now or datetime.now()
         folder = deletion_logs_dir(run_package_dir)
         folder.mkdir(parents=True, exist_ok=True)
@@ -1388,6 +1416,7 @@ class DeletionLog:
         self.counts = {}
 
     def write(self, line: str = "") -> None:
+        """Append `line` (default: an empty line) to the log, flushed to disk at once."""
         self.handle.write(line + "\n")
         self.handle.flush()
 
@@ -1405,6 +1434,7 @@ class DeletionLog:
         self.write(line + (f"  ({note})" if note else ""))
 
     def close(self) -> None:
+        """Close the log file."""
         self.handle.close()
 
 
@@ -1520,6 +1550,10 @@ def execute(plan: DeletionPlan, entries: dict, run_package_dir: Path, *, measure
     log.write("-" * 70)
 
     def record(decision: Decision, status: str) -> None:
+        """Mark the target of `decision` as done in the ledger, with `status` (KIND_DELETED or KIND_GONE).
+
+        One record for every selected generation the target concerns (deletion_records()), naming this run's log.
+        """
         append_records(run_package_dir, deletion_records(plan, decision, status, log.path.name, entries))
 
     def settle(decision: Decision) -> None:
@@ -1538,6 +1572,12 @@ def execute(plan: DeletionPlan, entries: dict, run_package_dir: Path, *, measure
             handle(decision)
 
     def handle(decision: Decision) -> None:
+        """Delete the target of `decision`, unless check_target() refuses it; log the outcome, record what is done.
+
+        A target no longer on disk is logged as gone (and recorded) or unreachable (not recorded). A refused target
+        and one that could be deleted only in part are logged and not recorded, so they stay in the list. A deleted
+        target is logged with its size and recorded.
+        """
         target = decision.target
         label = owners_label(target, entries)
         if not os.path.lexists(target.path):

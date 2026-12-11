@@ -283,6 +283,11 @@ class HeaderScan:
     """
 
     def __init__(self, stub: str, file_id: str):
+        """List the files of `stub` (stub_files()) and read the header of each, once.
+
+        A file with the file ID `file_id` goes into `files`; one with another file ID is skipped; one whose prefix
+        or XML header cannot be read goes into `unreadable`, with the reason.
+        """
         self.stub = stub
         self.files = []  # (path, header root element, IOMapHeader)
         self.unreadable = []  # (path, message)
@@ -309,9 +314,11 @@ class Scanner:
     """Cache of HeaderScan objects: each stub's folder is listed and its headers read only once per plan."""
 
     def __init__(self):
+        """Start with an empty cache, (stub, file ID) -> HeaderScan."""
         self._scans = {}
 
     def scan(self, stub: str, file_id: str) -> HeaderScan:
+        """Return the HeaderScan of the files of `stub` with the file ID `file_id`, reading them on the first call."""
         key = (stub, file_id)
         if key not in self._scans:
             self._scans[key] = HeaderScan(stub, file_id)
@@ -1124,6 +1131,11 @@ class FillWorker:
     """
 
     def __init__(self, plan_data: dict):
+        """Prepare a worker for `plan_data` (the plan of the plan phase): its units by id, and no file open yet.
+
+        The input files, their decoded record maps and the temporary HDF5 files are opened on first use and kept;
+        close() closes them.
+        """
         self.units = {unit["id"]: unit for unit in plan_data["units"]}
         self._inputs = {}  # path -> (fd, IOMapFile)
         self._coordinates = {}  # (unit id, path) -> (lead, plane, k, a, positions)
@@ -1809,12 +1821,21 @@ def orchestrate(
     phases = {"started": started_wall.strftime("%Y-%m-%d %H:%M:%S"), "launcher": description, "rerun": rerun}
 
     def timed(name: str, command: list) -> int:
+        """Run one phase, `command`, as a new process and wait for it; return its exit code.
+
+        Its wall-clock time is added to phases[name], the timings that are written into the work directory below.
+        """
         begin = time.monotonic()
         code = subprocess.run(command).returncode
         phases[name] = phases.get(name, 0.0) + time.monotonic() - begin
         return code
 
     def give_up(message: str) -> int:
+        """Report a conversion that stopped before finalize could write its summary; return EXIT_ERROR.
+
+        The report is a short summary with status FAILED, `message` and the command that runs the conversion again
+        (`rerun`), on stderr and appended to the job's run log. The binary files are never changed by a conversion.
+        """
         text = (f"\n--- H5 conversion (wiki/H5-conversion.md) ---\nStatus     : FAILED - {message}; the binary files "
                 f"are untouched\nRerun      : {rerun}\n")  # fmt: skip
         print(text, end="", file=sys.stderr, flush=True)

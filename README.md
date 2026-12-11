@@ -141,6 +141,8 @@ distillation_workspace/
 │   # development only (tests and checks, never needed on the cluster; see wiki/Testing.md):
 ├── tests/                     # the tests, laid out like the repository
 │   ├── test_wiki.py           # checks of the wiki pages: links, sections, sidebar, paths, options, formulas
+│   ├── quda_build/            # the tests of quda-build/: the options of clean-quda.sh
+│   ├── quda_laph_build/       # the tests of quda-laph-build/: the options of clean-quda-laph.sh
 │   └── quda_laph_run/         # the tests of quda-laph-run/: fixture yamls + golden outputs of every
 │                              # template, the yaml validation, the rules about paths, the run logs,
 │                              # the build probes and the HDF5 conversion

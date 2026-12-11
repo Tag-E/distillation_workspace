@@ -102,9 +102,11 @@ class Sizes:
     parallel file system, for a folder of many files) and kept by path."""
 
     def __init__(self):
+        """Start with nothing measured: `cache` maps a path to its devel_data.Measure."""
         self.cache = {}
 
     def of(self, path: str) -> devel_data.Measure:
+        """Return the size, file count and foreign entries of `path` (devel_data.measure()), measured on first use."""
         if path not in self.cache:
             self.cache[path] = devel_data.measure(path)
         return self.cache[path]

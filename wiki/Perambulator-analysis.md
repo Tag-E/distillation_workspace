@@ -181,7 +181,10 @@ spin or eigenvector indices or a wrong time slice. The relative deviation $`{\lV
 
 A file whose records are not all on file (NaN, see the attribute `n_missing_records`) is still plotted, but its
 $`{C(t)}`$ is then only a partial sum, which the plot and the summary say; a check that would need a missing record
-is not done.
+is not done. A missing record leaves exactly $`{N_\mathrm{ev}}`$ NaN numbers (its vector over the sink eigenvector),
+so a file with any other number of NaN than `n_missing_records` × $`{N_\mathrm{ev}}`$ is reported as inconsistent:
+more NaN are NaN inside records that are on file (e.g. from an inversion that broke down), fewer mean that records
+counted as missing hold numbers. A file without the attribute is not compared.
 
 ## How it runs inside a job
 
