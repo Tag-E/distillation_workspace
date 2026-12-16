@@ -15,7 +15,7 @@ The `quda-laph-run/` job tools use the executable it installs,
 1. **Sets up the environment.** It sources `quda-laph-build/aux_scripts/config.sh`, which defines the directory
    layout, points at the QUDA install (`quda-build/install/quda`) and at QUDA's autotuning cache
    (`quda-build/quda_resources/`, created if missing), and sources
-   - `aux_scripts/setup_env.sh`: `module --force purge`, the same modules as for QUDA except `Ruby`, the
+   - `aux_scripts/setup_env.sh`: `module --force purge`, the same modules as for QUDA, the
      compilers, `ARCH=PARALLEL` (an MPI build), `HOSTCBLAS=OPENBLAS`, `GENPERAMB_CONTRACT=CUBLAS` (see
      [below](#the-contraction-of-the-generalized-perambulators)), the CUDA toolkit root (`GPUTOOLKIT_DIR`, from
      `CUDA_HOME`, `CUDA_ROOT` or `EBROOTCUDA`) and the BLAS library (`CBLAS_LIB`, `CBLAS_INC`, from the FlexiBLAS

@@ -173,8 +173,8 @@ of these are generated and git-ignored.
 ## Requirements
 
 - Access to **JURECA** with the `Stages/2026` module environment. The scripts load their own toolchain
-  (`GCC/14.3.0`, `CMake`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`, `HDF5`, `FlexiBLAS`, and `Ruby` for QUDA), so
-  nothing needs to be loaded by hand.
+  (`GCC/14.3.0`, `CMake`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`, `HDF5` and `FlexiBLAS`), so nothing needs to be
+  loaded by hand.
 - **NVIDIA A100 GPUs** (`sm_80`). `quda-build/aux_scripts/setup_env.sh` is the place to change the architecture
   for another GPU generation.
 - Network access to GitHub from the build node, or local copies of the sources (`--repo-path`).

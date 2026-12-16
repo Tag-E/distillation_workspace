@@ -7,9 +7,8 @@ explains it in detail.
   scripts load their own toolchain with `module`, so nothing has to be loaded by hand. They start with
   `module --force purge`, so modules you loaded yourself are not used by the build (your own shell is not
   affected: the scripts run in their own process).
-  - QUDA is built with `Stages/2026 GCC/14.3.0`, `CMake`, `Ruby/3.4.7`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`,
-    `HDF5` and `FlexiBLAS`.
-  - quda_laph is built, and its jobs run, with the same modules except `Ruby`.
+  - QUDA and quda_laph are built, and the jobs run, with `Stages/2026 GCC/14.3.0`, `CMake`, `CUDA`, `OpenMPI`,
+    `MPI-settings/CUDA`, `HDF5` and `FlexiBLAS`.
 - **NVIDIA A100 GPUs** (`sm_80`). The architecture is set in `quda-build/aux_scripts/setup_env.sh`, the place to
   change it for another GPU generation (see
   [Configuring the build scripts](https://github.com/Tag-E/distillation_workspace/wiki/Configuring-the-build-scripts#targeting-another-gpu)).

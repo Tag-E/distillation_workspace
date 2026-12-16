@@ -11,8 +11,7 @@ the build scripts themselves never need editing for day-to-day use.
 ## `setup_env.sh`: modules, compilers and flags
 
 Both packages start from a clean module state, `module --force purge`, then load `Stages/2026 GCC/14.3.0`,
-`CMake`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`, `HDF5` and `FlexiBLAS` (and `Ruby/3.4.7` for QUDA), and print
-`module list`. Then they export:
+`CMake`, `CUDA`, `OpenMPI`, `MPI-settings/CUDA`, `HDF5` and `FlexiBLAS`, and print `module list`. Then they export:
 
 | Variable | QUDA | quda_laph | Meaning |
 | --- | --- | --- | --- |

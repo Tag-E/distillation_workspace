@@ -5,7 +5,9 @@
 module --force purge
 module load Stages/2026 GCC/14.3.0
 module load CMake
-module load Ruby/3.4.7
+# No Ruby: QUDA's CMake build does not use it. The only Ruby code of QUDA and
+# quda_laph was quda_laph's old build scripts (aux/build_quda*.rb), which these
+# scripts never ran and which quda_laph removed in its commit 330fc8d.
 module load CUDA
 module load OpenMPI
 module load MPI-settings/CUDA
