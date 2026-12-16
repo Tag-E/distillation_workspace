@@ -469,8 +469,11 @@ fi
 #
 # Other allow-listed branches (e.g. ccmake_compat) already hardcode 20
 # themselves, or don't hardcode a standard at all - either way there's
-# nothing to patch. Only bail out if a branch hardcodes some *other*
-# standard we don't recognize, since that would need this patch updated.
+# nothing to patch. So does the fork's gen-peramb branch since quda_laph
+# commit 5abd064 (its CMakeLists.txt has exactly set(CMAKE_CXX_STANDARD 20)),
+# whose build log therefore says "not needed". Only bail out if a branch
+# hardcodes some *other* standard we don't recognize, since that would need
+# this patch updated.
 CMAKELISTS="$cmake_src_dir/CMakeLists.txt"
 if grep -q 'set(CMAKE_CXX_STANDARD 17)' "$CMAKELISTS"; then
     sed -i 's/set(CMAKE_CXX_STANDARD 17)/set(CMAKE_CXX_STANDARD 20)/' "$CMAKELISTS"
@@ -563,6 +566,32 @@ log_compile_section "Commands"
 # splitting") that this splitting is intended.
 # shellcheck disable=SC2086
 run_logged "$CMAKE" "${cmake_args[@]}" $CMAKE_EXTRA_FLAGS
+
+# Whether this quda_laph can use the exponentiated clover term
+# (<ExponentialClover/>, exponential_clover: true in a run_details yaml).
+# Since quda_laph commit 94c6c4f, its configure step compiles a small test
+# program against QUDA's quda.h and defines HAVE_CLOVER_EXPONENTIAL if QUDA's
+# struct QudaInvertParam has the field clover_exponential: only a QUDA that
+# implements the term has it, upstream QUDA (build-quda.sh's default) does not.
+# CMake prints the answer in its configuration summary, but the build log never
+# holds CMake's output, so it is read here from the build folder's
+# CMakeCache.txt, where check_struct_has_member() keeps it as
+# "HAVE_CLOVER_EXPONENTIAL:INTERNAL=1" (found) or "...=" (not found). A source
+# without the check (older ones, the upstream branches) has no such line.
+# Logged before the compile, so that a failed build has it too. grep -m1
+# returns at most one line; "|| true" keeps a missing line from stopping the
+# script under set -e/pipefail.
+clover_cache_line=$(grep -m1 '^HAVE_CLOVER_EXPONENTIAL:INTERNAL=' "$BUILD_DIR/$PKG/CMakeCache.txt" || true)
+case "$clover_cache_line" in
+    "")
+        clover_status="not checked (source without the check: quda_laph before 94c6c4f, or upstream)" ;;
+    *=1)
+        clover_status="yes (QUDA's QudaInvertParam has clover_exponential)" ;;
+    *)
+        clover_status="no (QUDA without clover_exponential: jobs with exponential_clover: true are refused)" ;;
+esac
+log_compile "Exponential clover  : $clover_status"
+echo "Exponential clover = $clover_status"
 
 if (( ${#laph_build_targets[@]} > 0 )); then
     target_flags=()

@@ -17,7 +17,8 @@ Besides that, a build can register extra tasks that neither upstream branch has.
 `LAPH_GENER_PERAMBULATORS`, for [`gen_perams` jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). And a build can read extra tags:
 the ones these tools know are `<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`, which saves the LapH eigenvalues
 ([below](#the-eigenvalue-probe)), and `<InsertionMomentumSquaredMax>` of `LAPH_GENER_PERAMBULATORS`, which selects the
-momenta of the inserted current ([below](#the-momentum-probe)).
+momenta of the inserted current ([below](#the-momentum-probe)). Finally, a build can lack the exponentiated clover term
+of the yaml's `exponential_clover`, when QUDA lacks it ([below](#the-exponential-clover-probe)).
 
 ## Probing the binary
 
@@ -115,6 +116,33 @@ first.
 | no, a task asks for `insertion_momentum_squared_max` > 0 | refuses, before anything is written: the build would compute zero momentum only |
 | no, `paths.production: true` | refuses, before anything is written: production files must carry the momenta in their header (and production requires the key) |
 | no, otherwise | warns (`Warning: this quda_laph build cannot project the generalized perambulators onto momenta …`) and generates the jobs, which compute zero momentum only; a tag with 0 is ignored by such a build |
+
+### The exponential clover probe
+
+`exponential_clover: true` (see [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#ensemble)) needs a quda_laph built
+against a QUDA that implements the exponentiated clover term, which upstream QUDA does not (see
+[Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options#which-quda)). Since quda_laph commit `94c6c4f` (branch
+`gen-peramb`), quda_laph builds against a QUDA without it too, and then stops every perambulator task whose action has
+`<ExponentialClover/>` when the task sets up its solver: after the job's wait in the queue and its smearing tasks,
+with `<ExponentialClover> needs a QUDA with the exponentiated clover term …` in the job's `.log`.
+
+Only such a build contains that message, so this probe works the other way round from the others: finding it means
+the build cannot run the term. The message starts with `<ExponentialClover>`, as do two other messages that every
+build has, so the probe is not the start of the message but `needs a QUDA wit`, the first 16 bytes of the piece
+`needs a QUDA with the exponentiated clover term` from its middle. The message is about 200 bytes long, and the
+compiler keeps a literal that long in one piece (see [Why only 16 bytes](#why-only-16-bytes) for the short ones it
+does not). The piece occurs in no other version of quda_laph (checked with `git grep` on `gen-peramb`, on upstream's
+`develop` and `ccmake_compat`, and on the commit before `94c6c4f`). When the yaml has `exponential_clover: true` and
+a `perams` or `gen_perams` job, `generate_jobs.py` probes the binary, whatever the variant:
+
+| Found | `generate_jobs.py` |
+| --- | --- |
+| no | prints `Clover term: exponentiated (…)` and generates the jobs: the build has the term, or is older than `94c6c4f` (which only compiled against a QUDA with the term) |
+| yes | refuses, before anything is written, in production and in testing mode alike: the jobs could only fail |
+
+`checks` and `merge` jobs are never refused: they only read the headers of existing files, which such a build still
+can. The [build log](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph#the-exponentiated-clover-term) of quda_laph says the same at build
+time, in its line `Exponential clover  : …`.
 
 ## Overriding the detection
 

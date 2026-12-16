@@ -50,6 +50,12 @@ optional <InsertionMomentumSquaredMax> of <ComputationSet>. Older builds of the 
 and compute zero momentum only, which is what a yaml without the key asks for anyway. So this is not a
 layout probe that refuses every older build: generate_jobs.py asks supports_insertion_momenta() and
 refuses only a task that asks for momenta (and, in production, every gen_perams job).
+
+The exponential clover probe works the other way round: it looks for a literal that only a build WITHOUT a feature
+has. Since quda_laph commit 94c6c4f, quda_laph also builds against a QUDA that lacks the exponentiated clover term
+(upstream QUDA, which build-quda.sh builds by default). Such a build stops every perambulator task whose action has
+<ExponentialClover/>, at the start of the task, with an error message that is compiled into that build only.
+generate_jobs.py asks refuses_exponential_clover() and refuses those jobs before they wait in the queue.
 """
 
 import os
@@ -319,6 +325,43 @@ def supports_insertion_momenta(exec_path: Path) -> bool:
     so --variant does not change it.
     """
     return binary_contains(exec_path, INSERTION_MOMENTA_TAG)
+
+
+# A piece of the error message with which quda_laph stops a perambulator task (perams, gen_perams) whose action has
+# <ExponentialClover/>, when quda_laph was built against a QUDA without the exponentiated clover term:
+#   "<ExponentialClover> needs a QUDA with the exponentiated clover term (the field clover_exponential of
+#    QudaInvertParam), but this build of quda_laph uses a QUDA without it: see …" (a page of quda_laph's own wiki)
+# from quda_laph commit 94c6c4f ("Build against a QUDA without the exponentiated clover term"), in
+# QuarkActionInfo::setQudaInvertParam() of quark_action_info.cc.
+#   - quda_laph's CMake compiles a test program against QUDA's quda.h and defines HAVE_CLOVER_EXPONENTIAL when the
+#     struct QudaInvertParam has the field clover_exponential, i.e. for a QUDA that implements the term (upstream QUDA
+#     does not). The message sits in the #else branch, so it is in the binary only WITHOUT the term: its presence is
+#     the sign of a build that refuses <ExponentialClover/>. Its absence means a build with the term, or a build from
+#     before 94c6c4f (which has the term too, since from quda_laph e97e4e8 to 94c6c4f the source only compiled against
+#     a QUDA with the field; before e97e4e8 quda_laph ignored the tag).
+#   - Unlike the other probes, this one is not the start of the literal: the literal starts with "<ExponentialClover>",
+#     as do two other messages of quark_action_info.cc that every build has ("At most one <ExponentialClover> tag is
+#     allowed", "Invalid <ExponentialClover> value: ..."). binary_contains() searches for the first 16 bytes of the
+#     needle, "needs a QUDA wit", which lies in the middle of the literal. The 16-byte split that _literal_probe()
+#     describes concerns short literals copied with immediate stores; a literal of about 200 bytes, as this one, is
+#     copied from one piece in the read-only data (checked with GCC 15 at -O2 and -O3 on a copy of the call, and by
+#     the quda_laph session on host builds of the real sources: present without HAVE_CLOVER_EXPONENTIAL, absent with
+#     it). Should the compiler ever split it, the probe would only miss, and the job would stop at run time as before.
+#   - "needs a QUDA wit" occurs in no other version of quda_laph: checked with git grep on gen-peramb, on upstream's
+#     develop and ccmake_compat, on private-work (0d85cd0) and on 94c6c4f^, the commit before it.
+EXPONENTIAL_CLOVER_REFUSAL = "needs a QUDA with the exponentiated clover term"
+
+
+def refuses_exponential_clover(exec_path: Path) -> bool:
+    """Return True if the quda_laph binary at `exec_path` stops perambulator tasks that use <ExponentialClover/>.
+
+    That is a build of quda_laph commit 94c6c4f or later against a QUDA without the exponentiated clover term (e.g.
+    upstream QUDA): see EXPONENTIAL_CLOVER_REFUSAL for why the literal is a reliable sign, and why False also covers
+    older builds. Never exits: generate_jobs.py decides what to do with the answer (refuse the perams and gen_perams
+    jobs of an action with exponential_clover: true - see its exponential_clover_support()). Like the probes of
+    require_task_supported(), it does not depend on the schema variant, so --variant does not change it.
+    """
+    return binary_contains(exec_path, EXPONENTIAL_CLOVER_REFUSAL)
 
 
 def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:

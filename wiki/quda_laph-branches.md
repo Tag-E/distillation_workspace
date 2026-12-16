@@ -11,7 +11,7 @@ branch to its own CMake invocation. An unknown branch stops with a clear message
 | MPI | `ARCH=PARALLEL` (a string, `PARALLEL` or `SERIAL`) | `PARALLEL_BUILD=ON` (a boolean) |
 | BLAS library | `CBLAS_LIB`: the path of the `.so` file | `BLAS_LIB`: the *directory* of the library |
 | BLAS headers | `CBLAS_INC` | `BLAS_INC` |
-| C++ standard | hardcodes C++17, patched to C++20 (below) | not patched: no C++17 to change |
+| C++ standard | hardcodes C++17, patched to C++20 (below); the fork's `gen-peramb` sets C++20 itself (since commit `5abd064`) | not patched: no C++17 to change |
 | Built | everything | `quda_laph` and 6 test programs (below) |
 | Installed by | `cmake --install .` | the script itself (below) |
 | `LAPH_CHECK_PERAMBULATORS`, `LAPH_MERGE_PERAMBULATORS` | yes | no |
@@ -34,8 +34,9 @@ has selected the configuration of the branch, on every fresh build:
   build log says `bumped CMAKE_CXX_STANDARD 17 -> 20`;
 - if it sets some other standard and no `set(CMAKE_CXX_STANDARD 20)`, the script stops, since the patch would
   have to be updated for it;
-- otherwise (it already sets 20, or sets no standard at all), nothing is changed, and the log says the patch was
-  not needed. This is the case for `ccmake_compat`.
+- otherwise (it already sets 20, or sets no standard at all), nothing is changed, and the log says
+  `CMakeLists patch    : not needed (…)`. This is the case for `ccmake_compat`, and for the fork's `gen-peramb`
+  since its commit `5abd064`, whose `source/CMakeLists.txt` has exactly `set(CMAKE_CXX_STANDARD 20)`.
 
 Only the source copy in `quda-laph-build/source/` is changed, never your own checkout: `--repo-path` copies it
 first.
@@ -99,5 +100,8 @@ generalized perambulators, is such a branch: it has the layout `develop`.
 Since commit `a6775f1`, the sources of `gen-peramb` are sorted into one folder per tier, `source/tier1_infrastructure/`
 to `source/tier6_tasks/` (see the [source layout](https://github.com/Tag-E/quda_laph/wiki#source-layout) in the
 fork's wiki). The build scripts do not need to know the folders: `source/CMakeLists.txt` is still the project root
-and lists every `.cc` file with its folder, and the two things `build-quda-laph.sh` looks for in it,
-`set(CMAKE_CXX_STANDARD 17)` and the option `GENPERAMB_CONTRACT`, did not change.
+and lists every `.cc` file with its folder. Of the two things `build-quda-laph.sh` looks for in it, the option
+`GENPERAMB_CONTRACT` is still there, and since commit `5abd064` the file sets `set(CMAKE_CXX_STANDARD 20)` itself, so
+the [C++20 patch](#the-c20-patch) leaves it alone. The same commit made the file self-contained: every option keeps
+its name and meaning, and new defaults apply only to options that are not given, while `build-quda-laph.sh` gives
+them all. The fork's [Building](https://github.com/Tag-E/quda_laph/wiki/Building) page documents its CMake options.

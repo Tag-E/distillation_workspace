@@ -3,6 +3,9 @@ QUDA has two CMake options for how it stores the clover term, `QUDA_CLOVER_DYNAM
 because quda_laph's exponentiated clover term needs that, and because one of the other combinations gives a wrong
 clover term even for the linear action.
 
+The options are necessary for the exponentiated term, not sufficient: the term also needs a QUDA that implements
+it, which upstream QUDA does not ([below](#which-quda)).
+
 ## The options of `build-quda.sh`
 
 | Options | `QUDA_CLOVER_DYNAMIC` | `QUDA_CLOVER_RECONSTRUCT` | Linear clover term | Exponential clover term |
@@ -21,12 +24,28 @@ once before the build and once after it, and writes it into the
 linear clover term is affected too.
 
 The exponential term is selected per ensemble in the yaml, with `exponential_clover: true` in `ensemble.action`
-(see [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#ensemble)). It becomes `<ExponentialClover/>` in the XML, and
-`clover_exponential` in quda_laph's `QudaInvertParam`.
+(see [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#ensemble)). It becomes `<ExponentialClover/>` in the XML, which
+quda_laph passes on to QUDA as the field `clover_exponential` of QUDA's `QudaInvertParam`.
 
 **Neither problem below raises an error or a warning when the job runs.** The results are just wrong. Only pass
 `--clover-dynamic --clover-reconstruct` for builds that will exclusively run the linear clover term, and never
 `--clover-dynamic` alone.
+
+## Which QUDA
+
+The field `clover_exponential` exists only in a QUDA that implements the exponentiated clover term: a fork of QUDA,
+not public yet. **Upstream QUDA does not have it**: neither the commit of `develop` that `build-quda.sh` builds by
+default, nor `develop` itself (checked in December 2026). Build such a fork with `build-quda.sh --repo-path` (a local
+clone) or `--repo-url` (see
+[Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork)), with the default clover options of the table
+above, and then quda_laph against it.
+
+quda_laph (branch `gen-peramb` of the fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), from commit
+`94c6c4f` on) builds against either QUDA, and tells which one it has, in the build log
+(see [Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph#the-exponentiated-clover-term)). With a QUDA without the field, a
+job with `exponential_clover: true` would stop at the start of its perambulator task, so `generate_jobs.py` refuses
+it (see [the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe)). The fork's
+page [Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda) has more on the two QUDAs.
 
 ## Why reconstruct breaks the exponential term
 

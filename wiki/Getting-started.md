@@ -50,8 +50,9 @@ chmod +x quda-build/*.sh quda-laph-build/*.sh
 
 This fetches QUDA's `develop` branch at its known-good ("stable") pinned commit, configures it for JURECA's
 A100s, builds it, and installs it to `quda-build/install/quda`. The script can be run from any directory. If a
-previous build exists, it asks before removing it. The default build is the one quda_laph's exponential clover
-term needs (see [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options)).
+previous build exists, it asks before removing it. The default build has the clover options that quda_laph's
+exponential clover term needs, but upstream QUDA does not implement that term: for `exponential_clover: true`, build
+a QUDA that does, from its own repository (see [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options#which-quda)).
 
 [Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA) describes every step and every CMake flag;
 [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork) shows how to build something else.

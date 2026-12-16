@@ -69,6 +69,11 @@ later, probed from the binary). The script prints q^2max and the number of momen
 task with q^2max > 0 and in production, and otherwise gets a warning - see
 wiki/Build-variant-detection.md#the-momentum-probe.
 
+An action with exponential_clover: true needs a quda_laph built against a QUDA with the exponentiated clover term.
+A build against one without it (quda_laph commit 94c6c4f or later, e.g. with upstream QUDA, probed from the binary)
+would stop every perams and gen_perams job at the start of its perambulator task, so such jobs are refused - see
+wiki/Build-variant-detection.md#the-exponential-clover-probe.
+
 With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
 perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
 eigenvalues, perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the
@@ -320,6 +325,39 @@ def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
         "momentum only, as their yaml asks.",
         file=sys.stderr,
     )
+
+
+def exponential_clover_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
+    """Refuse the perambulator jobs of an exponential-clover action if the installed quda_laph cannot run them.
+
+    ensemble.action.exponential_clover: true writes <ExponentialClover/> into the action of every task, which asks QUDA
+    for the exponentiated clover term (its field clover_exponential of QudaInvertParam). Only a QUDA that implements
+    the term has that field, and upstream QUDA - what build-quda.sh builds by default - does not. Since quda_laph commit
+    94c6c4f, quda_laph builds against such a QUDA too, and then stops every perambulator task (perams, gen_perams)
+    whose action asks for the term, when the task sets up its solver: after the job's wait in the queue and its
+    smearing tasks. So the installed binary is probed (repo_paths.refuses_exponential_clover(), whatever --variant
+    says), and:
+      - exponential_clover false or left out, or no perams or gen_perams job in the yaml: nothing to check, no
+        message (checks and merge jobs only read the headers of existing files, which such a build still can);
+      - the build has the term (or is older than 94c6c4f, see repo_paths.EXPONENTIAL_CLOVER_REFUSAL): one line
+        saying the action uses the exponentiated term;
+      - it refuses the term: refused (exit), in production and in testing alike, since the jobs could only fail.
+    """
+    if not config["ensemble"]["action"].get("exponential_clover", False):
+        return
+    if not any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
+        return
+    if repo_paths.refuses_exponential_clover(quda_exec):
+        schema._fail(
+            yaml_path,
+            "ensemble.action.exponential_clover is true, but this quda_laph build uses a QUDA without the "
+            f"exponentiated clover term ('{repo_paths.EXPONENTIAL_CLOVER_REFUSAL}' is in {quda_exec}): its perams "
+            "and gen_perams jobs would stop when their perambulator task starts. Build QUDA from a version that has "
+            "the term (the field clover_exponential of QudaInvertParam), then rebuild quda_laph against it - see "
+            "wiki/Build-variant-detection.md#the-exponential-clover-probe",
+        )
+    print("Clover term: exponentiated (ensemble.action.exponential_clover; this quda_laph build does not refuse "
+          "<ExponentialClover/>)")  # fmt: skip
 
 
 def warn_testing_mode() -> None:
@@ -632,6 +670,9 @@ def main():
     # what the yaml asks for, and in production without such a build. After the task checks above, so that a build
     # without LAPH_GENER_PERAMBULATORS at all gets that message instead.
     momentum_support(config, yaml_path, quda_exec)
+    # The exponentiated clover term (quda_laph commit 94c6c4f): refused for a build against a QUDA without it, whose
+    # perambulator tasks would stop at their start.
+    exponential_clover_support(config, yaml_path, quda_exec)
 
     # Two jobs (or two files of one job) at the same path would overwrite each other - e.g. a job-file path of the
     # yaml without {cfg} or {job}. The defaults never collide.

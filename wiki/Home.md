@@ -66,8 +66,8 @@ These pages give the details: every option, every yaml key, what each script doe
 
 ### Reference
 
-- [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options): `QUDA_CLOVER_DYNAMIC`, `QUDA_CLOVER_RECONSTRUCT`
-  and the exponential clover term
+- [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options): `QUDA_CLOVER_DYNAMIC`, `QUDA_CLOVER_RECONSTRUCT`,
+  the exponential clover term, and the QUDA it needs
 - [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches): `develop` and `ccmake_compat`, the workarounds for the latter, and
   the layout of the fork's `gen-peramb`
 - [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting): error messages, their causes and their fixes, and known limitations

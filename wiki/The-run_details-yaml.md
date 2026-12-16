@@ -537,7 +537,7 @@ XML tag each key is written to.
 | `action.kappa` | `<Kappa>` | The hopping parameter. |
 | `action.clover_coeff` | `<clovCoeff>` | The clover coefficient (quda_laph's spelling of the tag). |
 | `action.fermion_time_bc` | `<TimeBC>`, and `<FermionTimeBC>` in the perambulator tasks | e.g. `antiperiodic` |
-| `action.exponential_clover` | `<ExponentialClover/>` | Optional, a boolean, default `false`. `true` selects the exponentiated Sheikholeslami-Wohlert clover term instead of the linear one. It needs a QUDA built with the default clover options, see [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options). |
+| `action.exponential_clover` | `<ExponentialClover/>` | Optional, a boolean, default `false`. `true` selects the exponentiated Sheikholeslami-Wohlert clover term instead of the linear one. It needs a QUDA that implements the term (upstream QUDA does not), built with the default clover options, and a quda_laph built against it: see [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options#which-quda). `generate_jobs.py` refuses `perams` and `gen_perams` jobs with `true` for a quda_laph built against a QUDA without the term ([the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe)). |
 | `eigensolver` | `<LaphEigenSolverInfo>` | Settings of the eigensolver that computes the LapH eigenvectors (below). Only required if the yaml has a `perams` or `gen_perams` job. |
 
 Floats are written with 12 significant digits, to match quda_laph's own precision (see

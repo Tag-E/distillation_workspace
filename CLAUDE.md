@@ -89,8 +89,8 @@ workspace re-implements these in bash and Python, from reading the C++:
 
 | What | Where |
 | --- | --- |
-| the build: the CMake layout (chosen by the branch name, `develop` or `ccmake_compat`), the patch of `set(CMAKE_CXX_STANDARD 17)` to 20, the `GENPERAMB_CONTRACT` option (found with grep), the manual install of `ccmake_compat` | `quda-laph-build/build-quda-laph.sh` |
-| the binary: its variant, tasks and tags, recognised by the first 16 bytes of literal strings (`LAPH_CHECK_PERAMBULATORS`, `PrintCoefficients`, `LaphEigenvaluesFileName`, `InsertionMomentumSquaredMax`, …) | `scripts/repo_paths.py` |
+| the build: the CMake layout (chosen by the branch name, `develop` or `ccmake_compat`), the patch of `set(CMAKE_CXX_STANDARD 17)` to 20 (upstream only: `gen-peramb` sets 20 itself since quda_laph 5abd064), the `GENPERAMB_CONTRACT` option (found with grep), `HAVE_CLOVER_EXPONENTIAL` read from `CMakeCache.txt` into the build log, the manual install of `ccmake_compat` | `quda-laph-build/build-quda-laph.sh` |
+| the binary: its variant, tasks and tags, recognised by the first 16 bytes of literal strings (`LAPH_CHECK_PERAMBULATORS`, `PrintCoefficients`, `LaphEigenvaluesFileName`, `InsertionMomentumSquaredMax`, …), and a build without the exponentiated clover term by a piece of its error message (`needs a QUDA with the exponentiated clover term`) | `scripts/repo_paths.py` |
 | the input: the tasks and tags of each job type, defaults and range checks, the Dirac-matrix indices (`DEFAULT_INSERTION_GAMMAS`), the momenta of the current, floats with 12 significant digits like quda_laph's `precision(12)` | `scripts/schema.py`, `jinja_templates/`, `scripts/render.py`, `scripts/h5_manifest.py` |
 | the output: the IOMap container, file IDs and record keys; the HDF5 conventions (quda_laph's trailing γ₄ removed, the eigenvalues also parsed from quda_laph's log) | `scripts/iomap.py`, `scripts/h5_convert.py` |
 

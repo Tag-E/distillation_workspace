@@ -38,10 +38,16 @@ The `quda-laph-run/` job tools use the executable it installs,
 7. **Selects the CMake configuration of the branch** (below). An unknown branch name stops the script here, with
    `No CMake configuration mapping known for branch '…'`.
 8. **Patches the C++ standard** if needed: `develop`'s `CMakeLists.txt` hardcodes C++17, but the QUDA headers it
-   includes need C++20 (see [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches#the-c20-patch)).
+   includes need C++20 (see [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches#the-c20-patch)). A source that already sets C++20, as the
+   fork's `gen-peramb` does since its commit `5abd064`, is left alone, and the build log says `not needed`.
 9. **Chooses the contraction of the generalized perambulators**: adds `-DGENPERAMB_CONTRACT=…` if the source has
    that option, see [below](#the-contraction-of-the-generalized-perambulators).
-10. **Configures, builds and installs.**
+10. **Configures, builds and installs.** After the configuration, the build log records whether quda_laph can use
+    the [exponentiated clover term](#the-exponentiated-clover-term). The fork's own configure step ends with a
+    summary, `quda_laph configuration:`, of what it chose (QUDA, `ARCH`, the CBLAS library, the GPU toolkit,
+    `GENPERAMB_CONTRACT`, the exponential clover term, OpenMP, the C++ standard, the build type); it is printed on
+    the terminal only, not into the build log. The fork's
+    [Building](https://github.com/Tag-E/quda_laph/wiki/Building) page documents its CMake options.
 
 ## Options
 
@@ -134,6 +140,26 @@ task. `--genperamb-contract HOST` builds the CPU version instead, for one build:
   generalized perambulators. They should agree to about $`{10^{-12}}`$, not bit by bit, since the order of the sums
   differs. There is only one install directory, so keep the output of the first build's job before building the
   other.
+
+## The exponentiated clover term
+
+`exponential_clover: true` in the yaml (see
+[The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#ensemble)) asks QUDA for the exponentiated clover term,
+through the field `clover_exponential` of QUDA's `QudaInvertParam`. Only a QUDA that implements the term has that
+field; upstream QUDA, which `build-quda.sh` builds by default, does not (see
+[Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options#which-quda)).
+
+- **Since commit `94c6c4f` of `gen-peramb`, quda_laph builds against either QUDA.** Its configure step compiles a
+  small test program against QUDA's `quda.h` and defines `HAVE_CLOVER_EXPONENTIAL` if the field is there. Without
+  it, everything works with the usual, linear clover term, but a perambulator task (`perams`, `gen_perams`) whose
+  action has `<ExponentialClover/>` stops when it sets up its solver. Before that commit (from `e97e4e8` on),
+  `gen-peramb` only compiled against a QUDA with the field.
+- **The build log says which one a build has**, in the line `Exponential clover  : …` of the section
+  `Commands`: `yes (QUDA's QudaInvertParam has clover_exponential)`, `no (…)`, or `not checked (…)` for a source
+  without the test (upstream's branches, and `gen-peramb` before `94c6c4f`). The script reads the answer of the test
+  from the build folder's `CMakeCache.txt`.
+- **`generate_jobs.py` refuses the jobs that would stop**: see
+  [the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe).
 
 ## Directory layout
 

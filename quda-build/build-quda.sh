@@ -46,6 +46,10 @@ Usage: $(basename "$0") [options]
                             explicitly.
   --list                    Show the allow-listed remotes/branches/known-good commits.
   -h, --help                Show this help.
+
+Upstream QUDA has no exponentiated clover term (no clover_exponential in its
+QudaInvertParam): for exponential_clover: true, build a QUDA that has it with
+--repo-path or --repo-url (see wiki/Clover-term-build-options.md#which-quda).
 EOF
 }
 

@@ -9,9 +9,10 @@ this order:
   3. "TestingMode" (quda_laph commit 5a27c74: the full set by default, subsets only in testing mode - the generated
      XML leaves out <InsertionGammas> and the insertion times, which older builds of the task reject).
 'perams' jobs need none of these: every build computes all eigenvectors by default and ignores <TestingMode>.
-Two more probes never refuse a job type by themselves; generate_jobs.py decides from their answer: the LapH eigenvalue
-tag of quda_laph commit 54bb727 (repo_paths.supports_laph_eigenvalues()) and the momentum tag of commit 5bec64d
-(repo_paths.supports_insertion_momenta()).
+Three more probes never refuse a job type by themselves; generate_jobs.py decides from their answer: the LapH eigenvalue
+tag of quda_laph commit 54bb727 (repo_paths.supports_laph_eigenvalues()), the momentum tag of commit 5bec64d
+(repo_paths.supports_insertion_momenta()), and the error message of commit 94c6c4f that only a build against a QUDA
+without the exponentiated clover term has (repo_paths.refuses_exponential_clover()).
 
 No real build is needed: the tests write small fake "binaries" that hold the probed literals the way an optimized
 build stores them (only the first 16 bytes of a long literal are guaranteed to be in one piece, see
@@ -205,6 +206,62 @@ class MomentumProbeTest(unittest.TestCase):
         # A build before 5bec64d still runs gen_perams jobs (at zero momentum): require_task_supported() must not
         # refuse it - generate_jobs.momentum_support() decides, from what the yaml asks for.
         binary = self.fake_binary(TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE)
+        with contextlib.redirect_stderr(io.StringIO()):
+            repo_paths.require_task_supported("develop", "gen_perams", binary)  # no SystemExit
+
+
+# The error message with which a build of quda_laph commit 94c6c4f against a QUDA without the exponentiated clover term
+# stops a perambulator task whose action has <ExponentialClover/>. About 200 bytes, so stored in one piece; the probe
+# is a piece from its middle (see repo_paths.EXPONENTIAL_CLOVER_REFUSAL).
+EXPONENTIAL_CLOVER_MESSAGE = (
+    b"<ExponentialClover> needs a QUDA with the exponentiated clover term (the field clover_exponential of "
+    b"QudaInvertParam), but this build of quda_laph uses a QUDA without it: see "  # + a page of quda_laph's wiki
+)
+# The two messages about the tag that every build since quda_laph e97e4e8 has, with or without the term.
+EXPONENTIAL_CLOVER_TAG_MESSAGES = (
+    b"At most one <ExponentialClover> tag is allowed",
+    b"Invalid <ExponentialClover> value: must be empty, true or false",
+)
+
+
+class ExponentialCloverProbeTest(unittest.TestCase):
+    """refuses_exponential_clover() on fake binaries with and without the error message of quda_laph 94c6c4f."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    fake_binary = LayoutProbeTest.fake_binary  # as in EigenvalueProbeTest
+
+    def test_the_probe_lies_in_the_message(self):
+        # The 16 bytes searched for are in the message, and not at its start: the start, "<ExponentialClov", is also
+        # the start of the messages that every build has.
+        probe = repo_paths._literal_probe(repo_paths.EXPONENTIAL_CLOVER_REFUSAL)
+        self.assertEqual(probe, b"needs a QUDA wit")
+        self.assertIn(probe, EXPONENTIAL_CLOVER_MESSAGE)
+        self.assertFalse(EXPONENTIAL_CLOVER_MESSAGE.startswith(probe))
+
+    def test_build_without_the_term_refuses_it(self):
+        binary = self.fake_binary(
+            TASK_NAME, MOMENTA_MESSAGE, *EXPONENTIAL_CLOVER_TAG_MESSAGES, EXPONENTIAL_CLOVER_MESSAGE
+        )
+        self.assertTrue(repo_paths.refuses_exponential_clover(binary))
+
+    def test_builds_with_the_term_and_older_builds_do_not(self):
+        # A build of 94c6c4f against a QUDA with the term (the tag messages, without the error), a build from before
+        # 94c6c4f (the same), and an upstream develop build (none of them).
+        for pieces in ((TASK_NAME, MOMENTA_MESSAGE, *EXPONENTIAL_CLOVER_TAG_MESSAGES),
+                       (b"LAPH_CHECK_PERAM", b"PrintCoefficient")):  # fmt: skip
+            with self.subTest(pieces=pieces):
+                self.assertFalse(repo_paths.refuses_exponential_clover(self.fake_binary(*pieces)))
+
+    def test_it_is_not_a_layout_probe(self):
+        # Such a build still runs every job type (with the linear clover term): require_task_supported() must not
+        # refuse it - generate_jobs.exponential_clover_support() decides, from the yaml's action.
+        binary = self.fake_binary(TASK_NAME, BEACECC_TAG, TESTING_MODE_MESSAGE, EXPONENTIAL_CLOVER_MESSAGE)
         with contextlib.redirect_stderr(io.StringIO()):
             repo_paths.require_task_supported("develop", "gen_perams", binary)  # no SystemExit
 

@@ -980,14 +980,17 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         return config
 
     def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: Optional[str] = None,
-                 eigenvalues: bool = True, momenta: bool = True, generated_at: datetime = GENERATED_AT):  # fmt: skip
+                 eigenvalues: bool = True, momenta: bool = True, exp_clover_refused: bool = False,
+                 generated_at: datetime = GENERATED_AT):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 
         `answer` is what the overwrite question gets typed in (None: the question must not be asked).
         `eigenvalues` and `momenta` are what the probes of the (mocked) quda_laph build answer: whether it reads
         <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()) and <InsertionMomentumSquaredMax>
-        (repo_paths.supports_insertion_momenta()). `generated_at` is the moment the script believes it was started
-        (datetime.now() is mocked): it fills {date} and {timestamp}, and so names the job files and folders.
+        (repo_paths.supports_insertion_momenta()); `exp_clover_refused` whether it was built against a QUDA without the
+        exponentiated clover term (repo_paths.refuses_exponential_clover()). `generated_at` is the moment the script
+        believes it was started (datetime.now() is mocked): it fills {date} and {timestamp}, and so names the job files
+        and folders.
         """
         quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
         argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
@@ -1007,6 +1010,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                 mock.patch.object(generate_jobs.repo_paths, "require_task_supported", return_value=None), \
                 mock.patch.object(generate_jobs.repo_paths, "supports_laph_eigenvalues", return_value=eigenvalues), \
                 mock.patch.object(generate_jobs.repo_paths, "supports_insertion_momenta", return_value=momenta), \
+                mock.patch.object(generate_jobs.repo_paths, "refuses_exponential_clover",
+                                  return_value=exp_clover_refused), \
                 mock.patch.object(generate_jobs, "datetime") as fake_datetime, \
                 mock.patch("getpass.getuser", return_value=login), \
                 mock.patch("builtins.input", side_effect=fake_input), \
@@ -1568,6 +1573,43 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             script = default_job_file(self.home, "slurm_job", 2000, job).read_text()
             self.assertIn('"kind": "eigenvectors"', script)
             self.assertNotIn('"kind": "eigenvalues"', script)
+
+    def exponential_clover_config(self) -> dict:
+        """self.config() with the exponentiated clover term (full.yaml has exponential_clover: false)."""
+        config = self.config()
+        set_at(config, ("ensemble", "action", "exponential_clover"), True)
+        return config
+
+    def test_a_build_without_the_exponential_clover_term_is_refused_for_it(self):
+        # A build against a QUDA without the term (quda_laph 94c6c4f or later) would stop the perams and gen_perams
+        # jobs when their perambulator task starts: refused, before anything is written.
+        stdout, stderr, status = self.run_main(self.write_yaml(self.exponential_clover_config()),
+                                               exp_clover_refused=True)  # fmt: skip
+        self.assertEqual(status, 1)
+        self.assertIn("ensemble.action.exponential_clover is true, but this quda_laph build uses a QUDA without the "
+                      "exponentiated clover term", stderr)  # fmt: skip
+        self.assertIn("wiki/Build-variant-detection.md#the-exponential-clover-probe", stderr)
+        self.assertFalse((self.tmp / "jobs").exists())
+        self.assertFalse((self.home / "input_xml").exists())
+
+    def test_a_build_with_the_exponential_clover_term_gets_its_jobs(self):
+        stdout, stderr, status = self.run_main(self.write_yaml(self.exponential_clover_config()))
+        self.assertIsNone(status, stderr)
+        self.assertIn("Clover term: exponentiated", stdout)
+        xml = default_job_file(self.home, "input_xml", 2000, "perams").read_text()
+        self.assertIn("<ExponentialClover />", xml)  # the written XML spells an empty tag with a space
+
+    def test_the_exponential_clover_probe_concerns_only_perambulator_jobs_of_that_action(self):
+        # The linear term (full.yaml as it is): such a build runs everything, without a message.
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), exp_clover_refused=True)
+        self.assertIsNone(status, stderr)
+        self.assertNotIn("Clover term", stdout)
+        # Only checks and merge jobs, which read the headers of existing files: such a build can run them.
+        config = self.exponential_clover_config()
+        config["jobs"] = [job for job in config["jobs"] if job["type"] in ("checks", "merge")]
+        stdout, stderr, status = self.run_main(self.write_yaml(config), "--overwrite", exp_clover_refused=True)
+        self.assertIsNone(status, stderr)
+        self.assertNotIn("Clover term", stdout)
 
 
 # ---------------------------------------------------------------------------
