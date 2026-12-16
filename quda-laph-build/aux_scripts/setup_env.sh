@@ -46,8 +46,9 @@ export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS presents an
 #            already provides the CUDA::cublas, CUDA::cudart_static and
 #            CUDA::cuda_driver targets that quda_laph links in this mode.
 # CUBLAS is the default here because JURECA's A100s are idle during the CPU
-# contraction. Note that quda_laph's doc_gen_per_gpu.pdf (section 6.2) still
-# lists the comparison of a HOST and a CUBLAS build on the cluster as to do:
+# contraction. Note that the quda_laph wiki page gen_perambulator_gpu, section
+# Origin (https://github.com/Tag-E/quda_laph/wiki/gen_perambulator_gpu#origin),
+# still lists the comparison of a HOST and a CUBLAS build on the cluster as to do:
 # build-quda-laph.sh --genperamb-contract HOST overrides this value for one build.
 # Only passed to CMake when the source's CMakeLists.txt has the option (upstream
 # develop and ccmake_compat don't), so the other builds are unaffected; the value
