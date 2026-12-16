@@ -16,7 +16,7 @@
 #   - the LapH eigenvalue file (laph_eigenvalues_file_name): left out in the perams job (its production-layout
 #     default is used), spelled out in full in the gen_perams job (both must be accepted);
 #   - the momenta of the current (insertion_momentum_squared_max, required in production): 6, i.e. 81 momenta,
-#     the value of quda_laph's own aux/input_gen_perambulators_A653.xml on the same 24^3 lattice.
+#     n^2 <= 6 (the counts are on quda_laph's wiki page gen_perambulator_kernels).
 # Only perams and gen_perams jobs: production runs refuse checks and merge jobs.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
