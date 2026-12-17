@@ -29,6 +29,8 @@
 #   module    environment modules that give a python3 with numpy and h5py (cluster.h5_modules); the job script
 #             started from `module --force purge` (quda-laph-build/aux_scripts/setup_env.sh), so none of them is
 #             loaded yet. Loaded only now, after quda_laph, so that they cannot change quda_laph's environment.
+# H5_STEP is read by scripts/run_log.sh (the Result block of the run log), not here, hence the directive.
+# shellcheck disable=SC2034
 run_h5_check() {
     local checker=$1 manifest=$2
     shift 2
@@ -91,6 +93,8 @@ run_h5_check() {
 # Usage: skip_h5_check <quda_laph's exit status>
 # quda_laph failed: its files may be incomplete (a killed run leaves the file of its last checkpoint), and the job
 # has failed anyway, so nothing is checked.
+# H5_STEP is read by scripts/run_log.sh (the Result block of the run log), not here, hence the directive.
+# shellcheck disable=SC2034
 skip_h5_check() {
     H5_STEP=check
     H5_STATUS=skipped
