@@ -24,7 +24,7 @@
 - [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs)
 - [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs)
 - [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs)
-- [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion)
+- [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files)
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis)
 - [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data)
 - [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)

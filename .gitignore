@@ -91,7 +91,7 @@
 /quda-laph-run/*
 !/quda-laph-run/generate_jobs.py
 !/quda-laph-run/run_jobs.py
-!/quda-laph-run/convert_to_h5.py
+!/quda-laph-run/check_h5_files.py
 !/quda-laph-run/analyze_perambulators.py
 !/quda-laph-run/clean_devel_data.py
 !/quda-laph-run/scripts/
@@ -105,7 +105,7 @@
 
 # devel_data/ (the record of the development runs and the deletion logs of clean_devel_data.py, see
 # wiki/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added
-# for it. So is production_data.csv, the record of the HDF5 files of production runs (wiki/H5-conversion.md).
+# for it. So is production_data.csv, the record of the HDF5 files of production runs (wiki/HDF5-files.md).
 #
 # run_analysis/ (the PDFs of analyze_perambulators.py, see wiki/Perambulator-analysis.md) is generated output too,
 # caught by the same /quda-laph-run/* rule, with no exception added for it.

@@ -29,17 +29,17 @@
     run_logs_dir, most_recent_run_log, run_log_sh
                    quda-laph-run/run_logs/ and quda-laph-run/most_recent_run_log.log (the local
                    copies of the run logs), and the scripts/run_log.sh helper it sources
-    h5             None for a job without HDF5 conversion (checks/merge jobs, h5_conversion
-                   false), else what the conversion after quda_laph needs (see wiki/H5-conversion.md):
-                     h5.manifest_json   the manifest (scripts/h5_manifest.py) as JSON text
-                     h5.work_dir        <run_dir>/h5_conversion/<job_folder>: manifest, timings,
-                                        reports (one per generation of the job)
-                     h5.converter       quda-laph-run/convert_to_h5.py
-                     h5.helper          scripts/h5_conversion.sh, which defines run_h5_conversion
+    h5             None for a job without HDF5 check (checks and merge jobs), else what the check
+                   of quda_laph's HDF5 files after quda_laph needs (see wiki/HDF5-files.md):
+                     h5.manifest_json   the manifest (scripts/h5_manifest.py) as JSON text: the
+                                        HDF5 files the job writes
+                     h5.work_dir        <run_dir>/h5_check/<job_folder>: where the manifest is
+                                        written (one per generation of the job)
+                     h5.checker         quda-laph-run/check_h5_files.py
+                     h5.helper          scripts/h5_check.sh, which defines run_h5_check
                      h5.modules         the modules that provide python3 with numpy and h5py
-                     h5.tasks_per_node  converter processes per node
     analysis       None exactly when h5 is None, else what the optional perambulator analysis after
-                   the conversion needs (see wiki/Perambulator-analysis.md):
+                   the check needs (see wiki/Perambulator-analysis.md):
                      analysis.script    quda-laph-run/analyze_perambulators.py
                      analysis.helper    scripts/peram_analysis.sh, which defines run_perambulator_analysis
                      analysis.output_dir  quda-laph-run/run_analysis, where the PDFs go
@@ -172,11 +172,12 @@ kill "$NVIDIA_SMI_PID" 2>/dev/null || true
 {% endif %}
 {% if h5 %}
 {#
-  Conversion of the binary files quda_laph just wrote (eigenvectors, eigenvalues, perambulators, generalized
-  perambulators) into HDF5 files, on all nodes of the allocation - see wiki/H5-conversion.md. The manifest says
-  what to convert; it is written into the job's work directory first (a quoted here-document: the shell takes its
-  lines literally, and the END_OF_H5_MANIFEST line, at the start of a line, ends it). Only after a successful
-  quda_laph run: a file quda_laph did not close cannot be read. The conversion's timings go into the run log.
+  The check of the HDF5 files quda_laph just wrote (smeared gauge field, eigenvectors, eigenvalues, perambulators,
+  generalized perambulators): each exists, has the expected layout and is complete - see
+  wiki/HDF5-files.md#the-check-at-the-end-of-a-job. The manifest says which files; it is written into the job's work
+  directory first (a quoted here-document: the shell takes its lines literally, and the END_OF_H5_MANIFEST line, at
+  the start of a line, ends it). Only after a successful quda_laph run: a failed run has failed the job anyway. The
+  check's summary goes into the run log, and a production job's files into quda-laph-run/production_data.csv.
 #}
 H5_WORK_DIR={{ h5.work_dir | shell_quote }}
 H5_MODULES=({{ h5.modules | map("shell_quote") | join(" ") }})
@@ -186,23 +187,23 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
 END_OF_H5_MANIFEST
 source {{ h5.helper | shell_quote }}
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion {{ h5.converter | shell_quote }} "$H5_WORK_DIR/manifest.json" {{ h5.tasks_per_node }} "${H5_MODULES[@]}"
+    run_h5_check {{ h5.checker | shell_quote }} "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 {#
   The optional quick look at the perambulators the job wrote (wiki/Perambulator-analysis.md): one PDF per
   perambulator file in quda-laph-run/run_analysis/, with the pion correlator and gamma_5-hermiticity checks of the
   data. It runs only when the job was submitted with `run_jobs.py --analyze`, which sets QUDA_LAPH_RUN_ANALYZE=1 (sbatch
   passes it on to the job); otherwise run_perambulator_analysis only prints that it was not requested. It uses the
-  python3 of the conversion above, plus the modules of cluster.analysis_modules, and it never changes the job's exit
+  python3 of the check above, plus the modules of cluster.analysis_modules, and it never changes the job's exit
   status below.
 #}
 ANALYSIS_MODULES=({{ analysis.modules | map("shell_quote") | join(" ") }})
 source {{ analysis.helper | shell_quote }}
 run_perambulator_analysis {{ analysis.script | shell_quote }} "$H5_WORK_DIR/manifest.json" \
     {{ analysis.output_dir | shell_quote }} "${ANALYSIS_MODULES[@]}"
-{# The job's exit status: quda_laph's if it failed, else the conversion's (non-zero exactly when it failed). #}
+{# The job's exit status: quda_laph's if it failed, else the check's (non-zero exactly when it failed). #}
 JOB_EXIT=$SRUN_EXIT
 if [[ $JOB_EXIT -eq 0 && $H5_STATUS != ok ]]; then
     JOB_EXIT=$H5_EXIT

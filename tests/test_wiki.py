@@ -88,7 +88,7 @@ SCRIPTS = {
     "clean-quda-laph.sh": ROOT / "quda-laph-build" / "clean-quda-laph.sh",
     "generate_jobs.py": ROOT / "quda-laph-run" / "generate_jobs.py",
     "run_jobs.py": ROOT / "quda-laph-run" / "run_jobs.py",
-    "convert_to_h5.py": ROOT / "quda-laph-run" / "convert_to_h5.py",
+    "check_h5_files.py": ROOT / "quda-laph-run" / "check_h5_files.py",
     "analyze_perambulators.py": ROOT / "quda-laph-run" / "analyze_perambulators.py",
     "clean_devel_data.py": ROOT / "quda-laph-run" / "clean_devel_data.py",
     "test_render.py": ROOT / "tests" / "quda_laph_run" / "test_render.py",

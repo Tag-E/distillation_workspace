@@ -1,28 +1,35 @@
 """The record of the HDF5 files that production runs produce: quda-laph-run/production_data.csv.
 
-Production runs (paths.production true) write the data kept for analysis. At the end of every perams and gen_perams
-job, the HDF5 conversion (scripts/h5_convert.py, wiki/H5-conversion.md) writes the HDF5 files the analysis reads.
-This module keeps a catalog of them: one row of a CSV file per HDF5 file written, with its shape, size and the time
-it was written, appended automatically at the end of every production conversion that succeeded completely
-(h5_convert.finalize()), and on request by `convert_to_h5.py record` (h5_convert.record_manifest()).
+Production runs (paths.production true) write the data kept for analysis: quda_laph writes it in HDF5 itself
+(wiki/HDF5-files.md). This module keeps a catalog of those files: one row of a CSV file per HDF5 file written, with
+its shape, size and the time it was written, appended automatically at the end of every production job whose HDF5
+check found every file in order (scripts/h5_check.py), and on request by `check_h5_files.py record`
+(h5_check.record_manifest()).
 
 The rows are about WRITES of a file, and the last row of a path describes the file on disk:
 
-  - A file is identified by its path; one write of it by its attributes converted_at (when the converter wrote it)
-    and source_signature (the fingerprint of the binary files it was made from, see h5_convert.unit_signature()).
+  - A file is identified by its path; one write of it by its attributes written_at (when quda_laph last wrote it)
+    and slurm_job_id (the job that wrote it).
   - Before appending, record() compares each file with the LAST row of its path in the log. The same write: no row
-    (a file skipped as up to date, e.g. the eigenvectors a perams and a gen_perams job of one config share, is not
-    recorded twice). No row yet: "new" if this conversion wrote the file, else "existing" (a file up to date but not
-    in the log, e.g. converted by a job whose conversion partly failed, or before this record existed). A different
-    write: "replaced" (quda_laph added records, the binary data was computed again, the layout changed, --force).
+    (a file found on disk unchanged, e.g. the eigenvectors a perams and a gen_perams job of one config share, is not
+    recorded twice). No row yet: "new" if this job wrote the file, else "existing" (a file that was there already but
+    not in the log, e.g. written by a job whose check failed, or before this record existed). A different write:
+    "replaced" (quda_laph completed or rewrote the file, e.g. a rerun after a killed job).
   - So the log is a history, and `pd.read_csv(log, comment="#").drop_duplicates("path", keep="last")` is the list of
     the production files as they are now.
 
 Every value of a row is read from the HDF5 file itself (read-only, with h5py), so a row describes what is on disk,
-whichever job wrote it. The log is locked while it is read and appended to (fcntl.lockf() on the log itself; the
-jobs of a batch may finish at the same time on different nodes), so that two jobs never record one write twice.
+whichever job wrote it. HDF5 files that the earlier conversion of quda_laph's binary output wrote (workspace commit
+6816368 and before) have converted_at and converter_version instead of written_at and layout_version; describe()
+reads those in their place, so such files are recorded too. The log is locked while it is read and appended to
+(fcntl.lockf() on the log itself; the jobs of a batch may finish at the same time on different nodes), so that two
+jobs never record one write twice.
 
-Only the standard library is imported: h5py is handed in by the caller (the converter has it; nothing else in this
+Format 1 of the log, written by the conversion, had the columns converted_at and signature (the fingerprint of the
+binary files); format 2 has written_at and no signature. A log of format 1 is never appended to: move it aside (e.g.
+to production_data_format1.csv), and the next production job starts a new one.
+
+Only the standard library is imported: h5py is handed in by the caller (the check has it; nothing else in this
 module needs numpy), and generate_jobs.py, which has no h5py, only uses log_path().
 """
 
@@ -41,52 +48,51 @@ from typing import Optional
 
 # The file, in the quda-laph-run/ folder of the repository (git-ignored, like run_logs/).
 LOG_NAME = "production_data.csv"
-# The version of the layout below. It is written into the comment block ("# format: 1"); a log of another version is
+# The version of the layout below. It is written into the comment block ("# format: 2"); a log of another version is
 # never appended to (read_log() reports it), so that a later change of the columns cannot mix two layouts in one file.
-FORMAT_VERSION = 1
+#   1  the record of the HDF5 conversion (workspace commit 6816368 and before): columns converted_at and signature
+#   2  the HDF5 files that quda_laph writes itself: written_at in place of converted_at, no signature
+FORMAT_VERSION = 2
 # The columns, in order: the file name, its shape, size and time first (what one looks for), the long path last.
 COLUMNS = (
     "file_name",  # the HDF5 file's name (the production names repeat ensemble, cfg, flavor, tsrc, tsnk)
     "shape",  # the shape of its main data set, e.g. 64x32x32x4x4
     "size_bytes",  # its size on disk, in bytes
-    "converted_at",  # when the converter wrote it (its attribute converted_at)
+    "written_at",  # when quda_laph last wrote it (its attribute written_at)
     "status",  # new / replaced / existing (see the module docstring)
-    "kind",  # eigenvectors, eigenvalues, perambulators or gen_perambulators
-    "dataset",  # the name of the main data set (eigvecs, eigenvalues, peram, genperamb)
-    "dtype",  # its numbers: complex128, complex64 (single-precision eigenvectors) or float64 (eigenvalues)
+    "kind",  # smeared_gauge_field, eigenvectors, eigenvalues, perambulators or gen_perambulators
+    "dataset",  # the name of the main data set (gauge, eigvecs, eigenvalues, peram, genperamb)
+    "dtype",  # its numbers: complex128, complex64 (single-precision lattice fields) or float64 (eigenvalues)
     "complete",  # true if no record was missing (production data always is)
     "n_missing_records",  # how many records were missing (NaN in the file)
     "ensemble",  # ensemble.name
     "cfg",  # the config number
     "tsrc",  # the source time (perambulators, generalized perambulators), else empty
     "tsnk",  # the sink time (generalized perambulators), else empty
-    "slurm_job_id",  # the SLURM job that wrote it (empty for a conversion by hand outside SLURM)
+    "slurm_job_id",  # the SLURM job that wrote it (empty for a quda_laph run outside SLURM)
     "job_name",  # the job's name, e.g. perams_cfg2000
-    "layout_version",  # its attribute converter_version: the layout version of its kind (wiki/H5-conversion.md#versions)
-    "signature",  # the first SIGNATURE_LENGTH hex digits of its source_signature: the fingerprint of its inputs
+    "layout_version",  # its attribute layout_version: the layout version of its kind (wiki/HDF5-files.md#versions)
     "recorded_at",  # when this row was written
     "path",  # the full path of the file
 )
-SIGNATURE_LENGTH = 16
 STATUS_NEW, STATUS_REPLACED, STATUS_EXISTING = "new", "replaced", "existing"
 
 # The comment block at the top of a new log. pandas reads the log with read_csv(..., comment="#"), which skips these
 # lines (and would also cut a line at a "#" inside a field: the production paths have none).
 HEADER_COMMENT = f"""\
 # production_data.csv - every HDF5 file written by a production run (paths.production: true) of quda-laph-run.
-# Appended by convert_to_h5.py at the end of every production conversion that succeeded completely, and by
-# `convert_to_h5.py record --manifest <manifest>`. Append-only: do not edit it by hand. See wiki/H5-conversion.md.
+# Appended by check_h5_files.py at the end of every production job whose HDF5 files are all in order, and by
+# `check_h5_files.py record --manifest <manifest>`. Append-only: do not edit it by hand. See wiki/HDF5-files.md.
 #
 # One row per WRITE of an HDF5 file. The last row of a path describes the file on disk now; earlier rows of the same
-# path were replaced. status: new (first row of the path, written by this conversion), replaced (the file was written
-# again), existing (the file was there already, up to date, and not yet recorded). A file that a later job finds up
-# to date (e.g. the eigenvectors a perams and a gen_perams job of one config share) adds no row.
+# path were replaced. status: new (first row of the path, written by this job), replaced (the file was written
+# again), existing (the file was there already, and not yet recorded). A file that a later job finds unchanged (e.g.
+# the eigenvectors a perams and a gen_perams job of one config share) adds no row.
 # In Python: pandas.read_csv(path, comment="#").drop_duplicates("path", keep="last")
 #
-# Columns: file_name, shape (of the main data set, axes joined by "x"), size_bytes, converted_at (when it was
-# written), status, kind, dataset, dtype, complete, n_missing_records, ensemble, cfg, tsrc, tsnk, slurm_job_id,
-# job_name, layout_version (converter_version), signature (start of source_signature: the fingerprint of the binary
-# files it was made from), recorded_at (when this row was written), path.
+# Columns: file_name, shape (of the main data set, axes joined by "x"), size_bytes, written_at (when quda_laph last
+# wrote it), status, kind, dataset, dtype, complete, n_missing_records, ensemble, cfg, tsrc, tsnk, slurm_job_id,
+# job_name, layout_version, recorded_at (when this row was written), path.
 # format: {FORMAT_VERSION}
 """
 
@@ -96,7 +102,7 @@ def log_path(run_package_dir) -> Path:
 
     `run_package_dir` is the quda-laph-run/ folder (generate_jobs.HERE), passed in rather than derived from this file
     so that the tests can point it into a temporary folder. generate_jobs.py writes the result into the manifest of
-    every production job (its "production_log"), which is where the converter finds it.
+    every production job (its "production_log"), which is where the job's HDF5 check finds it.
     """
     return Path(run_package_dir) / LOG_NAME
 
@@ -124,25 +130,28 @@ def describe(path: str, kind: str, dataset: str, h5py) -> dict:
     """Return the fields of the row of one HDF5 file (all but status and recorded_at), read from the file.
 
     `kind` is the unit's kind (it is not stored in the file) and `dataset` the name of its main data set
-    (h5_convert.DATASET_NAME). The attributes are read with defaults, so that a missing optional one (src_time of an
-    eigenvector file, say) is an empty field. A file without converted_at or source_signature was not written by
-    convert_to_h5.py, so its write cannot be identified: ValueError. Any error of reading (no such data set, a damaged
-    file) propagates; record() counts the file as unreadable and goes on with the others.
+    (h5_check.DATASET_NAME). The attributes are read with defaults, so that a missing optional one (src_time of an
+    eigenvector file, say) is an empty field. The time of the write is the attribute written_at of quda_laph's files,
+    or converted_at for a file of the earlier conversion (with converter_version as its layout_version); a file with
+    neither cannot be identified: ValueError. Any error of reading (no such data set, a damaged file) propagates;
+    record() counts the file as unreadable and goes on with the others.
     """
     with h5py.File(path, "r") as handle:
         data = handle[dataset]
         shape = "x".join(str(int(n)) for n in data.shape)
         dtype = data.dtype.name  # numpy's name: complex128, complex64, float64
         attrs = handle.attrs
-        converted_at = _text(attrs.get("converted_at"))
-        signature = _text(attrs.get("source_signature"))
-        if not converted_at or not signature:
-            raise ValueError("no converted_at or source_signature attribute: not written by convert_to_h5.py")
+        # quda_laph's own files have written_at and layout_version; files of the earlier conversion have
+        # converted_at and converter_version in their place (with the same meaning).
+        written_at = _text(attrs.get("written_at")) or _text(attrs.get("converted_at"))
+        if not written_at:
+            raise ValueError("no written_at attribute: not a file of quda_laph's HDF5 output")
+        layout_version = attrs.get("layout_version", attrs.get("converter_version"))
         complete = attrs.get("complete")
         fields = {
             "file_name": os.path.basename(path),
             "shape": shape,
-            "converted_at": converted_at,
+            "written_at": written_at,
             "kind": kind,
             "dataset": dataset,
             "dtype": dtype,
@@ -154,8 +163,7 @@ def describe(path: str, kind: str, dataset: str, h5py) -> dict:
             "tsnk": _integer(attrs.get("snk_time")),
             "slurm_job_id": _text(attrs.get("slurm_job_id")),
             "job_name": _text(attrs.get("job_name")),
-            "layout_version": _integer(attrs.get("converter_version")),
-            "signature": signature[:SIGNATURE_LENGTH],
+            "layout_version": _integer(layout_version),
             "path": path,
         }
     fields["size_bytes"] = str(os.stat(path).st_size)  # after closing: the size of the file as it is on disk
@@ -171,7 +179,7 @@ def describe(path: str, kind: str, dataset: str, h5py) -> dict:
 class LogContent:
     """What read_log() found in the log.
 
-    last       path -> (converted_at, signature) of its LAST valid row: the write the log knows for it now
+    last       path -> (written_at, slurm_job_id) of its LAST valid row: the write the log knows for it now
     problem    why nothing may be appended ("" if all is well): a log of another format, or a header row that is not
                the one of COLUMNS
     malformed  how many rows were skipped (a line cut short by a full disk, a line edited by hand, ...)
@@ -199,7 +207,11 @@ def read_log(text: str) -> LogContent:
             if line.startswith("# format:"):
                 version = line[len("# format:") :].strip()
                 if version != str(FORMAT_VERSION):
-                    content.problem = f"it is of format {version}, this code writes format {FORMAT_VERSION}"
+                    content.problem = (
+                        f"it is of format {version}, this code writes format {FORMAT_VERSION}: move it aside (e.g. "
+                        f"to production_data_format{version}.csv), and the next record starts a new log - see "
+                        "wiki/HDF5-files.md#the-record-of-production-files"
+                    )
             continue
         if not line.strip():
             continue
@@ -215,7 +227,7 @@ def read_log(text: str) -> LogContent:
             content.malformed += 1
             continue
         values = dict(zip(COLUMNS, row))
-        content.last[values["path"]] = (values["converted_at"], values["signature"])
+        content.last[values["path"]] = (values["written_at"], values["slurm_job_id"])
     if text.strip() and not header_seen:
         content.problem = content.problem or "it has no header row (its first write was cut short?)"
     return content
@@ -232,7 +244,7 @@ class LogBusyError(OSError):
 
 @dataclass
 class Recorded:
-    """What record() did, for the summary of the conversion.
+    """What record() did, for the summary of the check.
 
     log          the log written to
     rows         the rows appended (dicts of COLUMNS), in order
@@ -252,7 +264,7 @@ class Recorded:
         return sum(1 for row in self.rows if row["status"] == status)
 
     def summary(self) -> str:
-        """One line for the summary of the conversion, e.g. "recorded in <log>: 2 new, 0 replaced, 1 existing
+        """One line for the summary of the check, e.g. "recorded in <log>: 2 new, 0 replaced, 1 existing
         (1 already recorded)"."""
         text = (f"recorded in {self.log}: {self.count(STATUS_NEW)} new, {self.count(STATUS_REPLACED)} replaced, "
                 f"{self.count(STATUS_EXISTING)} existing ({self.already} already recorded)")  # fmt: skip
@@ -298,16 +310,15 @@ def _read_all(fd: int) -> bytes:
         offset += len(chunk)
 
 
-def record(log, items, h5py, converted=(), now: Optional[datetime] = None, lock_timeout: float = 60.0,
+def record(log, items, h5py, written=(), now: Optional[datetime] = None, lock_timeout: float = 60.0,
            poll: float = 0.5) -> Recorded:  # fmt: skip
     """Append to the log a row for every HDF5 file of `items` whose current write it does not have yet.
 
     Args:
         log: the log (production_data.csv); created, with its comment block and header row, if it does not exist.
         items: (path, kind, dataset) of each HDF5 file to look at, in the order of the rows; every file must exist.
-        h5py: the h5py module (handed in: only the converter has it).
-        converted: the paths this conversion wrote: a file without a row yet is "new" if it is one of them, else
-            "existing".
+        h5py: the h5py module (handed in: only the check has it).
+        written: the paths this job wrote: a file without a row yet is "new" if it is one of them, else "existing".
         now: the time written as recorded_at (default: the current time).
         lock_timeout, poll: how long to wait for the lock of the log, and how often to try (see _lock()).
 
@@ -319,7 +330,7 @@ def record(log, items, h5py, converted=(), now: Optional[datetime] = None, lock_
     """
     log = str(log)
     now = now or datetime.now()
-    converted = set(converted)
+    written = set(written)
     result = Recorded(log=log)
     # O_RDWR: read the log back (the last rows) and append, through the one descriptor that holds the lock. O_APPEND:
     # every write goes to the end of the file. O_CREAT: a new log. 0o644: rw-r--r--.
@@ -338,13 +349,13 @@ def record(log, items, h5py, converted=(), now: Optional[datetime] = None, lock_
             except Exception as err:  # noqa: BLE001 - one odd file must not keep the others out of the log
                 result.unreadable.append((path, f"{type(err).__name__}: {err}"))
                 continue
-            write = (fields["converted_at"], fields["signature"])
+            write = (fields["written_at"], fields["slurm_job_id"])
             last = content.last.get(path)
             if last == write:
                 result.already += 1
                 continue
             if last is None:
-                status = STATUS_NEW if path in converted else STATUS_EXISTING
+                status = STATUS_NEW if path in written else STATUS_EXISTING
             else:
                 status = STATUS_REPLACED
             content.last[path] = write  # the same path twice in `items` is recorded once

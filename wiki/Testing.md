@@ -14,7 +14,7 @@ The tests are plain Python `unittest`:
 
 | Tests | What they check |
 | --- | --- |
-| `tests/quda_laph_run/` | `quda-laph-run/`: the generated files, the yaml validation, the rules about paths, the run logs, the probes of the quda_laph build and the HDF5 conversion |
+| `tests/quda_laph_run/` | `quda-laph-run/`: the generated files, the yaml validation, the rules about paths, the run logs, the probes of the quda_laph build and the HDF5 check |
 | `tests/quda_build/`, `tests/quda_laph_build/` | the options of the clean scripts `clean-quda.sh` and `clean-quda-laph.sh` |
 | `tests/test_wiki.py` | these documentation pages, and the references to them in the code |
 
@@ -119,17 +119,17 @@ each version as a status check.
 ## The tests of `quda-laph-run`
 
 They are in `tests/quda_laph_run/`, with their fixture yamls (`fixtures/`), the golden outputs of every template
-(`golden/`) and `fake_iomap.py`, which writes the binary files of the conversion tests. They need `pyyaml` and
-`jinja2`, like the scripts (see [Running quda_laph jobs](https://github.com/Tag-E/distillation_workspace/wiki/Running-quda_laph-jobs#python-and-fyn)), and nothing
-else: no quda_laph build, no SLURM. The tests of the [HDF5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion), `test_h5_convert.py`, also
-need numpy and h5py (like the conversion itself); without them they are skipped, except the check of the rerun
-command, which needs only bash. The tests of the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis),
+(`golden/`). They need `pyyaml` and `jinja2`, like the scripts (see
+[Running quda_laph jobs](https://github.com/Tag-E/distillation_workspace/wiki/Running-quda_laph-jobs#python-and-fyn)), and nothing else: no quda_laph build, no SLURM. The
+tests of the [HDF5 check](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job), `test_h5_check.py`, also need numpy and h5py
+(like the check itself); without them they are skipped. The tests of the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis),
 `test_analyze_perambulators.py`, need numpy and h5py too, and matplotlib for the plots; without them they are
 skipped, except those of its bash helper. The test venv has all five.
 
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
-`scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the conversion: `convert_to_h5.py`,
-`scripts/h5_convert.py`, `scripts/h5_manifest.py`, `scripts/iomap.py` or `scripts/h5_conversion.sh`, or to the
+`scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the check: `check_h5_files.py`,
+`scripts/h5_check.py`, `scripts/h5_manifest.py`, `scripts/h5_check.sh`, `scripts/h5_conversion.sh` or
+`scripts/production_data.py`, or to the
 analysis: `analyze_perambulators.py` or `scripts/peram_analysis.sh`, or to the record of development runs:
 `clean_devel_data.py` or `scripts/devel_data.py` (all of them in `quda-laph-run/`).
 
@@ -185,8 +185,9 @@ refused as subsets and which are accepted as the full set, as quda_laph decides 
 of the wrong yaml type (a number, string or list where a mapping or list belongs: `jobs` and its entries, a perams
 task's `computation_set` and `computations`, and `inverter.mg_preconditioner`) get a one-line message, not a Python
 traceback. And it checks the rules of the [LapH eigenvalue file](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file): the key
-is optional, must be a path, may not be the smeared gauge file or an eigenvector file `<stub>_level.<k>`, and jobs
-that share an eigenvector stub must share it. And the rules of the
+is optional, must be a path, may not be the smeared gauge file or the eigenvector file (with `.h5` appended where
+quda_laph appends it), and jobs that share an eigenvector file must share it; and that every computation of one
+generalized-perambulator pair selects the same insertion times and Dirac matrices. And the rules of the
 [momenta of the current](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators#momenta-of-the-current), `insertion_momentum_squared_max`:
 required in production mode only, allowed with and without testing mode, an integer ≥ 0 (not a yaml bool), no
 aliasing in any spatial direction (143 accepted and 144 refused on 24³), one value per generalized-perambulator stub
@@ -196,10 +197,12 @@ aliasing in any spatial direction (143 accepted and 144 refused on 24³), one va
 
 The probes of the installed quda_laph binary that decide whether a job type can run (see
 [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-gen_perams-probes)). Small fake binaries, holding the
-probed names the way an optimized build stores them, stand in for real builds: a `gen_perams` job is accepted with
-the current version of `LAPH_GENER_PERAMBULATORS`, and refused, with the right message, without the task, with the
-version from before commit `beacecc`, and with the one from before commit `5a27c74`; a `perams` job runs on any
-build. The [eigenvalue probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe) finds `<LaphEigenvaluesFileName>`
+probed names the way an optimized build stores them, stand in for real builds: every job type is refused for a build
+that writes binary files (upstream, or the fork before commit `3710ed8`), with the last workspace commit of the
+conversion in the message; a `gen_perams` job is accepted with the current version of `LAPH_GENER_PERAMBULATORS`,
+and refused, with the right message, without the task, with the version from before commit `beacecc`, with the one
+from before commit `5a27c74`, and with the one from before commit `5deb7e3` (binary generalized perambulators); a
+`perams` job runs on any build that writes HDF5. The [eigenvalue probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe) finds `<LaphEigenvaluesFileName>`
 in a build of commit `54bb727` (split or inside a message) and not in older or upstream builds; the
 [momentum probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-momentum-probe) likewise finds `<InsertionMomentumSquaredMax>` in a
 build of commit `5bec64d` and not in older ones, and does not make `gen_perams` jobs refused on those. It only needs
@@ -260,73 +263,49 @@ The [run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs), w
   fake repository and fake `srun` and `sacct`: quda_laph gets its executable and input XML as one argument each
   (their paths have spaces), runs in the environment of `config.sh` with the yaml's thread settings, and a module
   set-up that fails (`exit 1`) still ends the run log with its result section;
-- the same job script rendered with its HDF5 manifest, with stand-ins for the conversion, `module` and `python3`:
+- the same job script rendered with its HDF5 manifest, with stand-ins for the HDF5 check, `module` and `python3`:
   the perambulator analysis runs only when `QUDA_LAPH_RUN_ANALYZE` is 1, gets the job's manifest, job id, output
   folder and run log, and a failed analysis leaves the job's exit status alone;
 - `run_jobs.py`: it only reports the run log of a current submit script, writes the header for a `submit_job.sh` of
   older code, and names dangling links in `jobs/`; with `--analyze` it passes `QUDA_LAPH_RUN_ANALYZE=1` (and `0`
-  without it), refuses job scripts generated before the analysis existed before submitting anything, notes jobs
-  without a conversion, and warns about `SBATCH_EXPORT`.
+  without it), notes jobs without an HDF5 check, and warns about `SBATCH_EXPORT`; it refuses, before submitting
+  anything, job scripts generated for the earlier HDF5 conversion (workspace commit `6816368` or earlier).
 
 ### `test_h5_manifest.py`
 
-The generation side of the [HDF5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion): the manifest of each job (its HDF5 files, from
-which binary file sets, required or optional - the eigenvalue file only with a build that writes it -, merged
-computations, insertion times of forward, backward and
-testing-mode pairs, canonical Dirac-matrix names, the q²max of the momenta of the current - 0 when left out, refused
-when one pair has two values -, relative stubs made absolute); the port of quda_laph's list of momenta (its order
-for q²max 1, the counts 1, 7, 19, 27, 33, 57, 81, …, closed under q → −q) and the shapes and sizes with the momentum
-axis; collisions within a job and across a batch; the yaml rules of `h5_conversion`, the `paths.h5_*` keys and `cluster.h5_modules` /
-`cluster.h5_tasks_per_node` / `cluster.analysis_modules`; that every rendered SLURM script is valid bash (`bash -n`) and embeds exactly the
-manifest's JSON; that only the manifests of production jobs name the log of production files; and, where numpy is
-installed, that the converter's own list of the 16 default Dirac matrices
-equals the one of `scripts/schema.py`.
+The generation side of the [HDF5 check](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job): the manifest of each job (the
+HDF5 files quda_laph writes, named as quda_laph names them - `{tsrc}`/`{tsnk}` replaced or `_tsrc<t>…` appended,
+`.h5` appended unless the name ends in `.h5`/`.hdf5` -, required or optional - the eigenvalue file only with a build
+that writes it -, merged listings of one file, insertion times of forward, backward and testing-mode pairs,
+canonical Dirac-matrix names, the q²max of the momenta of the current - 0 when left out -, relative paths made
+absolute); the port of quda_laph's list of momenta (its order for q²max 1, the counts 1, 7, 19, 27, 33, 57, 81, …,
+closed under q → −q) and the shapes and sizes with the momentum axis; one file as two kinds, or one pair with two sets
+of Dirac matrices, q²max or insertion times, refused within a job and across a batch; the files that two jobs write
+(a warning); the yaml rules: the keys of the earlier conversion refused (`h5_conversion`, `paths.h5_*`) or only warned
+about (the file numbers, `cluster.h5_tasks_per_node`), `{tsrc}`/`{tsnk}` only in the (generalized) perambulator
+stubs and without format spec, `cluster.h5_modules` / `cluster.analysis_modules`; that every rendered SLURM script is
+valid bash (`bash -n`), ends with the check exactly for `perams` and `gen_perams` jobs and embeds exactly the
+manifest's JSON; and that only the manifests of production jobs name the log of production files.
 
-### `test_h5_convert.py`
+### `test_h5_check.py`
 
-The conversion itself, on binary files written byte by byte by `tests/quda_laph_run/fake_iomap.py` (which does not
-use the reader under test):
+The check itself, on small HDF5 files written the way quda_laph writes them (needs numpy and h5py):
 
-- the IOMap reader: shuffled records, gaps, checksums, unsorted maps, short reads; broken files are refused;
-  records of another length are refused; the `<InsertionMomenta>` header block is read (none means zero momentum)
-  and every self-contradicting block is refused;
-- perambulators, generalized perambulators (forward, backward, subsets, other insertion times ignored; files from
-  before quda_laph commit `5bec64d` as one momentum, and files with 7 momenta of the current, each at its index
-  `i_q`, NaN for every momentum of a missing record) and eigenvectors (double and single precision): the HDF5 data
-  equal the binary data bit for bit, with source spins 2 and 3 negated, NaN for missing records, and the documented
-  attributes (the data set `momenta`); files with other momenta than the job's fail only their own HDF5 file; the
-  eigenvalues of the log;
-- the LapH eigenvalue file: transposed into `/eigenvalues[t, n]` bit for bit (shuffled records, checksums, one or
-  many tasks), up to date on a second run, *absent* (and the job a success) when there is none, and a failed file
-  for an unfinished one, another file ID, another number of eigenvectors, time extent or config, a missing
-  level, or a header (ensemble, smearing) that differs from the job's eigenvector files; a manifest of version 1
-  (a job generated before) still converts;
-- one worker and many workers with tiny tasks give byte-identical files, also when the tasks of a generalized
-  perambulator split its Dirac matrices (one insertion time above the memory bound); the task split tiles every
-  data set, cuts along the Dirac matrices in even chunks only for the memory bound, never for a unit without them;
-- the source signatures: frozen values of converter version 2 for the eigenvector, eigenvalue and perambulator
-  files (which version 3 must not convert again), and a changed one for the generalized perambulators, the same for
-  a unit of a version 2 manifest and one with q²max 0;
-- up-to-date files are skipped, changed inputs and `--force` convert again, a file of another stub is kept;
-- the [record of production files](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion#the-record-of-production-files): the rows of a production
-  conversion (shape, size, `converted_at`, signature, … read from the files), no row for a file already recorded, a
-  `replaced` row when a file is written again, `existing` for files up to date but not recorded, nothing for a
-  conversion that partly failed or a manifest without a log, `convert_to_h5.py record` (also for a backfill), a log
-  of another format left alone, a cut line skipped, odd paths quoted, and a log locked by another process given up
-  on without failing the conversion;
-- a failing task fails only its file (no half-written file, an older one untouched), and is retried once; a file
-  that fails while it is being created in the plan phase leaves no temporary file behind;
-- the spot check at the end of the conversion reads the record map of each input file only once, checks the same
-  records for the same seed, and finds data that differ from the binary files, also in the last momentum of a
-  record only;
-- `scripts/h5_conversion.sh` and `scripts/run_log.sh` with a fake `module` and a fake `srun` that starts the
-  requested number of processes: the run log's conversion block and Result lines, and the job's exit status;
-- the command `scripts/h5_conversion.sh` prints to convert again by hand, pasted into a new bash: python3 gets the
-  converter and the manifest as single arguments, even with spaces, quotes, `$` or `&` in their paths, and
-  `module load` comes only with modules;
-- if the sibling repository `quda_laph_conversion` is there (or `QUDA_LAPH_CONVERSION_DIR` points to it): its real
-  quda_laph output, compared with its reference converters; the 1.3 GB eigenvector set only with
-  `H5_TEST_REAL_EIGENVECTORS=1`.
+- a complete file of every kind is `ok`; a missing file fails (an optional one is `absent`, with the reason); an
+  incomplete file fails, except in testing mode; files that are not the expected ones fail with a message: another
+  `layout_version`, data set, shape, ensemble, config, source or sink time, q²max, insertion times or Dirac matrices,
+  no attribute `complete`, not HDF5 at all; a file of the earlier conversion (`converter_version`) is accepted; the
+  layout versions are quda_laph's;
+- the summary with the `Manifest   :` line, appended to the run log; the exit codes; a manifest of another version
+  or none; the command line of `check_h5_files.py`;
+- the [record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files) (format 2): rows written when every
+  file is in order, `new` for the files of the job (by their `slurm_job_id`) and `existing` for the others, no row
+  for a file already recorded, `replaced` for a later write, nothing when a file failed (`record` then records the
+  good ones), a log of format 1 left alone;
+- `scripts/h5_check.sh` and `scripts/run_log.sh` with a fake `module` and a fake `srun`: the srun step, the run log's
+  check block and its `H5 check      :` line (ok, failed, skipped, interrupted), a failed module load;
+- `scripts/h5_conversion.sh` as a job of workspace commit `6816368` or earlier calls it: the job keeps quda_laph's
+  exit status, the run log explains (`H5 conversion : not run …`), and the analysis is skipped.
 
 ### `test_analyze_perambulators.py`
 

@@ -10,7 +10,7 @@
 """Quick look at the perambulators of a run: plot the pion two-point function C(t) of every perambulator file.
 
 A quick check that the data a perams or gen_perams job produced is physically sane. For every HDF5 perambulator
-file (wiki/H5-conversion.md) it writes one PDF, quda-laph-run/run_analysis/<jobid>_<HDF5 file name>.pdf, with the
+file (wiki/HDF5-files.md) it writes one PDF, quda-laph-run/run_analysis/<jobid>_<HDF5 file name>.pdf, with the
 distilled pion correlator C(t) of that source time and its effective mass, and it checks the gamma_5-hermiticity of
 the data. The full explanation, with the formulas typeset, is wiki/Perambulator-analysis.md.
 
@@ -19,15 +19,15 @@ python3 that has them, e.g. the test venv's .venv/bin/python, or `module load Py
 
     fyn run analyze_perambulators.py --jobid 15886319          # the perambulators of SLURM job 15886319
     fyn run analyze_perambulators.py --h5-dir /path/to/h5_data  # every perambulator HDF5 file below a folder
-    fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job folder>/manifest.json --jobid 15886319
+    fyn run analyze_perambulators.py --manifest <run dir>/h5_check/<job folder>/manifest.json --jobid 15886319
 
 `run_jobs.py --analyze` makes every perams and gen_perams job run this script by itself at its very end, right after
-the HDF5 conversion (scripts/peram_analysis.sh, sourced by the job script).
+the check of its HDF5 files (scripts/peram_analysis.sh, sourced by the job script).
 
 Where the files come from (exactly one of these):
     --jobid ID        the job's run log (found through its copy quda-laph-run/run_logs/*_jobid_<ID>.log) names the
-                      manifest of the job's HDF5 conversion (its "Manifest   :" line); the manifest lists the job's
-                      HDF5 files
+                      manifest of the job's HDF5 files (the "Manifest   :" line of its HDF5 check); the manifest
+                      lists the job's HDF5 files
     --manifest FILE   that manifest directly (what the job itself uses); --jobid then only names the PDFs
     --h5-dir DIR      every perambulator HDF5 file below DIR (searched recursively; generalized perambulators,
                       eigenvectors and eigenvalues are skipped). The PDFs are named after --jobid if given, else
@@ -159,7 +159,8 @@ EXIT_ERROR = 2
 # O(1). So 1e-4 separates the two with a wide margin on both sides.
 DEFAULT_TOLERANCE = 1e-4
 
-# The data set of a perambulator file and the attributes read from it (written by scripts/h5_convert.py).
+# The data set of a perambulator file (written by quda_laph, and by the earlier conversion of its binary files: the
+# same layout, see wiki/HDF5-files.md).
 PERAMBULATOR_DATASET = "peram"
 
 # gamma_5 in the Dirac-Pauli basis of quda_laph: gamma_5 = gamma_4 gamma_1 gamma_2 gamma_3, computed from the
@@ -176,8 +177,9 @@ GAMMA5 = np.array(
     dtype=complex,
 )
 
-# The line of a run log that names the manifest of the job's HDF5 conversion, written by scripts/h5_convert.py into
-# its summary block, e.g. "Manifest   : /p/scratch/.../h5_conversion/perams_cfg2000/manifest.json".
+# The line of a run log that names the manifest of the job's HDF5 files, written by scripts/h5_check.py into the
+# summary block of the job's HDF5 check, e.g. "Manifest   : /p/scratch/.../h5_check/perams_cfg2000_.../manifest.json"
+# (and by the earlier HDF5 conversion, with .../h5_conversion/...).
 # ^ and $ match at line starts and ends because of re.MULTILINE; \s* allows any padding before the colon.
 MANIFEST_LINE_RE = re.compile(r"^Manifest\s*:\s*(.+?)\s*$", re.MULTILINE)
 
@@ -193,8 +195,9 @@ FERMION_BC_RE = re.compile(r"<FermionTimeBC>\s*([^<\s]+)\s*</FermionTimeBC>")
 PERIODIC_BCS = ("periodic", "antiperiodic")
 # The quark flavor of the perambulator, e.g. <Flavor>ud</Flavor> inside <QuarkActionInfo>.
 FLAVOR_RE = re.compile(r"<Flavor>\s*([^<\s]+)\s*</Flavor>")
-# The part of the header that differs between the files of one family: the source time and spin of the binary file
-# the header was taken from. Removed to compare headers (see group_key()). re.DOTALL lets "." match newlines too.
+# The part of the header that differs between the files of one family: the <FileKey>, i.e. the source time of the file
+# (and, in files of the earlier conversion, the source spin of the binary file the header was taken from). Removed to
+# compare headers (see group_key()). re.DOTALL lets "." match newlines too.
 FILE_KEY_RE = re.compile(r"<FileKey>.*?</FileKey>", re.DOTALL)
 
 # A job id as it may appear in a file name: digits, and for array jobs "_" (e.g. 1234_5); also letters, "." and "-"
@@ -236,7 +239,7 @@ def find_run_log(jobid: str, run_logs_dir: Path) -> Path:
 
     The match is a copy, so the run log it names (original_run_log()) is returned if it still exists: the job brings
     its copies up to date only when it starts and when it ends, and a job that was killed outright may have appended
-    its HDF5 conversion summary (and with it the "Manifest   :" line) to the run log but not to the copy.
+    the summary of its HDF5 check (and with it the "Manifest   :" line) to the run log but not to the copy.
     """
     # glob() lists the names matching the pattern; is_file() follows a symbolic link and is False when the link
     # points nowhere, so dangling links are dropped here.
@@ -269,15 +272,15 @@ def original_run_log(run_log: Path) -> Path:
 def manifest_of_run_log(run_log: Path) -> Path:
     """Return the manifest named in a run log: the path of its last "Manifest   :" line.
 
-    The line is written by the HDF5 conversion at the end of the job (scripts/h5_convert.py), so a job that has not
-    reached its conversion yet (still queued or running), or that converts nothing (checks, merge), has none.
+    The line is written by the HDF5 check at the end of the job (scripts/h5_check.py), so a job that has not reached
+    its check yet (still queued or running), or that has none (checks, merge), has none.
     """
     found = MANIFEST_LINE_RE.findall(run_log.read_text(errors="replace"))
     if not found:
         raise AnalysisError(
-            f"the run log {run_log} names no manifest (no 'Manifest   :' line of an HDF5 conversion): the job has "
-            "not converted anything yet, or it is not a perams or gen_perams job. Use --h5-dir with the folder of "
-            "its HDF5 files instead"
+            f"the run log {run_log} names no manifest (no 'Manifest   :' line of an HDF5 check): the job has not "
+            "reached its end yet, or it is not a perams or gen_perams job. Use --h5-dir with the folder of its HDF5 "
+            "files instead"
         )
     return Path(found[-1])
 
@@ -285,17 +288,17 @@ def manifest_of_run_log(run_log: Path) -> Path:
 def candidates_from_manifest(manifest_path: Path, prefix: Optional[str]) -> list:
     """Return the perambulator files a job's manifest lists, as Candidates.
 
-    The manifest (scripts/h5_manifest.py) is JSON: its "units" are the HDF5 files of the job, each with its "kind"
-    and its "output" path. Only the units of kind "perambulators" are kept: the eigenvectors and eigenvalues are
-    not needed (the pion elemental is trivial, see the module docstring) and the generalized perambulators belong
-    to three-point functions.
+    The manifest (scripts/h5_manifest.py, any version of h5_manifest.READABLE_MANIFEST_VERSIONS) is JSON: its "units"
+    are the HDF5 files of the job, each with its "kind" and its "output" path. Only the units of kind "perambulators"
+    are kept: the eigenvectors and eigenvalues are not needed (the pion elemental is trivial, see the module docstring)
+    and the generalized perambulators belong to three-point functions.
     """
     try:
         manifest = json.loads(manifest_path.read_text())
     except (OSError, ValueError) as err:  # ValueError: also json.JSONDecodeError, a file that is not JSON
         raise AnalysisError(f"cannot read the manifest {manifest_path}: {err}") from None
     if not isinstance(manifest, dict) or not isinstance(manifest.get("units"), list):
-        raise AnalysisError(f"{manifest_path} is not a manifest of an HDF5 conversion (no list of 'units')")
+        raise AnalysisError(f"{manifest_path} is not a manifest of a job's HDF5 files (no list of 'units')")
     return [
         Candidate(Path(unit["output"]), prefix, bool(unit.get("required", True)))
         for unit in manifest["units"]
@@ -307,7 +310,8 @@ def candidates_from_folder(folder: Path, prefix: Optional[str]) -> list:
     """Return every HDF5 file below `folder` (recursively, sorted), as Candidates.
 
     Which of them are perambulators is decided when they are opened (read_metadata()). Hidden files are left out:
-    the converter writes its unfinished files as ".<name>.tmp-<tag>" (scripts/h5_convert.py).
+    quda_laph writes a file under the temporary name ".<name>.tmp-<job id>" and renames it when it is complete, and a
+    killed job may leave such a file behind (the earlier conversion did the same).
     """
     if not folder.is_dir():
         raise AnalysisError(f"{folder} is not a folder")
@@ -338,7 +342,7 @@ def resolve_candidates(args, run_logs_dir: Path) -> tuple:
 class PerambulatorFile:
     """One perambulator file: what it is (from its attributes), and what was computed from it.
 
-    The attributes are those scripts/h5_convert.py writes (wiki/H5-conversion.md#attributes). `correlator` is C(t)
+    The attributes are those quda_laph writes (wiki/HDF5-files.md#attributes). `correlator` is C(t)
     for every sink time t (pion_correlator()); `slices` keeps the few time slices tau(t, t0) the checks need.
     """
 
@@ -352,7 +356,7 @@ class PerambulatorFile:
     flavor: str
     boundary: str  # the fermion boundary condition in time, e.g. "antiperiodic", or "unknown"
     group: str  # files with the same group belong together (see group_key())
-    # The attribute n_missing_records: how many records the converter did not find on file (None: the file does not
+    # The attribute n_missing_records: how many records quda_laph has not computed (yet) (None: the file does not
     # say). Compared with nan_entries by nan_mismatch().
     n_missing_records: Optional[int]
     correlator: Optional[np.ndarray] = None
@@ -383,10 +387,10 @@ def _text(value) -> str:
 def group_key(attrs) -> str:
     """Return the key of the family a perambulator file belongs to: its ensemble, config, and header.
 
-    The header (attribute header_xml, quda_laph's XML header of one binary file) holds the gauge configuration, the
-    gauge-link smearing, the LapH smearing and the quark action. Without its <FileKey> (the source time and spin of
-    that one binary file) it is the same for all files computed with the same physics, and differs otherwise: only
-    files with equal keys are compared by the cross-file check.
+    The header (attribute header_xml, quda_laph's XML header of the file) holds the gauge configuration, the gauge-link
+    smearing, the LapH smearing and the quark action. Without its <FileKey> (the source time of the file, and in a file
+    of the earlier conversion the source spin of its binary file) it is the same for all files computed with the same
+    physics, and differs otherwise: only files with equal keys are compared by the cross-file check.
     """
     header = FILE_KEY_RE.sub("", _text(attrs.get("header_xml", "")))
     return "|".join((_text(attrs.get("ensemble", "")), _text(attrs.get("cfg", "")), header))
@@ -571,7 +575,7 @@ def check_passed(deviation: Optional[float], tolerance: float) -> Optional[bool]
 def nan_mismatch(peram: PerambulatorFile) -> Optional[str]:
     """Return why the NaN of /peram are not just the records not on file, or None if they are (or it cannot be told).
 
-    scripts/h5_convert.py writes NaN + NaN j for each of the Nev numbers of a record that is not on file (a record is
+    quda_laph writes NaN + NaN j for each of the Nev numbers of a record that is not on file (a record is
     the vector over the sink eigenvector n, for one sink time, source eigenvector, sink spin and source spin), and
     counts those records in the attribute n_missing_records. A sound file therefore has exactly
     n_missing_records * Nev NaN numbers. More of them are NaN inside records that are on file (e.g. from an inversion
@@ -888,7 +892,7 @@ def parse_args(argv=None):
     )
     # The two other sources: at most one of them (argparse refuses both together).
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--manifest", help="the manifest.json of the job's HDF5 conversion")
+    source.add_argument("--manifest", help="the manifest.json of the job's HDF5 files (in its HDF5 check's work dir)")
     source.add_argument("--h5-dir", help="a folder: every perambulator HDF5 file below it")
     parser.add_argument(
         "--output-dir", default=str(DEFAULT_OUTPUT_DIR), help="where the PDFs go (default: quda-laph-run/run_analysis/)"

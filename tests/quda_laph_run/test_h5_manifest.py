@@ -6,23 +6,25 @@
 #     "jinja2",
 # ]
 # ///
-"""Tests of the generation side of the HDF5 conversion: scripts/h5_manifest.py and the yaml rules around it.
+"""Tests of the generation side of the HDF5 check: scripts/h5_manifest.py and the yaml rules around it.
 
 What is tested
 --------------
-  - the manifest of each job (which HDF5 files it converts, from which binary file sets): the units of perams and
-    gen_perams jobs, required and optional source times, merged computations, insertion times (default, subsets,
-    backward pairs), Dirac matrices, the momenta of the current (q^2max, the port of quda_laph's momentum list, the
-    7-axis shape and size), relative stubs made absolute, no manifest for checks/merge jobs or with h5_conversion
-    false;
-  - collisions: two binary file sets into one HDF5 file, within a job (refused by build_manifest()) and across the
-    jobs of a batch (colliding_outputs()); shared files of the same source are fine;
-  - the yaml rules (schema.validate_config()): h5_conversion a boolean and true in production; the HDF5 paths:
-    required placeholders, {tsrc}/{tsnk} nowhere else, absolute, ".h5", the production layout, ignored while no
-    job converts; the cluster keys h5_modules and h5_tasks_per_node;
-  - the manifest's JSON text, and every rendered SLURM script is valid bash (bash -n);
-  - the converter's own list of the 16 default Dirac matrices (h5_convert.default_gamma_names()) equals
-    schema.DEFAULT_INSERTION_GAMMAS - skipped without numpy, which h5_convert.py needs.
+  - the manifest of each job (which HDF5 files quda_laph writes, and so which the check at the end of the job
+    expects): the units of perams and gen_perams jobs (the smeared gauge field, the eigenvectors, the eigenvalues, the
+    perambulators per source time, the generalized perambulators per pair), their file names as quda_laph forms them
+    from the stubs ({tsrc}/{tsnk} replaced or "_tsrc<t>..." appended, ".h5" appended), required and optional source
+    times, merged computations of one file, insertion times (default, subsets, backward pairs), Dirac matrices, the
+    momenta of the current (q^2max, the port of quda_laph's momentum list, the 7-axis shape and size), relative paths
+    made absolute, no manifest for checks/merge jobs;
+  - conflicts: one file named as two kinds, or one generalized pair with two sets of Dirac matrices, q^2max or
+    insertion times, within a job (refused by build_manifest()) and across the jobs of a batch
+    (conflicting_outputs()); (generalized) perambulator files that two jobs write (shared_outputs(), a warning);
+  - the yaml rules (schema.validate_config()): the keys of the earlier HDF5 conversion refused (h5_conversion,
+    paths.h5_*_file) or only warned about (the file numbers, cluster.h5_tasks_per_node); {tsrc}/{tsnk} only in the
+    (generalized) perambulator stubs, without format spec; the cluster keys h5_modules and analysis_modules;
+  - the manifest's JSON text, and every rendered SLURM script is valid bash (bash -n) and ends with the check exactly
+    when it should.
 
 Usage (from the root of the repository; see wiki/Testing.md):
     ./run_checks.sh tests                                  # every test of the repository, in the test venv
@@ -50,14 +52,6 @@ RUN_PACKAGE_DIR = REPO_ROOT / "quda-laph-run"
 sys.path.insert(0, str(RUN_PACKAGE_DIR))  # quda-laph-run/, for `from scripts import ...`
 
 from scripts import h5_manifest, path_policy, render, repo_paths, schema  # noqa: E402
-
-# scripts/h5_convert.py, the converter, imports numpy, which nothing else in this file needs (the conversion runs on
-# the compute nodes, with numpy and h5py). So it is imported only if numpy is there; otherwise the one test that uses
-# it is skipped, and this file still runs with just pyyaml and jinja2.
-try:
-    from scripts import h5_convert  # noqa: E402
-except ImportError:
-    h5_convert = None
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 YAML_PATH = Path("test.yaml")
@@ -102,6 +96,14 @@ def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, wr
                                       write_eigenvalues=write_eigenvalues, production_log=production_log)  # fmt: skip
 
 
+def unchecked_manifest(config: dict, index: int, cfg: int) -> dict:
+    """The manifest of jobs[index] for config number cfg WITHOUT validating the yaml first: for the last guards of
+    build_manifest() and conflicting_outputs(), which schema.validate_config() keeps such yamls from reaching."""
+    job = config["jobs"][index]
+    resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
+    return h5_manifest.build_manifest(resolved, schema.resolve_job_dir_name(job, cfg), RUN_DIR)
+
+
 def summary(manifest: dict) -> list:
     """The units as compact tuples: (kind, tsrc, tsnk, required)."""
     return [(unit["kind"], unit.get("tsrc"), unit.get("tsnk"), unit["required"]) for unit in manifest["units"]]
@@ -113,30 +115,25 @@ class ManifestTest(unittest.TestCase):
     def test_production_jobs(self):
         config = load_fixture("production")
         perams = manifest_for(config, 0, 100)
-        # The eigenvalues come right after the eigenvectors, and are optional (quda_laph writes them only when it
-        # runs the eigensolve).
-        self.assertEqual(summary(perams), [("eigenvectors", None, None, True), ("eigenvalues", None, None, False),
+        # The smeared gauge field and the eigenvectors first; the eigenvalues after them, optional (quda_laph writes
+        # them only when it runs the eigensolve).
+        self.assertEqual(summary(perams), [("smeared_gauge_field", None, None, True),
+                                           ("eigenvectors", None, None, True), ("eigenvalues", None, None, False),
                                            ("perambulators", 0, None, True),
                                            ("perambulators", 24, None, True)])  # fmt: skip
         home = "/p/scratch/testproj/doe1/production"
+        gauge = f"{home}/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5"
+        self.assertEqual(perams["units"][0]["output"], gauge)
         self.assertEqual(
-            perams["units"][0]["stub"], f"{home}/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100"
+            perams["units"][1]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5"
         )
+        # The eigenvalue file: the perams job leaves laph_eigenvalues_file_name out, so its default is used.
         self.assertEqual(
-            perams["units"][0]["output"], f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5"
+            perams["units"][2]["output"], f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"
         )
-        # The eigenvalue file: the perams job leaves laph_eigenvalues_file_name out, so its default is used; the
-        # "stub" of an eigenvalue unit is the file itself.
-        self.assertEqual(
-            perams["units"][1]["stub"], f"{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
-        )
-        self.assertEqual(
-            perams["units"][1]["output"], f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"
-        )
-        # The flavor (ensemble.action.flavor, ud) is part of the perambulators' names.
-        self.assertEqual(perams["units"][2]["stub"],
-                         f"{home}/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100")  # fmt: skip
-        self.assertEqual(perams["units"][3]["output"],
+        # One file per source time: quda_laph replaces {tsrc} (folder and name) by the time. The flavor
+        # (ensemble.action.flavor, ud) is part of the perambulators' names.
+        self.assertEqual(perams["units"][4]["output"],
                          f"{home}/h5_data/A653/perambulators/cfg100/tsrc24/perambulator_ud_tsrc24_ensA653_cfg100.h5")  # fmt: skip
         self.assertEqual((perams["ensemble"], perams["cfg"], perams["nev"], perams["lattice_extents"]),
                          ("A653", 100, 16, [24, 24, 24, 48]))  # fmt: skip
@@ -144,10 +141,12 @@ class ManifestTest(unittest.TestCase):
         # paths above, which are the same whichever run of generate_jobs.py computed them.
         self.assertEqual(perams["quda_laph_log"],
                          f"{home}/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log")  # fmt: skip
-        self.assertTrue(perams["remove_gamma4"])
+        self.assertFalse(perams["testing_mode"])
+        self.assertNotIn("stub", perams["units"][0])  # no binary files any more
         gen = manifest_for(config, 1, 100)
         # (0, 12) and the backward (20, 12): source times 0 and 20 required, the shared sink time 12 optional.
         self.assertEqual(summary(gen), [
+            ("smeared_gauge_field", None, None, True),
             ("eigenvectors", None, None, True),
             ("eigenvalues", None, None, False),
             ("perambulators", 0, None, True),
@@ -162,46 +161,48 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(pairs[0]["gammas"], list(schema.DEFAULT_INSERTION_GAMMAS))
         self.assertEqual(pairs[1]["output"], f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/"
                                              "gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5")  # fmt: skip
-        # Both jobs share the eigenvectors, the eigenvalue file (the gen_perams job spells its path out in full, the
-        # perams job uses the default: the same file) and source time 0: the same source, so no collision.
-        self.assertEqual(gen["units"][1]["stub"], perams["units"][1]["stub"])
-        self.assertEqual(h5_manifest.colliding_outputs([perams, gen]), [])
-
-    @unittest.skipUnless(h5_convert, "needs numpy (scripts/h5_convert.py imports it)")
-    def test_the_converter_has_the_same_default_dirac_matrices(self):
-        # The manifest of a gen_perams job without insertion_gammas lists schema.DEFAULT_INSERTION_GAMMAS (see
-        # test_production_jobs). The converter marks such an HDF5 file with default_gammas = True by comparing that
-        # list with its own copy, h5_convert.default_gamma_names(), rebuilt there because schema.py needs pyyaml.
-        # The two must stay equal, in the same order.
-        self.assertEqual(h5_convert.default_gamma_names(), list(schema.DEFAULT_INSERTION_GAMMAS))
+        # Both jobs share the smeared gauge field, the eigenvectors, the eigenvalue file (the gen_perams job spells its
+        # path out in full, the perams job uses the default: the same file) and source time 0 of the perambulators:
+        # no conflict, and only source time 0 is a perambulator file that both jobs write.
+        self.assertEqual(
+            [unit["output"] for unit in gen["units"][:3]], [unit["output"] for unit in perams["units"][:3]]
+        )
+        self.assertEqual(h5_manifest.conflicting_outputs([perams, gen]), [])
+        self.assertEqual(h5_manifest.shared_outputs([perams, None, gen]),
+                         [(perams["units"][3]["output"], ["perams_cfg0100", "gen_perams_cfg0100"])])  # fmt: skip
 
     def test_merged_computations_subsets_and_canonical_gammas(self):
-        gen = manifest_for(load_fixture("edge"), 1, 7)
+        gen = manifest_for(load_fixture("edge"), 1, 7, run_dir=Path("/runs/cfg0007"))
         pairs = {(unit["tsrc"], unit["tsnk"]): unit for unit in gen["units"] if unit["kind"] == "gen_perambulators"}
-        self.assertEqual(pairs[(3, 9)]["ins_times"], [4, 5, 6, 7, 8])  # [4, 5, 8] and 4..8, united
+        self.assertEqual(pairs[(3, 9)]["ins_times"], [4, 5, 6, 7, 8])  # a list and a range of the same times: one unit
         self.assertEqual(pairs[(9, 3)]["ins_times"], [3, 4, 5, 6, 7, 8, 9])  # backward, the default times
         self.assertEqual(pairs[(40, 2)]["ins_times"], [0])  # testing mode: a time outside 2..40 is allowed
         self.assertEqual(pairs[(3, 9)]["gammas"], ["1", "gamma4 gamma5", "gamma1"])  # canonical names
         self.assertEqual(pairs[(40, 2)]["gammas"], ["gamma5"])
+        self.assertTrue(gen["testing_mode"])
+        # The generalized stub ends in .hdf5: quda_laph appends no .h5, and replaces both placeholders.
+        self.assertEqual(pairs[(3, 9)]["output"], '/runs/cfg0007/gen "x"/3-9/gp_7.hdf5')
         perambs = {unit["tsrc"]: unit for unit in gen["units"] if unit["kind"] == "perambulators"}
         self.assertTrue(perambs[9]["required"])  # the sink of (3, 9) but the source of (9, 3)
         self.assertFalse(perambs[2]["required"])  # only a sink time
-        self.assertTrue(perambs[9]["stub"].endswith("/pp_7") and perambs[40]["stub"].endswith("/pp2_7"))
-        # The {tsrc:02d} and {cfg:03d} format specs of edge.yaml.
-        self.assertTrue(perambs[2]["output"].endswith("/peram_t02_cfg007.h5"))
+        # {tsrc} in a folder of a relative stub, and a stub without placeholders (_tsrc<t> and .h5 appended).
+        self.assertEqual(perambs[9]["output"], "/runs/cfg0007/peram 'q'/t9/pp_7.h5")
+        self.assertEqual(perambs[40]["output"], "/runs/cfg0007/pp2_7_tsrc40.h5")
+        # Without placeholders, a generalized stub gets _tsrc<t>_tsnk<t>.
+        self.assertEqual(pairs[(40, 2)]["output"], "/runs/cfg0007/gp2_7_tsrc40_tsnk2.h5")
 
-    def test_relative_stubs_are_made_absolute(self):
+    def test_relative_paths_are_made_absolute(self):
         manifest = manifest_for(load_fixture("full"), 1, 2000, run_dir=Path("/scratch/full/cfg2000"))
-        self.assertEqual(manifest["units"][1]["stub"], "/scratch/full/cfg2000/laph_eigenvalues_2000")
-        self.assertEqual(manifest["units"][2]["stub"], "/scratch/full/cfg2000/quark_perambs_2000")
+        outputs = {unit["kind"]: unit["output"] for unit in manifest["units"]}
+        self.assertEqual(outputs["smeared_gauge_field"], "/scratch/full/cfg2000/smeared_gauge_field_2000.h5")
+        self.assertEqual(outputs["eigenvalues"], "/scratch/full/cfg2000/laph_eigenvalues_2000.h5")
+        self.assertEqual(manifest["units"][3]["output"], "/scratch/full/cfg2000/quark_perambs_2000_tsrc8.h5")
         self.assertEqual(manifest["run_dir"], "/scratch/full/cfg2000")
 
-    def test_no_manifest_without_conversion(self):
+    def test_no_manifest_for_checks_and_merge(self):
         config = load_fixture("full")
         self.assertIsNone(manifest_for(config, 0, 2000))  # checks
         self.assertIsNone(manifest_for(config, 2, 2000))  # merge
-        set_at(config, ("h5_conversion",), False)
-        self.assertIsNone(manifest_for(config, 1, 2000))  # perams, but the conversion is off
 
     def test_no_eigenvalue_unit_when_the_build_does_not_save_them(self):
         # generate_jobs.py passes write_eigenvalues=False for a quda_laph build without <LaphEigenvaluesFileName>:
@@ -212,43 +213,40 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(without["units"], [unit for unit in with_them["units"] if unit["kind"] != "eigenvalues"])
 
     def test_the_production_log_is_named_by_production_manifests_only(self):
-        # The converter records the HDF5 files of a production job in the log its manifest names (made absolute);
-        # every other job's manifest names none, whatever generate_jobs.py passes, and records nothing.
+        # The check records the HDF5 files of a production job in the log its manifest names (made absolute); every
+        # other job's manifest names none, whatever generate_jobs.py passes, and records nothing.
         log = "repo/quda-laph-run/production_data.csv"
         production = manifest_for(load_fixture("production"), 0, 100, production_log=log)
         self.assertEqual(production["production_log"], os.path.abspath(log))
         self.assertNotIn("production_log", manifest_for(load_fixture("full"), 1, 2000, production_log=log))
         self.assertNotIn("production_log", manifest_for(load_fixture("production"), 0, 100))
-        self.assertEqual(production["manifest_version"], 3)  # an optional key: the version did not change
 
     def test_manifest_versions(self):
-        # Version 2 added the eigenvalue units, version 3 the momenta of the generalized perambulators; the converter
-        # still reads versions 1 and 2 (jobs generated before).
-        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 3)
-        self.assertEqual(h5_manifest.MANIFEST_VERSION, 3)
-        self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2, 3))
-        self.assertEqual(h5_manifest.KINDS, ("eigenvectors", "eigenvalues", "perambulators", "gen_perambulators"))
+        # Version 4: the files that quda_laph writes itself. The analysis still reads versions 1 to 3 (the manifests of
+        # the earlier conversion name their HDF5 files in the same keys).
+        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 4)
+        self.assertEqual(h5_manifest.MANIFEST_VERSION, 4)
+        self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2, 3, 4))
+        self.assertEqual(h5_manifest.KINDS, ("smeared_gauge_field", "eigenvectors", "eigenvalues", "perambulators",
+                                             "gen_perambulators"))  # fmt: skip
 
-    def test_eigenvalue_files_into_one_hdf5_file_are_refused(self):
-        # Two jobs with different eigenvalue files (allowed: they have different eigenvector stubs) whose HDF5 path
-        # has no {job}: both would write the same HDF5 file from different binary files.
+    def test_one_file_as_two_kinds_is_refused(self):
+        # The eigenvalue file named like the eigenvector file once ".h5" is appended: schema.py refuses it before
+        # (EigenvalueFileTest); this is the last guard of the manifest itself.
         config = load_fixture("full")
-        set_at(config, ("jobs", 3, "smeared_quark_file_stub"), "other_eigenvectors_{cfg}")
-        set_at(config, ("jobs", 3, "laph_eigenvalues_file_name"), "other_eigenvalues_{cfg}")
-        collisions = h5_manifest.colliding_outputs([manifest_for(config, 1, 2000), manifest_for(config, 3, 2000)])
-        self.assertEqual(len(collisions), 2)  # the eigenvectors and the eigenvalues
-        (output, users) = next((output, users) for output, users in collisions if "/eigenvalues/" in output)
-        self.assertTrue(output.endswith("/eigenvalue_ensens-name_cfg2000.h5"))
-        self.assertIn("eigenvalues of", users[0])
-        self.assertIn("other_eigenvalues_2000 (gen_perams_cfg2000)", users[1])
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        resolved.job["laph_eigenvalues_file_name"] = resolved.job["smeared_quark_file_stub"] + ".h5"
+        with self.assertRaisesRegex(h5_manifest.H5ManifestError, "written both as eigenvectors and as eigenvalues"):
+            h5_manifest.build_manifest(resolved, "perams_cfg2000", RUN_DIR)
 
-    def test_two_file_lists_into_one_file_are_refused(self):
+    def test_one_file_of_two_tasks_is_one_unit(self):
+        # The perams job's second task computes source times 8 and 12 again, into the same file list: the same
+        # files, listed once.
         config = load_fixture("full")
-        # The perams job's second task computes source times 8 and 12 again, into another file list.
-        set_at(config, ("jobs", 1, "perambulator_tasks", 1, "file_list", "file_name_stub"), "other_{cfg}")
-        with self.assertRaisesRegex(h5_manifest.H5ManifestError,
-                                    "2 different binary file sets would be converted into the same HDF5 file"):  # fmt: skip
-            manifest_for(config, 1, 2000)
+        tasks = config["jobs"][1]["perambulator_tasks"]
+        tasks[1]["computation_set"]["computations"] = copy.deepcopy(tasks[0]["computation_set"]["computations"])
+        perambs = [unit for unit in manifest_for(config, 1, 2000)["units"] if unit["kind"] == "perambulators"]
+        self.assertEqual([unit["tsrc"] for unit in perambs], [8, 12])
 
     def test_momenta_of_the_current(self):
         # Every generalized-perambulator unit records the task's q^2max (insertion_momentum_squared_max): 3 in the
@@ -267,8 +265,8 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual("max_momentum_squared" in unit, unit["kind"] == "gen_perambulators")
 
     def test_one_pair_with_two_q2max_is_refused(self):
-        # The last guard (schema.py refuses two values for one stub before): one pair of one file set computed by two
-        # tasks with different q^2max cannot be one HDF5 file - nor one binary file set.
+        # The last guard (schema.py refuses two values for one stub before): one pair of one file computed by two
+        # tasks with different q^2max cannot be one HDF5 file.
         config = load_fixture("full")
         task = copy.deepcopy(config["jobs"][3]["gen_perambulator_tasks"][0])
         task["computation_set"]["insertion_momentum_squared_max"] = 1
@@ -276,6 +274,17 @@ class ManifestTest(unittest.TestCase):
         resolved = path_policy.resolve_job(config, config["jobs"][3], 2000, GENERATED_AT, where="jobs[3]")
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different insertion_momentum_squared_max"):
             h5_manifest.build_manifest(resolved, "gen_perams_cfg2000", RUN_DIR)
+
+    def test_one_pair_with_two_sets_of_insertion_times_is_refused(self):
+        # New with quda_laph's HDF5 files: the file of a pair holds ONE set of insertion times (its data set
+        # ins_times), and quda_laph refuses to open it for a computation with another set.
+        config = load_fixture("full")
+        computations = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
+        computations[1]["sink_time"] = 12  # the pair (0, 12) of the first computation, with other insertion times
+        # schema.py refuses it (test_schema.py: GenPairsPerFileTest); this is the last guard.
+        self.assertIn("with the insertion times", validation_error(config))
+        with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different sets of insertion times"):
+            unchecked_manifest(config, 3, 2000)
 
     def test_insertion_momentum_list(self):
         # The port of quda_laph's insertionMomentumList() (gen_perambulator_kernels.cc, commit 5bec64d): by n^2,
@@ -308,23 +317,36 @@ class ManifestTest(unittest.TestCase):
         task["computation_set"]["insertion_gammas"] = ["gamma5"]
         config["jobs"][3]["gen_perambulator_tasks"].append(task)
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different lists of Dirac matrices"):
-            manifest_for(config, 3, 2000)
+            unchecked_manifest(config, 3, 2000)
 
-    def test_collisions_across_jobs(self):
+    def test_conflicts_and_shared_files_across_jobs(self):
         config = load_fixture("full")
-        del config["paths"]["h5_perambulators_file"]  # the default path, without {job}
+        # The gen_perams job writes its ordinary perambulators into the perams job's file list: source time 12 (the
+        # sink of its first pair... and the perams job's second source time) is written by both jobs.
+        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+               "quark_perambs_{cfg}")  # fmt: skip
         perams, gen = manifest_for(config, 1, 2000), manifest_for(config, 3, 2000)
-        collisions = h5_manifest.colliding_outputs([perams, None, gen])
-        self.assertEqual(len(collisions), 1)
-        output, users = collisions[0]
-        self.assertIn("/perambulators/cfg2000/tsrc12/", output)
-        self.assertEqual(len(users), 2)
-        self.assertIn("quark_perambs_2000 (perams_cfg2000)", users[0])
-        self.assertIn("quark_perambs_from_gen_2000 (gen_perams_cfg2000)", users[1])
+        shared = h5_manifest.shared_outputs([perams, None, gen])
+        self.assertEqual([output for output, _ in shared], [f"{RUN_DIR}/quark_perambs_2000_tsrc12.h5"])
+        self.assertEqual(shared[0][1], ["perams_cfg2000", "gen_perams_cfg2000"])
+        self.assertEqual(h5_manifest.conflicting_outputs([perams, gen]), [])  # the same kind: no conflict
+        # A second gen_perams job with the same stub and pair, but other Dirac matrices: quda_laph would refuse the
+        # file in whichever job comes second. (schema.py refuses such a yaml; conflicting_outputs() is the guard of
+        # generate_jobs.py for what the yaml rules cannot see.)
+        other = copy.deepcopy(config["jobs"][3])
+        other["name"] = "other"
+        other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
+        config["jobs"].append(other)
+        conflicts = h5_manifest.conflicting_outputs([gen, unchecked_manifest(config, 4, 2000)])
+        self.assertEqual(len(conflicts), 2)  # both pairs of the task
+        self.assertIn("two different lists of Dirac matrices", conflicts[0][1])
+        self.assertIn("in gen_perams_cfg2000", conflicts[0][1])
+        self.assertIn("in other_cfg2000", conflicts[0][1])
 
     def test_shapes_sizes_and_json(self):
         manifest = manifest_for(load_fixture("production"), 1, 100)
-        eigvecs, eigvals, gen = manifest["units"][0], manifest["units"][1], manifest["units"][5]
+        gauge, eigvecs, eigvals, gen = (manifest["units"][i] for i in (0, 1, 2, 6))
+        self.assertEqual(h5_manifest.output_shape(gauge, manifest), (4, 48, 24, 24, 24, 3, 3))
         self.assertEqual(h5_manifest.output_shape(eigvecs, manifest), (48, 16, 24, 24, 24, 3))
         # The eigenvalues: (T, Nev), the leading axes of the eigenvectors; real float64, also for a single-precision
         # ensemble (quda_laph writes them as doubles).
@@ -339,8 +361,11 @@ class ManifestTest(unittest.TestCase):
         # A unit without the key (version 1 or 2 manifest): one momentum.
         old = {key: value for key, value in gen.items() if key != "max_momentum_squared"}
         self.assertEqual(h5_manifest.output_shape(old, manifest), (16, 1, 13, 16, 16, 4, 4))
+        # The lattice fields in the host precision of the run: complex64 in single precision.
         single = dict(manifest, cpu_precision="single")
         self.assertEqual(h5_manifest.output_bytes(eigvecs, single), 48 * 16 * 24**3 * 3 * 8)
+        self.assertEqual(h5_manifest.output_bytes(gauge, single), 4 * 48 * 24**3 * 9 * 8)
+        self.assertEqual(h5_manifest.output_bytes(gauge, manifest), 4 * 48 * 24**3 * 9 * 16)
         count, total = h5_manifest.total_output_bytes([manifest, manifest])  # shared files count once
         self.assertEqual(count, len(manifest["units"]))
         text = h5_manifest.to_json(manifest)
@@ -350,77 +375,106 @@ class ManifestTest(unittest.TestCase):
 
 
 class H5ConfigRulesTest(unittest.TestCase):
-    """The yaml rules of the HDF5 conversion (schema.validate_config(), path_policy.py)."""
+    """The yaml rules around quda_laph's HDF5 files (schema.validate_config(), path_policy.py)."""
 
     def assert_refused(self, config, fragment):
         message = validation_error(config)
         self.assertIsNotNone(message, f"expected a refusal containing {fragment!r}")
         self.assertIn(fragment, message)
 
-    def test_h5_conversion_switch(self):
-        for value in ("false", "yes", None, 1):
+    def test_keys_of_the_conversion_are_refused(self):
+        # h5_conversion and the four HDF5 paths of `paths` said whether and where the conversion wrote its files:
+        # ignoring them would put data elsewhere without a word, so they are refused, whatever their value.
+        for value in (True, False):
             with self.subTest(value=value):
                 self.assert_refused(set_at(load_fixture("full"), ("h5_conversion",), value),
-                                    f"h5_conversion must be a boolean (true/false), got {value!r}")  # fmt: skip
-        self.assertIsNone(validation_error(set_at(load_fixture("full"), ("h5_conversion",), False)))
-        self.assert_refused(set_at(load_fixture("production"), ("h5_conversion",), False),
-                            "paths.production is true, so h5_conversion must be true")  # fmt: skip
-        self.assertTrue(schema.h5_conversion(load_fixture("production")))  # left out: on
+                                    "h5_conversion is no longer a key")  # fmt: skip
+        for key, replacement in schema.OBSOLETE_H5_PATH_KEYS.items():
+            with self.subTest(key=key):
+                config = set_at(load_fixture("production"), ("paths", key), "{homefolder}/x_{cfg}.h5")
+                self.assert_refused(config, f"paths.{key} is no longer a key: quda_laph writes its HDF5 files "
+                                            f"itself, where {replacement} says")  # fmt: skip
 
-    def test_required_placeholders(self):
+    def test_file_numbers_and_tasks_per_node_are_only_warned_about(self):
+        # The file numbers of the earlier binary files (quda_laph ignores them) and the converter processes per node:
+        # accepted, with one warning that names them; edge.yaml has some of each.
+        config = load_fixture("edge")
+        self.assertIsNone(validation_error(config))
+        self.assertEqual(schema.obsolete_key_locations(config), [
+            "cluster.h5_tasks_per_node",
+            "jobs[0].perambulator_tasks[0].file_list.min_file_number",
+            "jobs[0].perambulator_tasks[0].file_list.max_file_number",
+        ])  # fmt: skip
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            schema.warn_obsolete_keys(config)
+        self.assertTrue(stderr.getvalue().startswith("Warning: ignored, since quda_laph writes HDF5 files"))
+        self.assertIn("jobs[0].perambulator_tasks[0].file_list.min_file_number", stderr.getvalue())
+        # A yaml without them gets no warning; every file list of every job type is looked at.
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            schema.warn_obsolete_keys(load_fixture("full"))
+        self.assertEqual(stderr.getvalue(), "")
+        config = load_fixture("full")
+        set_at(config, ("jobs", 2, "merge_tasks", 0, "input_file_lists", 1, "max_file_number"), 3)
+        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "min_file_number"), 0)
+        self.assertEqual(schema.obsolete_key_locations(config), [
+            "jobs[2].merge_tasks[0].input_file_lists[1].max_file_number",
+            "jobs[3].gen_perambulator_tasks[0].perambulator_file_list.min_file_number",
+        ])  # fmt: skip
+
+    def test_unit_placeholders_only_in_perambulator_stubs(self):
         cases = [
-            ("h5_eigenvectors_file", "{homefolder}/e.h5", "must contain {cfg}"),
-            ("h5_eigenvalues_file", "{homefolder}/ev.h5", "must contain {cfg}"),
-            ("h5_eigenvalues_file", "{homefolder}/ev_{cfg}_{tsrc}.h5", "may not use {tsrc}"),
-            ("h5_eigenvalues_file", "{homefolder}/ev_{cfg}", "must end in '.h5'"),
-            ("h5_perambulators_file", "{homefolder}/p_{cfg}.h5", "must contain {tsrc}"),
-            ("h5_gen_perambulators_file", "{homefolder}/g_{cfg}_{tsrc}.h5", "must contain {tsnk}"),
-            ("h5_perambulators_file", "{homefolder}/p_{cfg}_{tsrc}_{tsnk}.h5", "may not use {tsnk}"),
-            ("h5_eigenvectors_file", "{homefolder}/e_{cfg}_{tsrc}.h5", "may not use {tsrc}"),
-            ("h5_perambulators_file", "h5/p_{cfg}_{tsrc}.h5", "must be an absolute path"),
-            ("h5_perambulators_file", "{homefolder}/p_{cfg}_{tsrc}", "must end in '.h5'"),
-            ("h5_perambulators_file", "{homefolder}/p_{cfg}_{tsrc:q}.h5", "invalid format spec 'q' for {tsrc}"),
+            (
+                ("jobs", 1, "smeared_quark_file_stub"),
+                "sq_{cfg}_{tsrc}",
+                "may not use {tsrc}: it is the source time of one (generalized) perambulator file, filled in by "
+                "quda_laph, only in the file_name_stub of (generalized) perambulator files",
+            ),
+            (
+                ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                "p_{tsrc}_{tsnk}",
+                "may not use {tsnk}: it is the sink time of one generalized-perambulator file, filled in by quda_laph, "
+                "only in the file_name_stub of generalized perambulator files",
+            ),
+            (
+                ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+                "p_{tsnk}",
+                "may not use {tsnk}",
+            ),
+            (("jobs", 1, "laph_eigenvalues_file_name"), "ev_{tsrc}", "may not use {tsrc}"),
+            (("paths", "input_xml_file"), "/x/{tsrc}.xml", "may not use {tsrc}"),
+            # quda_laph knows {tsrc} only in exactly this spelling (LaphH5Layout::checkStub).
+            (
+                ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                "p_{tsrc:02d}",
+                "write {tsrc} without a format spec: quda_laph fills it in itself",
+            ),
         ]
-        for key, value, fragment in cases:
-            with self.subTest(key=key, value=value):
-                self.assert_refused(set_at(load_fixture("full"), ("paths", key), value), fragment)
-        accepted = set_at(load_fixture("full"), ("paths", "h5_perambulators_file"), "/h5/{job}/p_{tsrc:03d}_{cfg}.h5")
-        self.assertIsNone(validation_error(accepted))
-
-    def test_unit_placeholders_only_in_h5_paths(self):
-        config = set_at(load_fixture("full"), ("jobs", 1, "smeared_quark_file_stub"), "sq_{cfg}_{tsrc}")
-        self.assert_refused(config, "may not use {tsrc}: it is the source time of one HDF5 output file, filled in "
-                                    "only in paths.h5_perambulators_file, paths.h5_gen_perambulators_file")  # fmt: skip
-
-    def test_production_layout_of_the_h5_paths(self):
-        config = set_at(load_fixture("production"), ("paths", "h5_eigenvectors_file"), "{homefolder}/e_{cfg}.h5")
-        self.assert_refused(config, "paths.production is true, so paths.h5_eigenvectors_file must be "
-                                    "'{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/"
-                                    "eigenvector_ens{ensemble_name}_cfg{cfg}.h5'")  # fmt: skip
-        config = set_at(load_fixture("production"), ("paths", "h5_eigenvalues_file"), "{homefolder}/ev_{cfg}.h5")
-        self.assert_refused(config, "paths.production is true, so paths.h5_eigenvalues_file must be "
-                                    "'{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/"
-                                    "eigenvalue_ens{ensemble_name}_cfg{cfg}.h5'")  # fmt: skip
-
-    def test_h5_paths_are_ignored_while_nothing_converts(self):
-        bad = "relative/and/without/placeholders"
-        config = set_at(load_fixture("full"), ("paths", "h5_perambulators_file"), bad)
-        self.assert_refused(config, "paths.h5_perambulators_file 'relative/and/without/placeholders' must contain")
-        self.assertIsNone(validation_error(set_at(copy.deepcopy(config), ("h5_conversion",), False)))
-        # Only checks and merge jobs: no job converts, the keys are not path fields.
-        only_checks = copy.deepcopy(config)
-        only_checks["jobs"] = [job for job in only_checks["jobs"] if job["type"] in ("checks", "merge")]
-        self.assertIsNone(validation_error(only_checks))
-        resolved = path_policy.resolve_job(only_checks, only_checks["jobs"][0], 2000, GENERATED_AT)
-        self.assertEqual(resolved.h5_paths, {})
+        for location, value, fragment in cases:
+            with self.subTest(location=location, value=value):
+                self.assert_refused(set_at(load_fixture("full"), location, value), fragment)
+        # Accepted: {tsrc} in every perambulator stub (written and read), {tsrc} and {tsnk} in a generalized one.
+        config = load_fixture("full")
+        for location in (("jobs", 0, "check_tasks", 0, "file_list", "file_name_stub"),
+                         ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                         ("jobs", 1, "perambulator_tasks", 1, "file_list", "file_name_stub"),
+                         ("jobs", 2, "merge_tasks", 0, "output_file_list", "file_name_stub"),
+                         ("jobs", 2, "merge_tasks", 0, "input_file_lists", 0, "file_name_stub")):  # fmt: skip
+            set_at(config, location, "t{tsrc}/quark_perambs_{cfg}")
+        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name_stub"), "g/{tsrc}/{tsnk}.h5")
+        self.assertIsNone(validation_error(config))
+        # resolve_job() leaves them for quda_laph, and fills in the rest.
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.assertEqual(
+            resolved.job["perambulator_tasks"][0]["file_list"]["file_name_stub"], "t{tsrc}/quark_perambs_2000"
+        )
 
     def test_cluster_keys(self):
         cases = [
             ("h5_modules", [], "cluster.h5_modules must be a non-empty list"),
             ("h5_modules", "h5py", "cluster.h5_modules must be a non-empty list"),
             ("h5_modules", ["h5py", "bad;rm"], "cluster.h5_modules[1] must be a module name"),
-            ("h5_tasks_per_node", 0, "cluster.h5_tasks_per_node"),
-            ("h5_tasks_per_node", "4", "cluster.h5_tasks_per_node"),
             # The modules of the perambulator analysis: a list (unlike h5_modules it may be empty) of module names.
             ("analysis_modules", "matplotlib", "cluster.analysis_modules must be a list of module names"),
             ("analysis_modules", None, "cluster.analysis_modules must be a list of module names"),
@@ -430,34 +484,21 @@ class H5ConfigRulesTest(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 self.assert_refused(set_at(load_fixture("full"), ("cluster", key), value), fragment)
         config = load_fixture("full")
-        config["cluster"].update(h5_modules=["Stages/2026", "Python/3.13.5", "h5py"], h5_tasks_per_node=32,
+        config["cluster"].update(h5_modules=["Stages/2026", "Python/3.13.5", "h5py"],
                                  analysis_modules=["matplotlib/3.9.2"])  # fmt: skip
         self.assertIsNone(validation_error(config))
         self.assertEqual(schema.h5_modules(config["cluster"]), ["Stages/2026", "Python/3.13.5", "h5py"])
         self.assertEqual(schema.analysis_modules(config["cluster"]), ["matplotlib/3.9.2"])
-        self.assertEqual(schema.h5_tasks_per_node(load_fixture("full")["cluster"]), 16)  # the default
+        self.assertEqual(schema.h5_modules(load_fixture("full")["cluster"]), ["Python", "SciPy-bundle", "h5py"])
         self.assertEqual(schema.analysis_modules(load_fixture("full")["cluster"]), ["matplotlib"])  # the default
         config["cluster"]["analysis_modules"] = []  # matplotlib from h5_modules already: allowed
         self.assertIsNone(validation_error(config))
 
-    def test_defaults_are_the_production_layout(self):
-        config = load_fixture("production")
-        resolved = path_policy.resolve_job(config, config["jobs"][0], 100, GENERATED_AT)
-        home = "/p/scratch/testproj/doe1/production"
-        self.assertEqual(resolved.h5_paths, {
-            "h5_eigenvectors_file": f"{home}/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
-            "h5_eigenvalues_file": f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
-            "h5_perambulators_file": f"{home}/h5_data/A653/perambulators/cfg100/tsrc{{tsrc}}/"
-                                     "perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5",
-            "h5_gen_perambulators_file": f"{home}/h5_data/A653/gen_perambulators/cfg100/tsrc{{tsrc}}/tsnk{{tsnk}}/"
-                                         "gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5",
-        })  # fmt: skip
-
 
 class RenderedScriptTest(unittest.TestCase):
-    """Every rendered SLURM script is valid bash, and ends with the conversion exactly when it should."""
+    """Every rendered SLURM script is valid bash, and ends with the HDF5 check exactly when it should."""
 
-    def test_bash_syntax_and_conversion_block(self):
+    def test_bash_syntax_and_check_block(self):
         fake = Path("/fake/repo")
         for fixture in ("full", "edge", "production"):
             config = load_fixture(fixture)
@@ -480,10 +521,11 @@ class RenderedScriptTest(unittest.TestCase):
                         handle.flush()
                         result = subprocess.run(["bash", "-n", handle.name], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    converts = job["type"] in ("perams", "gen_perams")
-                    self.assertEqual("run_h5_conversion" in script, converts)
-                    self.assertTrue(script.rstrip().endswith("exit $JOB_EXIT" if converts else "exit $SRUN_EXIT"))
-                    if converts:
+                    checks = job["type"] in ("perams", "gen_perams")
+                    self.assertEqual("run_h5_check" in script, checks)
+                    self.assertNotIn("run_h5_conversion", script)
+                    self.assertTrue(script.rstrip().endswith("exit $JOB_EXIT" if checks else "exit $SRUN_EXIT"))
+                    if checks:
                         # The manifest between the here-document markers is exactly the JSON of the manifest.
                         body = script.split("<<'END_OF_H5_MANIFEST'\n", 1)[1].split("\nEND_OF_H5_MANIFEST\n", 1)[0]
                         self.assertEqual(json.loads(body), manifest)

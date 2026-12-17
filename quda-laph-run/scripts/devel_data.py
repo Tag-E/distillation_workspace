@@ -3,7 +3,7 @@
 A run of generate_jobs.py on a yaml with paths.production true writes production data, which is kept for analysis:
 nothing here concerns it. Every other run - a *development* run - writes a batch of files that is usually wanted
 for a while and then not at all: the job files (input XML, scripts, .out, .log, run logs), the run directories,
-the binary data, its HDF5 conversion, the links in quda-laph-run/jobs/, the copies of the run logs in
+the HDF5 data quda_laph writes, the links in quda-laph-run/jobs/, the copies of the run logs in
 quda-laph-run/run_logs/ and the PDFs of the perambulator analysis. This module keeps track of them, so that
 clean_devel_data.py can show them and delete them again, without searching for them by hand.
 
@@ -19,7 +19,7 @@ How it works, in three parts:
     every folder the generation creates (or its jobs create when they run), by climbing to the topmost one that does
     not exist yet. Everything inside a root was put there by development runs, so a root can be deleted whole. On
     top of the roots come the generation's own files ("items"): its job folders and job files, which hold its
-    {timestamp}, the work folders of its HDF5 conversions, and what its submitted jobs wrote outside the roots (run
+    {timestamp}, the work folders of its HDF5 checks, and what its submitted jobs wrote outside the roots (run
     logs, their copies, the PDFs and GPU logs, found by discover_submissions()).
 
   - **Two tiers.** Generations that share a home folder share the folders the first of them created: the data
@@ -293,7 +293,7 @@ KIND_JOB_FOLDER = "job_folder"  # quda-laph-run/jobs/<name>_timestamp<timestamp>
 KIND_JOB_FILE = "job_file"  # input XML, submit script, SLURM script, .out, .log of one job
 KIND_RUN_LOG_STUB = "run_log_stub"  # the stub of a job's run logs (to find them, discover_submissions())
 KIND_RUN_DIR = "run_dir"  # a job's run directory (where its GPU log goes)
-KIND_H5_WORK_DIR = "h5_work_dir"  # the work folder of a job's HDF5 conversion
+KIND_H5_WORK_DIR = "h5_work_dir"  # the work folder of a job's HDF5 check (of its HDF5 conversion, before)
 KIND_OUTPUT = "output"  # a data file or stub, or an HDF5 file, the job writes (reported if left in place)
 KIND_COMPLETE = "complete"  # last record of a generation: all its files were written
 # ... and by clean_devel_data.py (execute()):
@@ -302,7 +302,8 @@ KIND_GONE = "gone"  # a target that was already gone (e.g. purged by the scratch
 
 # Who creates a root (the "made_by" of a root record): generate_jobs.py itself (the folders of the job files and of
 # the absolute paths the jobs write to), or the jobs when they run (the run directory and the folders inside it, and
-# the folders of the HDF5 files): a root of the second kind only exists once a job of the generation ran.
+# the folders of the HDF5 files that quda_laph creates, e.g. one per source time): a root of the second kind only
+# exists once a job of the generation ran.
 MADE_BY_GENERATE = "generate_jobs"
 MADE_BY_RUNTIME = "runtime"
 
@@ -322,8 +323,8 @@ LEDGER_HEADER = """\
 #   job_file      one of the job's files ("key": the yaml key, e.g. input_xml_file; "spelled": the path as written)
 #   run_log_stub  the stub of the job's run logs ("spelled": as written)
 #   run_dir       the job's run directory
-#   h5_work_dir   the work folder of the job's HDF5 conversion
-#   output        a data file or stub the job writes ("h5": true for an HDF5 file)
+#   h5_work_dir   the work folder of the job's HDF5 check
+#   output        a data file or stub the job writes ("h5": true for an HDF5 file of its manifest)
 #   complete      every file of the generation was written
 #   deleted/gone  clean_devel_data.py deleted the path, or found it gone ("log": the name of its deletion log)
 """
@@ -452,13 +453,14 @@ class JobPaths:
     run_dir       its run directory <output_dir>/cfg<NNNN>, resolved (Path.resolve(), as the scripts hold it)
     write_dirs    every folder the job writes into: those of its job files and of the run-log stub, output_dir, the
                   run directory and the folders of its relative paths in it, those of its absolute paths, those of
-                  its HDF5 files and the work folder of its HDF5 conversion
+                  its HDF5 files and the work folder of its HDF5 check
     runtime_dirs  the folders the job creates itself when it runs: its run directory (and the folders of relative
-                  paths inside it, made by the submit script) and the folders of its HDF5 files (made by the
-                  converter); generate_jobs.py creates the others
-    outputs       every data file or stub the job writes (absolute; a relative one inside the run directory)
-    h5_outputs    the HDF5 files of its conversion (also in `outputs`): the PDFs of the analysis are named after them
-    h5_work_dir   the work folder of its HDF5 conversion, or None if it converts nothing
+                  paths inside it, made by the submit script) and the folders of its HDF5 files (quda_laph creates
+                  those that generate_jobs.py does not, e.g. one per source time); generate_jobs.py creates the others
+    outputs       every data file or stub the job writes (absolute; a relative one inside the run directory); a stub
+                  with {tsrc}/{tsnk} as output_pattern() gives it
+    h5_outputs    the HDF5 files of its manifest (also in `outputs`): the PDFs of the analysis are named after them
+    h5_work_dir   the work folder of its HDF5 check, or None if it has none
     """
 
     folder: str
@@ -472,12 +474,31 @@ class JobPaths:
     h5_work_dir: Optional[str] = None
 
 
+def output_pattern(path: str) -> str:
+    """Return what left_in_place() looks for to find the files of the output path `path`: the path itself, or for a
+    stub with {tsrc} or {tsnk} (one file per time, named by quda_laph) its static folder (path_policy.static_folder())
+    joined with the start of the next name, up to the first placeholder.
+
+    E.g. "/h/p/cfg5/tsrc{tsrc}/p_tsrc{tsrc}.h5" -> "/h/p/cfg5/tsrc" (matching the folders tsrc0, tsrc12, ...) and
+    "/h/p/cfg5/p_{tsrc}" -> "/h/p/cfg5/p_" (matching p_0.h5, ...), since left_in_place() counts every name of the
+    folder that starts with the given one. A name that starts with the placeholder would match every name of the
+    folder: then the path is returned as it is, which matches nothing (such files are found through the manifest's
+    HDF5 files, when the job has one).
+    """
+    if not any("{" + name + "}" in path for name in path_policy.UNIT_PLACEHOLDERS):
+        return path
+    folder = path_policy.static_folder(path)
+    rest = os.path.relpath(os.path.normpath(path), folder) if folder else os.path.normpath(path)
+    prefix = rest.split(os.sep)[0].split("{")[0]
+    return os.path.join(folder, prefix) if prefix else path
+
+
 def job_paths(resolved, run_dir: Path, job_folder: str, job_dir: Path, manifest, h5_work_dir) -> JobPaths:
     """Return the JobPaths of one job, from what generate_jobs.py computed for it.
 
     `resolved` is the job's path_policy.ResolvedJob (every path filled in), `run_dir` its run directory (resolved),
-    `job_folder` its folder name in jobs/ and `job_dir` that folder, `manifest` its HDF5 conversion manifest
-    (scripts/h5_manifest.py; None for a job that converts nothing) and `h5_work_dir` the work folder of the conversion
+    `job_folder` its folder name in jobs/ and `job_dir` that folder, `manifest` the manifest of its HDF5 files
+    (scripts/h5_manifest.py; None for a job without HDF5 check) and `h5_work_dir` the work folder of the check
     (render.h5_work_dir(); ignored without a manifest). Pure: nothing is looked up on disk.
     """
     run_dir = str(run_dir)
@@ -488,7 +509,8 @@ def job_paths(resolved, run_dir: Path, job_folder: str, job_dir: Path, manifest,
     for path_field in path_policy.iter_job_path_fields(resolved.job, resolved.where):
         if path_field.spec.access == path_policy.WRITE:
             path = path_field.value
-            outputs.append(os.path.normpath(path if os.path.isabs(path) else os.path.join(run_dir, path)))
+            path = os.path.normpath(path if os.path.isabs(path) else os.path.join(run_dir, path))
+            outputs.append(output_pattern(path))
     h5_outputs = [os.path.normpath(unit["output"]) for unit in manifest["units"]] if manifest else []
     h5_dirs = sorted({os.path.dirname(path) for path in h5_outputs})
     relative_dirs = [os.path.join(run_dir, folder) for folder in resolved.written_relative_dirs]
@@ -1476,9 +1498,10 @@ def left_in_place(outputs: list, removed_folders: list, limit: int = 20) -> tupl
     `limit` of them, and how many there are in all.
 
     An output in a folder that no development run created (the folder existed before) is not deleted: it may hold
-    other data too. It is reported instead, so that it is not silently forgotten. A stub (e.g. .../eigenvector) names
-    no file itself: its files start with its name (eigenvector_level..., perambs.0, ...), so the folder of an output is
-    listed and every name starting with the output's name counts.
+    other data too. It is reported instead, so that it is not silently forgotten. A stub (e.g. .../eigenvector, or the
+    pattern of a perambulator stub, see output_pattern()) names no file itself: its files start with its name
+    (eigenvector.h5, perambs_tsrc0.h5, ...; the binary files of earlier generations: eigenvector_level.0, perambs.0,
+    ...), so the folder of an output is listed and every name starting with the output's name counts.
     """
     found = []
     for output in outputs:

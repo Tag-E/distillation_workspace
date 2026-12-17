@@ -88,9 +88,9 @@ $`{N_q}`$ is:
 | $`{N_q}`$ | 1 | 7 | 19 | 27 | 33 | 57 | 81 |
 
 - **All momenta in one file.** The momenta cost no inversion of their own: quda_laph applies the phase in the
-  contraction, after the inversions. So they are not a key of the output files, nor of their HDF5 conversion: every
-  record holds all $`{N_q}`$ momenta (entry $`{i_q N_\mathrm{ev} + n}`$), and every HDF5 file has them as an axis,
-  `genperamb[g, i_q, i_t, n, k, a, b]` (see [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion#the-hdf5-files)), with the list in its
+  contraction, after the inversions. So they are not part of the path of the output files: every HDF5 file has them
+  as an axis,
+  `genperamb[g, i_q, i_t, n, k, a, b]` (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-files)), with the list in its
   data set `momenta`. This is the rule of the [production layout](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode): the
   path names what needs inversions of its own, the file holds what one batch of inversions yields.
 - **The order.** By $`{\vec n^2}`$, then lexicographically by $`{(n_x, n_y, n_z)}`$, signed: index 0 is always
@@ -165,9 +165,9 @@ the tasks:
   smeared_quark_file_stub: smeared_quark_field_{cfg}
   gen_perambulator_tasks:
     - file_list:                       # generalized perambulators
-        {file_name_stub: quark_gen_perambs_{cfg}, min_file_number: 0, max_file_number: 1000}
+        {file_name_stub: quark_gen_perambs_{cfg}}
       perambulator_file_list:          # ordinary perambulators
-        {file_name_stub: quark_perambs_from_gen_{cfg}, min_file_number: 0, max_file_number: 1000}
+        {file_name_stub: quark_perambs_from_gen_{cfg}}
       inverter: {name: GCR_MULTIGRID}  # same as perams, including the optional mg_preconditioner
       extra_solution_checks: false     # optional
       verbosity: low                   # optional
@@ -253,28 +253,36 @@ itself would raise, but only after the job had waited in the queue and done the 
 - **`insertion_momentum_squared_max`** is an integer ≥ 0 (a yaml `true` is refused, although Python counts it as
   1), required in production mode, and must not alias: $`{2 \lfloor \sqrt{q^2_\mathrm{max}} \rfloor < L}`$ for each
   of the spatial `lattice_extents`. All the tasks that write one generalized-perambulator stub (`file_list`) must
-  use the same value, a left-out key counting as 0, since the momenta are part of the file headers. In production
+  use the same value, a left-out key counting as 0, since the momenta are part of the files. In production
   the stub is fixed, so this means one value for all the `gen_perams` tasks of the yaml.
 - **`file_list.file_name_stub`** (generalized perambulators) must differ from every ordinary perambulator stub in
   the same yaml, including the task's own `perambulator_file_list`. Ordinary stubs are the ones used by
   `perams`/`checks`/`merge` jobs and by every `gen_perams` `perambulator_file_list`. Generalized and ordinary
-  perambulator files have different headers, and `generate_jobs.py` refuses a shared stub. The stubs are compared
+  perambulator files have different layouts, and `generate_jobs.py` refuses a shared stub. The stubs are compared
   as paths, with `{homefolder}`, `{account}`, `{userid}` and `{ensemble_name}` filled in but `{cfg}`, `{date}`
   and `{timestamp}` as written, so `{homefolder}/p_{cfg}` and the same path spelled out are one stub. The output
-  is one file per (source time, sink time, source spin). There is no check or merge task for these files yet.
-  The header of these files holds the list of Dirac matrices: files written with another list, e.g. by a test run
-  with `insertion_gammas` or by a build from before commit `5a27c74`, do not match the 16 defaults, and quda_laph
-  aborts when it opens them. Give the new computation a new stub. The same holds for the momenta of the current:
-  files written with another `insertion_momentum_squared_max` (files from before commit `5bec64d` count as 0) make
-  quda_laph abort. `generate_jobs.py` cannot see the files already on disk: when you change the value for an ensemble
+  is one HDF5 file per (source time, sink time): quda_laph replaces `{tsrc}` and `{tsnk}` in the stub, or appends
+  `_tsrc<t>_tsnk<t>` (see [File names](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#file-names)). There is no check or merge task for these
+  files yet. The file of a pair holds its list of Dirac matrices, its insertion times and its momenta: every
+  computation of a pair must select the same insertion times and Dirac matrices (`generate_jobs.py` refuses a yaml
+  that does not), and files written with another list, e.g. by a test run with `insertion_gammas`, make quda_laph
+  abort when it opens them. Give the new computation a new stub. The same holds for the momenta of the current:
+  files written with another `insertion_momentum_squared_max` make quda_laph abort. `generate_jobs.py` cannot see the files already on disk: when you change the value for an ensemble
   whose files exist, move the old files away first (in production, where the stub is fixed), or give the new run a
   new stub.
 - **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams`/`checks`/`merge`
   stubs, e.g. so that a `checks` job reads it, or so that all ordinary perambulators of a config end up in one file
-  list. The output is one file per (source time, source spin), as for `perams`. In
+  list. The output is one HDF5 file per source time, as for `perams`. In
   [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) it must be the stub of the `perams` jobs, and
-  `run_details/example.yaml` does the same. If a `perams` job and a `gen_perams` job write the **same** stub, never
-  run them for the same config at the same time, because both would write to the same files.
+  `run_details/example.yaml` does the same. If a `perams` job and a `gen_perams` job write the **same** file (a
+  source time of the one is a source or sink time of the other), don't run them for the same config at the same
+  time: quda_laph holds the file in memory and writes it whole, so the last write wins (`generate_jobs.py` warns,
+  see [Jobs that write the same file](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#jobs-that-write-the-same-file)).
+- **Memory.** quda_laph holds up to two perambulator files and one generalized-perambulator file in host memory,
+  split over the ranks: size the job (nodes, ranks per node) for it, see
+  [Memory](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#memory).
+- **Restarts.** The files are written after each source spin; a job that was killed is completed by running it again
+  with the same input (see [Restarts and killed jobs](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#restarts-and-killed-jobs)).
 
 ## Reusing the smearing of a `perams` job
 

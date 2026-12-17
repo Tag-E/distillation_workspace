@@ -2,17 +2,17 @@
 # PRODUCTION LAYOUT - the only paths allowed with `paths.production: true`
 # ====================================================================================================
 # One structured file system under the home folder: the data is found by its ensemble, then its
-# kind, then its config number (folder cfg<cfg>, unpadded). The path names everything that needs
-# inversions of its own (ensemble, config, quark flavor {flavor}, and for the HDF5 files the source
-# time {tsrc} and sink time {tsnk}); each file holds what one such batch of inversions yields, ending
-# in the axes (times, Nev, Nev, 4, 4) (wiki/H5-conversion.md#paths-and-axes).
+# kind, then its config number (folder cfg<cfg>, unpadded). quda_laph writes every file in HDF5. The
+# path names everything that needs inversions of its own (ensemble, config, quark flavor {flavor},
+# and for the (generalized) perambulators the source time {tsrc} and sink time {tsnk}, which
+# quda_laph fills in itself, one file per time); each file holds what one such batch of inversions
+# yields, ending in the axes (times, Nev, Nev, 4, 4) (wiki/HDF5-files.md#paths-and-axes).
 # With production: true, each path below must be exactly the one shown: written with the
 # placeholders as here, or spelled out in full (the same file either way, e.g.
 # /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
-# allowed, testing_mode must be false, h5_conversion true, and every gen_perams task must give
+# allowed, testing_mode must be false, and every gen_perams task must give
 # computation_set.insertion_momentum_squared_max (the momenta of the current, an axis of its files).
-# The six job files (paths.input_xml_file ... paths.run_log_stub), the four HDF5 files
-# (paths.h5_eigenvectors_file ... paths.h5_gen_perambulators_file) and the LapH eigenvalue file of
+# The six job files (paths.input_xml_file ... paths.run_log_stub) and the LapH eigenvalue file of
 # perams and gen_perams jobs (laph_eigenvalues_file_name) also get these paths as their DEFAULTS
 # whenever their key is left out - in production or not. The other keys are required: write them
 # out, as the jobs of this file do. {job} is the job's `name`, or its type when it has none; the
@@ -28,23 +28,15 @@
 # paths.output_dir (the run directories <output_dir>/cfg<NNNN>/):
 #     {homefolder}/run_folders/{ensemble_name}
 # smeared_gauge_file_name of perams and gen_perams jobs (the smeared gauge field):
-#     {homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}
-# smeared_quark_file_stub of perams and gen_perams jobs (the LapH eigenvectors):
-#     {homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}
-# laph_eigenvalues_file_name of perams and gen_perams jobs (the LapH eigenvalues, one file per config):
-#     {homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}
-# file_list.file_name_stub of perams tasks, perambulator_file_list.file_name_stub of gen_perams tasks
-# (the ordinary perambulators):
-#     {homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}
-# file_list.file_name_stub of gen_perams tasks (the generalized perambulators):
-#     {homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}
-# paths.h5_eigenvectors_file (the HDF5 conversion of the eigenvectors, one file per config):
+#     {homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5
+# smeared_quark_file_stub of perams and gen_perams jobs (the LapH eigenvectors, ONE file per config):
 #     {homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5
-# paths.h5_eigenvalues_file (the HDF5 conversion of the eigenvalues, one file per config):
+# laph_eigenvalues_file_name of perams and gen_perams jobs (the LapH eigenvalues, one file per config):
 #     {homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5
-# paths.h5_perambulators_file (the HDF5 conversion of the perambulators, one file per source time {tsrc}):
+# file_list.file_name_stub of perams tasks, perambulator_file_list.file_name_stub of gen_perams tasks
+# (the ordinary perambulators, one file per source time {tsrc}):
 #     {homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5
-# paths.h5_gen_perambulators_file (the HDF5 conversion of the generalized perambulators, one file per pair):
+# file_list.file_name_stub of gen_perams tasks (the generalized perambulators, one file per pair):
 #     {homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5
 # paths.input_xml_file (the quda_laph input XML):
 #     {homefolder}/input_xml/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml
@@ -102,16 +94,6 @@ verbosity: none
 # the full set. Refused with paths.production: true. See wiki/The-run_details-yaml.md#testing-mode.
 testing_mode: false
 
-# Optional, true or false (unquoted), default TRUE; must be true with paths.production: true. With it,
-# every perams and gen_perams job converts the binary files quda_laph wrote into HDF5 files right
-# after quda_laph, in the same SLURM job, on all of its nodes: one file of eigenvectors and one of
-# eigenvalues per config, one perambulator file per source time, one generalized-perambulator file
-# per (source, sink) pair,
-# at the paths.h5_* paths below. The timings go into the job's run log, and the job fails if the
-# conversion fails (the binary files are kept either way). Allow some walltime for it.
-# See wiki/H5-conversion.md.
-h5_conversion: true
-
 cluster:
   # Required: the budget (compute project) the core hours are billed to. Written into the job
   # script as `#SBATCH --account=<account>` (Slurm's -A/--account option). generate_jobs.py and
@@ -133,13 +115,12 @@ cluster:
   # --mail-user lines. mail_type defaults to "ALL" when omitted.
   mail_type: ALL
   mail_user: CHANGE_ME
-  # Optional - the HDF5 conversion at the end of perams/gen_perams jobs (wiki/H5-conversion.md).
-  # h5_modules: the environment modules that give it a python3 with numpy and h5py on the compute
-  # nodes (loaded after quda_laph has finished); default [Python, SciPy-bundle, h5py], the JSC names.
-  # h5_tasks_per_node: converter processes per node of the job; default 16.
+  # Optional - the check of quda_laph's HDF5 files at the end of perams/gen_perams jobs
+  # (wiki/HDF5-files.md#the-check-at-the-end-of-a-job). h5_modules: the environment modules that
+  # give it a python3 with numpy and h5py on the compute node (loaded after quda_laph has
+  # finished); default [Python, SciPy-bundle, h5py], the JSC names.
   # h5_modules: [Python, SciPy-bundle, h5py]
-  # h5_tasks_per_node: 16
-  # Optional - the perambulator analysis after the conversion, which runs only for jobs submitted
+  # Optional - the perambulator analysis after the check, which runs only for jobs submitted
   # with `run_jobs.py --analyze` (wiki/Perambulator-analysis.md). analysis_modules: the modules
   # loaded on top of h5_modules so that python3 can also import matplotlib; default [matplotlib],
   # the JSC name ([] if h5_modules provide matplotlib already).
@@ -154,12 +135,17 @@ cluster:
 #   {account}, {userid}, {ensemble_name}   cluster.account, cluster.userid, ensemble.name
 #   {flavor}         ensemble.action.flavor below (e.g. ud), in the names of the perambulators
 #   {job}            the job's `name`, or its type (only in the six job files of `paths`)
+#   {tsrc}, {tsnk}   the source and sink time of one file: only in the file_name_stub of the
+#                    (generalized) perambulators ({tsnk} only for generalized ones), written without a
+#                    format spec. quda_laph fills them in itself; a stub without them gets _tsrc<t>
+#                    (_tsrc<t>_tsnk<t>) appended. Every file name gets .h5 unless it ends in .h5/.hdf5.
 # Paths that jobs only read (gauge_config_file, the file lists a checks job reads, merge inputs) may
 # not use {date}/{timestamp}.
 #
-# A relative path is relative to the job's run directory, <output_dir>/cfg<NNNN>/. quda_laph creates
-# no folders, so generate_jobs.py creates output_dir and the folder of every ABSOLUTE path a job
-# writes to, and submit_job.sh the folder of every relative one (e.g. eigvecs/{cfg}/eigenvector).
+# A relative path is relative to the job's run directory, <output_dir>/cfg<NNNN>/. generate_jobs.py
+# creates output_dir and the folder of every ABSOLUTE path a job writes to, and submit_job.sh the
+# folder of every relative one (e.g. eigvecs/{cfg}/ for eigvecs/{cfg}/eigenvector.h5), up to a folder
+# named after {tsrc} or {tsnk}: quda_laph creates those (one per time) when it writes the file.
 # An absolute gauge_config_file must exist for every config number, or nothing is generated.
 paths:
   # Required, absolute: a folder that other paths can build on with {homefolder}. Created as the
@@ -168,8 +154,8 @@ paths:
   # Required, true or false. true enforces the PRODUCTION LAYOUT at the top of this file on every
   # path except gauge_config_file - homefolder must be /p/scratch/{account}/{userid}/production, the
   # run directories go to {homefolder}/run_folders/..., the smeared gauge field, the eigenvectors, the
-  # eigenvalues and the (generalized) perambulators to {homefolder}/binary_data/..., the job files to their default
-  # places - and refuses checks and merge jobs, so this example (which has both) needs false.
+  # eigenvalues and the (generalized) perambulators to {homefolder}/h5_data/..., the job files to their
+  # default places - and refuses checks and merge jobs, so this example (which has both) needs false.
   production: false
   # Required: the input gauge configuration, with {cfg}. The only path production leaves free.
   gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
@@ -201,19 +187,6 @@ paths:
   slurm_out_file: "{homefolder}/slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out"
   quda_laph_log_file: "{homefolder}/quda_laph_log/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_quda_laph_log.log"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
-
-  # Optional: where the HDF5 conversion (h5_conversion above) writes its files. Each value shown is the
-  # key's default (the production layout), so these four lines could be left out. They must be
-  # absolute, end in .h5, and keep their placeholders: {cfg} in all four, {tsrc} (the source time)
-  # in the perambulators' and both {tsrc} and {tsnk} (the sink time) in the generalized
-  # perambulators' - one file per config, source time and pair. {job} is allowed too. The folders are
-  # created by the conversion. Used only while some perams or gen_perams job converts.
-  h5_eigenvectors_file: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
-  # The eigenvalues of the LapH eigenvectors (one small file per config: eigenvalues[t, n]). Converted only when
-  # the installed quda_laph saves them (laph_eigenvalues_file_name in the jobs below).
-  h5_eigenvalues_file: "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"
-  h5_perambulators_file: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
-  h5_gen_perambulators_file: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
 
 ensemble:
   name: ens-name
@@ -256,11 +229,10 @@ jobs:
       npartitions: [1, 1, 2, 2]
     check_tasks:
       - file_list:
-          # Reads the perambulators the perams job below writes (the production layout).
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 200
-        # The check logs, in the same pattern as the binary data (checks are not part of production,
+          # Reads the perambulators the perams job below writes (the production layout): one file
+          # per source time, quda_laph replaces {tsrc} by the source time of each check.
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+        # The check logs, in the same pattern as the data (checks are not part of production,
         # so this place is a convention, not enforced).
         log_file_stub: "{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}"
         checks:
@@ -270,9 +242,7 @@ jobs:
           - {source_time: 8, indices: [12, 17, 23, 24, 25]}
           - {source_time: 12, index_min: 24, index_max: 32}
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 200
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         log_file_stub: "{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}"
         checks:
           - {source_time: 8, indices: [12, 17, 23, 24, 25]}
@@ -287,28 +257,32 @@ jobs:
       # Optional - background `nvidia-smi -l 5` around srun, logging GPU utilization to
       # <run_dir>/gpu_usage_<jobid>.csv. Defaults to false. See wiki/Run-logs.md#gpu-monitor.
       gpu_monitor: false
-    # The binary data goes to the production layout (see the top of this file): one folder per
-    # ensemble, kind and config number, created by generate_jobs.py for every config number, with the
-    # ensemble and the config number (and, for perambulators, the flavor) repeated in the file names. A relative path would put the
-    # files into the job's run directory instead (e.g. smeared_gauge_field_{cfg}).
-    smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
-    smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
-    # Optional: the ONE file of the LapH eigenvalues of -Laplacian (nev x T numbers: one spectrum per
-    # time slice; <LaphEigenvaluesFileName>, quda_laph commit 54bb727 or later). A full file name, not
-    # a stub. The value shown is the default (the production layout), so this line could be left out.
-    # quda_laph writes it only when it computes the eigenvectors (not when it finds their files), never
-    # overwrites it, and needs its folder, which generate_jobs.py creates. Jobs sharing the eigenvector
-    # stub must share this file too (generate_jobs.py checks this). With an older quda_laph build it is
-    # left out, with a warning (refused in production). See wiki/Job-types.md.
-    laph_eigenvalues_file_name: "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
+    # quda_laph writes its HDF5 files to the production layout (see the top of this file): one folder
+    # per ensemble, kind and config number, created by generate_jobs.py for every config number, with
+    # the ensemble and the config number (and, for perambulators, the flavor) repeated in the file
+    # names. A relative path would put the files into the job's run directory instead (e.g.
+    # smeared_gauge_field_{cfg}.h5). The smeared gauge field and the eigenvectors are one file each
+    # (quda_laph calls the eigenvector tag a stub, but appends nothing but .h5 when it is missing).
+    smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    # Optional: the HDF5 file of the LapH eigenvalues of -Laplacian (T x nev numbers: one spectrum per
+    # time slice; <LaphEigenvaluesFileName>). The eigenvector file holds the same numbers; this one is
+    # small. The value shown is the default (the production layout), so this line could be left out.
+    # quda_laph writes it only when it computes the eigenvectors (not when it finds their file) and
+    # never overwrites it. Jobs sharing the eigenvector file must share this file too (generate_jobs.py
+    # checks this). See wiki/Job-types.md.
+    laph_eigenvalues_file_name: "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"
+    # Optional: smear_gauge_field.remove_unsmeared_gauge_field (true/false, default false) frees the
+    # unsmeared gauge field on the GPU and the host after the smearing, to save memory
+    # (<RemoveUnsmearedGaugeField/>); later tasks that need it read it again from file.
+    # smear_gauge_field:
+    #   remove_unsmeared_gauge_field: true
     smear_quark_field:
       verbosity: low
       print_eigenvalues: true
     perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 1000
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         inverter:
           name: GCR_MULTIGRID
         extra_solution_checks: false
@@ -332,10 +306,8 @@ jobs:
             # - {source_time: 12, index_min: 29, index_max: 31}
       - file_list:
           # The same file list as the first task: all ordinary perambulators of a config go to one
-          # file list (the only one production allows).
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 1000
+          # file list (the only one production allows), one file per source time.
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         inverter:
           name: GCR_MULTIGRID
           mg_preconditioner:
@@ -371,17 +343,11 @@ jobs:
     merge_tasks:
       - output_file_list:
           # The perambulator file list of the production layout...
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 1000
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         input_file_lists:
           # ...merged from partial file lists kept next to it, as <its stub>_part<n>.
-          - file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}_part1"
-            min_file_number: 0
-            max_file_number: 1000
-          - file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}_part2"
-            min_file_number: 0
-            max_file_number: 1000
+          - file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}_part1.h5"
+          - file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}_part2.h5"
 
   - type: gen_perams
     # Generalized perambulators
@@ -405,22 +371,20 @@ jobs:
       time: "04:00:00"
       npartitions: [2, 2, 2, 2]
       gpu_monitor: false
-    smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
-    smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     # The same eigenvalue file as the perams job: they share the eigenvector stub.
-    laph_eigenvalues_file_name: "{homefolder}/binary_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}"
+    laph_eigenvalues_file_name: "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"
     smear_quark_field:
       verbosity: low
       print_eigenvalues: true
     gen_perambulator_tasks:
       - file_list:
-          # Generalized perambulator files, in their own folder of the production layout. Must
-          # differ from every stub used for ordinary perambulators (perams/checks/merge, and
-          # perambulator_file_list below): the two kinds of file have different headers.
-          # generate_jobs.py checks this.
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 1000
+          # Generalized perambulator files, in their own folder of the production layout: one file
+          # per pair of source time {tsrc} and sink time {tsnk}. Must differ from every stub used
+          # for ordinary perambulators (perams/checks/merge, and perambulator_file_list below): the
+          # two kinds of file have different layouts. generate_jobs.py checks this.
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
         perambulator_file_list:
           # Required. The task also computes the ordinary perambulators with the same
           # inversions - tau(.,source_time) for the computed source eigvecs (all of them unless
@@ -429,11 +393,10 @@ jobs:
           # checks/merge jobs can read them).
           # Here (and in production, where it is required) this is the same stub as the perams
           # job's file_list: all ordinary perambulators of a config go to one file list, and
-          # records already on file are kept, not recomputed. But then never run the two jobs
-          # for the same config at the same time - both would write to the same files.
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 1000
+          # records already on file are kept, not recomputed. But then don't run two jobs that
+          # write the same source time at the same time: quda_laph holds a file in memory and
+          # writes it whole, so the last write wins (generate_jobs.py warns about such files).
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         inverter:
           name: GCR_MULTIGRID
           # mg_preconditioner: {...}   # optional, same fields as in the perams job above

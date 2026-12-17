@@ -25,6 +25,7 @@
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
     <SmearedGaugeFileName>smeared_gauge_field_2000</SmearedGaugeFileName>
+    <RemoveUnsmearedGaugeField />
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -83,8 +84,6 @@
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_perambs_2000</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -136,8 +135,6 @@
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_perambs_2000</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -225,7 +222,7 @@ srun -n 16 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /fake/scratch/
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/fake/scratch/full/cfg2000/h5_conversion/perams_cfg2000_timestamp20260101_123045
+H5_WORK_DIR=/fake/scratch/full/cfg2000/h5_check/perams_cfg2000_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -236,40 +233,42 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg2000",
  "job_type": "perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2000/perams_cfg2000.log",
- "remove_gamma4": true,
  "run_dir": "/fake/scratch/full/cfg2000",
+ "testing_mode": true,
  "units": [
   {
+   "kind": "smeared_gauge_field",
+   "output": "/fake/scratch/full/cfg2000/smeared_gauge_field_2000.h5",
+   "required": true
+  },
+  {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5",
-   "required": true,
-   "stub": "/fake/scratch/full/cfg2000/smeared_quark_field_2000"
+   "output": "/fake/scratch/full/cfg2000/smeared_quark_field_2000.h5",
+   "required": true
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc8/ens-name/2000/perams/perambulator_tsrc8_cfg2000.h5",
+   "output": "/fake/scratch/full/cfg2000/quark_perambs_2000_tsrc8.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2000/quark_perambs_2000",
    "tsrc": 8
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc12/ens-name/2000/perams/perambulator_tsrc12_cfg2000.h5",
+   "output": "/fake/scratch/full/cfg2000/quark_perambs_2000_tsrc12.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2000/quark_perambs_2000",
    "tsrc": 12
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -381,16 +380,12 @@ SLURM job script (slurm_job_file)  : /fake/scratch/full/cfg2000/in_job_perams_cf
 SLURM output (slurm_out_file)      : /fake/scratch/full/cfg2000/perams_cfg2000.out
 quda_laph log (quda_laph_log_file) : /fake/scratch/full/cfg2000/perams_cfg2000.log
 Run logs (run_log_stub)            : /fake/scratch/full/run_logs/perams_cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /fake/scratch/full/cfg2000/h5_conversion/perams_cfg2000_timestamp20260101_123045
+H5 check (work dir)                : /fake/scratch/full/cfg2000/h5_check/perams_cfg2000_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /fake/scratch/home
 paths.gauge_config_file                                : /fake/cfgs/cfg_2000.lime
 paths.output_dir                                       : /fake/scratch/full
-paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5
-paths.h5_eigenvalues_file                              : /fake/scratch/home/h5_data/ens-name/eigenvalues/cfg2000/eigenvalue_ensens-name_cfg2000.h5
-paths.h5_perambulators_file                            : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2000/perams/perambulator_tsrc{tsrc}_cfg2000.h5
-paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
 jobs[1].smeared_gauge_file_name                        : /fake/scratch/full/cfg2000/smeared_gauge_field_2000
 jobs[1].smeared_quark_file_stub                        : /fake/scratch/full/cfg2000/smeared_quark_field_2000
 jobs[1].laph_eigenvalues_file_name                     : /fake/scratch/full/cfg2000/laph_eigenvalues_2000
@@ -518,14 +513,10 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_gen_perambs_2000</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
           <FileNameStub>quark_perambs_from_gen_2000</FileNameStub>
-          <MinFileNumber>0</MinFileNumber>
-          <MaxFileNumber>1000</MaxFileNumber>
         </FileListInfo>
       </PerambulatorFileListInfo>
       <InverterInfo>
@@ -553,7 +544,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </Computation>
       <Computation>
         <SourceTime>0</SourceTime>
-        <SinkTime>12</SinkTime>
+        <SinkTime>14</SinkTime>
         <InsertionTimes>2 4 6 8 10</InsertionTimes>
         <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
         <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
@@ -620,7 +611,7 @@ srun -n 16 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /fake/scratch/
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/fake/scratch/full/cfg2000/h5_conversion/gen_perams_cfg2000_timestamp20260101_123045
+H5_WORK_DIR=/fake/scratch/full/cfg2000/h5_check/gen_perams_cfg2000_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -631,51 +622,68 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg2000",
  "job_type": "gen_perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2000/gen_perams_cfg2000.log",
- "remove_gamma4": true,
  "run_dir": "/fake/scratch/full/cfg2000",
+ "testing_mode": true,
  "units": [
   {
+   "kind": "smeared_gauge_field",
+   "output": "/fake/scratch/full/cfg2000/smeared_gauge_field_2000.h5",
+   "required": true
+  },
+  {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5",
-   "required": true,
-   "stub": "/fake/scratch/full/cfg2000/smeared_quark_field_2000"
+   "output": "/fake/scratch/full/cfg2000/smeared_quark_field_2000.h5",
+   "required": true
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc0/ens-name/2000/gen_perams/perambulator_tsrc0_cfg2000.h5",
+   "output": "/fake/scratch/full/cfg2000/quark_perambs_from_gen_2000_tsrc0.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2000/quark_perambs_from_gen_2000",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc12/ens-name/2000/gen_perams/perambulator_tsrc12_cfg2000.h5",
+   "output": "/fake/scratch/full/cfg2000/quark_perambs_from_gen_2000_tsrc12.h5",
    "required": false,
-   "stub": "/fake/scratch/full/cfg2000/quark_perambs_from_gen_2000",
    "tsrc": 12
+  },
+  {
+   "kind": "perambulators",
+   "output": "/fake/scratch/full/cfg2000/quark_perambs_from_gen_2000_tsrc14.h5",
+   "required": false,
+   "tsrc": 14
   },
   {
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
    "max_momentum_squared": 3,
-   "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2000.h5",
+   "output": "/fake/scratch/full/cfg2000/quark_gen_perambs_2000_tsrc0_tsnk12.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2000/quark_gen_perambs_2000",
    "tsnk": 12,
+   "tsrc": 0
+  },
+  {
+   "gammas": ["gamma4", "gamma3 gamma5", "1"],
+   "ins_times": [2, 4, 6, 8, 10],
+   "kind": "gen_perambulators",
+   "max_momentum_squared": 3,
+   "output": "/fake/scratch/full/cfg2000/quark_gen_perambs_2000_tsrc0_tsnk14.h5",
+   "required": true,
+   "tsnk": 14,
    "tsrc": 0
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -787,16 +795,12 @@ SLURM job script (slurm_job_file)  : /fake/scratch/full/cfg2000/in_job_gen_peram
 SLURM output (slurm_out_file)      : /fake/scratch/full/cfg2000/gen_perams_cfg2000.out
 quda_laph log (quda_laph_log_file) : /fake/scratch/full/cfg2000/gen_perams_cfg2000.log
 Run logs (run_log_stub)            : /fake/scratch/full/run_logs/gen_perams_cfg2000_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /fake/scratch/full/cfg2000/h5_conversion/gen_perams_cfg2000_timestamp20260101_123045
+H5 check (work dir)                : /fake/scratch/full/cfg2000/h5_check/gen_perams_cfg2000_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /fake/scratch/home
 paths.gauge_config_file                                                 : /fake/cfgs/cfg_2000.lime
 paths.output_dir                                                        : /fake/scratch/full
-paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5
-paths.h5_eigenvalues_file                                               : /fake/scratch/home/h5_data/ens-name/eigenvalues/cfg2000/eigenvalue_ensens-name_cfg2000.h5
-paths.h5_perambulators_file                                             : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2000/gen_perams/perambulator_tsrc{tsrc}_cfg2000.h5
-paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2000/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2000.h5
 jobs[3].smeared_gauge_file_name                                         : /fake/scratch/full/cfg2000/smeared_gauge_field_2000
 jobs[3].smeared_quark_file_stub                                         : /fake/scratch/full/cfg2000/smeared_quark_field_2000
 jobs[3].laph_eigenvalues_file_name                                      : /fake/scratch/full/cfg2000/laph_eigenvalues_2000
@@ -864,6 +868,7 @@ Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this qu
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
     <SmearedGaugeFileName>smeared_gauge_field_2004</SmearedGaugeFileName>
+    <RemoveUnsmearedGaugeField />
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -922,8 +927,6 @@ Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this qu
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_perambs_2004</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -975,8 +978,6 @@ Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this qu
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_perambs_2004</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -1064,7 +1065,7 @@ srun -n 16 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /fake/scratch/
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/fake/scratch/full/cfg2004/h5_conversion/perams_cfg2004_timestamp20260101_123045
+H5_WORK_DIR=/fake/scratch/full/cfg2004/h5_check/perams_cfg2004_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -1075,40 +1076,42 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg2004",
  "job_type": "perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2004/perams_cfg2004.log",
- "remove_gamma4": true,
  "run_dir": "/fake/scratch/full/cfg2004",
+ "testing_mode": true,
  "units": [
   {
+   "kind": "smeared_gauge_field",
+   "output": "/fake/scratch/full/cfg2004/smeared_gauge_field_2004.h5",
+   "required": true
+  },
+  {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5",
-   "required": true,
-   "stub": "/fake/scratch/full/cfg2004/smeared_quark_field_2004"
+   "output": "/fake/scratch/full/cfg2004/smeared_quark_field_2004.h5",
+   "required": true
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc8/ens-name/2004/perams/perambulator_tsrc8_cfg2004.h5",
+   "output": "/fake/scratch/full/cfg2004/quark_perambs_2004_tsrc8.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2004/quark_perambs_2004",
    "tsrc": 8
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc12/ens-name/2004/perams/perambulator_tsrc12_cfg2004.h5",
+   "output": "/fake/scratch/full/cfg2004/quark_perambs_2004_tsrc12.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2004/quark_perambs_2004",
    "tsrc": 12
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -1220,16 +1223,12 @@ SLURM job script (slurm_job_file)  : /fake/scratch/full/cfg2004/in_job_perams_cf
 SLURM output (slurm_out_file)      : /fake/scratch/full/cfg2004/perams_cfg2004.out
 quda_laph log (quda_laph_log_file) : /fake/scratch/full/cfg2004/perams_cfg2004.log
 Run logs (run_log_stub)            : /fake/scratch/full/run_logs/perams_cfg2004_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /fake/scratch/full/cfg2004/h5_conversion/perams_cfg2004_timestamp20260101_123045
+H5 check (work dir)                : /fake/scratch/full/cfg2004/h5_check/perams_cfg2004_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /fake/scratch/home
 paths.gauge_config_file                                : /fake/cfgs/cfg_2004.lime
 paths.output_dir                                       : /fake/scratch/full
-paths.h5_eigenvectors_file                             : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5
-paths.h5_eigenvalues_file                              : /fake/scratch/home/h5_data/ens-name/eigenvalues/cfg2004/eigenvalue_ensens-name_cfg2004.h5
-paths.h5_perambulators_file                            : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2004/perams/perambulator_tsrc{tsrc}_cfg2004.h5
-paths.h5_gen_perambulators_file                        : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
 jobs[1].smeared_gauge_file_name                        : /fake/scratch/full/cfg2004/smeared_gauge_field_2004
 jobs[1].smeared_quark_file_stub                        : /fake/scratch/full/cfg2004/smeared_quark_field_2004
 jobs[1].laph_eigenvalues_file_name                     : /fake/scratch/full/cfg2004/laph_eigenvalues_2004
@@ -1357,14 +1356,10 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </QuarkActionInfo>
       <FileListInfo>
         <FileNameStub>quark_gen_perambs_2004</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>1000</MaxFileNumber>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
           <FileNameStub>quark_perambs_from_gen_2004</FileNameStub>
-          <MinFileNumber>0</MinFileNumber>
-          <MaxFileNumber>1000</MaxFileNumber>
         </FileListInfo>
       </PerambulatorFileListInfo>
       <InverterInfo>
@@ -1392,7 +1387,7 @@ Warning: print_coefficients=true has no effect on this quda_laph build (ccmake_c
       </Computation>
       <Computation>
         <SourceTime>0</SourceTime>
-        <SinkTime>12</SinkTime>
+        <SinkTime>14</SinkTime>
         <InsertionTimes>2 4 6 8 10</InsertionTimes>
         <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
         <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
@@ -1459,7 +1454,7 @@ srun -n 16 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /fake/scratch/
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/fake/scratch/full/cfg2004/h5_conversion/gen_perams_cfg2004_timestamp20260101_123045
+H5_WORK_DIR=/fake/scratch/full/cfg2004/h5_check/gen_perams_cfg2004_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -1470,51 +1465,68 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg2004",
  "job_type": "gen_perams",
  "lattice_extents": [32, 32, 32, 64],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 32,
  "quda_laph_log": "/fake/scratch/full/cfg2004/gen_perams_cfg2004.log",
- "remove_gamma4": true,
  "run_dir": "/fake/scratch/full/cfg2004",
+ "testing_mode": true,
  "units": [
   {
+   "kind": "smeared_gauge_field",
+   "output": "/fake/scratch/full/cfg2004/smeared_gauge_field_2004.h5",
+   "required": true
+  },
+  {
    "kind": "eigenvectors",
-   "output": "/fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5",
-   "required": true,
-   "stub": "/fake/scratch/full/cfg2004/smeared_quark_field_2004"
+   "output": "/fake/scratch/full/cfg2004/smeared_quark_field_2004.h5",
+   "required": true
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc0/ens-name/2004/gen_perams/perambulator_tsrc0_cfg2004.h5",
+   "output": "/fake/scratch/full/cfg2004/quark_perambs_from_gen_2004_tsrc0.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2004/quark_perambs_from_gen_2004",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
-   "output": "/fake/scratch/home/h5_data/perambulators/tsrc12/ens-name/2004/gen_perams/perambulator_tsrc12_cfg2004.h5",
+   "output": "/fake/scratch/full/cfg2004/quark_perambs_from_gen_2004_tsrc12.h5",
    "required": false,
-   "stub": "/fake/scratch/full/cfg2004/quark_perambs_from_gen_2004",
    "tsrc": 12
+  },
+  {
+   "kind": "perambulators",
+   "output": "/fake/scratch/full/cfg2004/quark_perambs_from_gen_2004_tsrc14.h5",
+   "required": false,
+   "tsrc": 14
   },
   {
    "gammas": ["gamma4", "gamma3 gamma5", "1"],
    "ins_times": [2, 3, 4, 5, 6, 7, 8, 9, 10],
    "kind": "gen_perambulators",
    "max_momentum_squared": 3,
-   "output": "/fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensens-name_cfg2004.h5",
+   "output": "/fake/scratch/full/cfg2004/quark_gen_perambs_2004_tsrc0_tsnk12.h5",
    "required": true,
-   "stub": "/fake/scratch/full/cfg2004/quark_gen_perambs_2004",
    "tsnk": 12,
+   "tsrc": 0
+  },
+  {
+   "gammas": ["gamma4", "gamma3 gamma5", "1"],
+   "ins_times": [2, 4, 6, 8, 10],
+   "kind": "gen_perambulators",
+   "max_momentum_squared": 3,
+   "output": "/fake/scratch/full/cfg2004/quark_gen_perambs_2004_tsrc0_tsnk14.h5",
+   "required": true,
+   "tsnk": 14,
    "tsrc": 0
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -1626,16 +1638,12 @@ SLURM job script (slurm_job_file)  : /fake/scratch/full/cfg2004/in_job_gen_peram
 SLURM output (slurm_out_file)      : /fake/scratch/full/cfg2004/gen_perams_cfg2004.out
 quda_laph log (quda_laph_log_file) : /fake/scratch/full/cfg2004/gen_perams_cfg2004.log
 Run logs (run_log_stub)            : /fake/scratch/full/run_logs/gen_perams_cfg2004_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /fake/scratch/full/cfg2004/h5_conversion/gen_perams_cfg2004_timestamp20260101_123045
+H5 check (work dir)                : /fake/scratch/full/cfg2004/h5_check/gen_perams_cfg2004_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /fake/scratch/home
 paths.gauge_config_file                                                 : /fake/cfgs/cfg_2004.lime
 paths.output_dir                                                        : /fake/scratch/full
-paths.h5_eigenvectors_file                                              : /fake/scratch/home/h5_data/ens-name/eigenvectors/cfg2004/eigenvector_ensens-name_cfg2004.h5
-paths.h5_eigenvalues_file                                               : /fake/scratch/home/h5_data/ens-name/eigenvalues/cfg2004/eigenvalue_ensens-name_cfg2004.h5
-paths.h5_perambulators_file                                             : /fake/scratch/home/h5_data/perambulators/tsrc{tsrc}/ens-name/2004/gen_perams/perambulator_tsrc{tsrc}_cfg2004.h5
-paths.h5_gen_perambulators_file                                         : /fake/scratch/home/h5_data/ens-name/gen_perambulators/cfg2004/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensens-name_cfg2004.h5
 jobs[3].smeared_gauge_file_name                                         : /fake/scratch/full/cfg2004/smeared_gauge_field_2004
 jobs[3].smeared_quark_file_stub                                         : /fake/scratch/full/cfg2004/smeared_quark_field_2004
 jobs[3].laph_eigenvalues_file_name                                      : /fake/scratch/full/cfg2004/laph_eigenvalues_2004

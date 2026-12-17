@@ -14,9 +14,11 @@
     run_dir           <paths.output_dir>/cfg<NNNN>, shared by all jobs of this config: the job's
                       working directory (#SBATCH --chdir), which only exists from this script on
     extra_dirs        folders inside run_dir that the job writes into: those of its RELATIVE
-                      paths with a folder part, e.g. <run_dir>/eigvecs/2000 for the stub
-                      eigvecs/2000/eigenvector (see scripts/path_policy.py:resolve_job()). quda_laph
-                      does not create folders, so they are made here. Usually empty.
+                      paths with a folder part, e.g. <run_dir>/eigvecs/2000 for the file
+                      eigvecs/2000/eigenvector.h5 (see scripts/path_policy.py:resolve_job()), up to
+                      a folder named after {tsrc} or {tsnk}. quda_laph creates the folders of its
+                      HDF5 files itself, but not those of the check logs, and a folder that cannot
+                      be made is better found here, before the queue wait. Usually empty.
     runtime_dirs      the folders of the files written while the job runs: SLURM's output, the
                       quda_laph log and the run logs (generate_jobs.py created them already)
     slurm_job_file    the SLURM job script to submit (paths.slurm_job_file)

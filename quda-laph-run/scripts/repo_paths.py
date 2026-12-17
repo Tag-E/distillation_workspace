@@ -39,10 +39,11 @@ given, and a build without testing mode ignores <TestingMode> and computes any s
 
 One more probe concerns the SMEAR_QUARK_FIELD task of both 'perams' and 'gen_perams' jobs: since
 quda_laph commit 54bb727 (on the same private branch) it can write the LapH eigenvalues into a
-binary file named by the optional tag <LaphEigenvaluesFileName>. Every other build ignores that tag
-without a word (quda_laph only reads the tags it knows), so it would never write the file that the
-HDF5 conversion then looks for. generate_jobs.py therefore asks supports_laph_eigenvalues() and
-writes the tag only for a build that reads it (see that function, and wiki/Build-variant-detection.md).
+file of their own, named by the optional tag <LaphEigenvaluesFileName> (binary at first, HDF5 since
+3710ed8). Every other build ignores that tag without a word (quda_laph only reads the tags it knows),
+so it would never write the file that the job's HDF5 check then looks for. generate_jobs.py
+therefore asks supports_laph_eigenvalues() and writes the tag only for a build that reads it (see that
+function, and wiki/Build-variant-detection.md).
 
 The last probe is for the LAPH_GENER_PERAMBULATORS task again: since quda_laph commit 5bec64d it
 projects the generalized perambulators onto the momenta of the inserted current, selected by the
@@ -50,6 +51,15 @@ optional <InsertionMomentumSquaredMax> of <ComputationSet>. Older builds of the 
 and compute zero momentum only, which is what a yaml without the key asks for anyway. So this is not a
 layout probe that refuses every older build: generate_jobs.py asks supports_insertion_momenta() and
 refuses only a task that asks for momenta (and, in production, every gen_perams job).
+
+The output format is probed first, for every job type: since quda_laph commit 3710ed8 (fork, branch gen-peramb)
+quda_laph writes all its output in HDF5, and since 5deb7e3 the generalized perambulators too. The workspace only
+generates jobs for such builds: their input names HDF5 files (wiki/HDF5-files.md), and the job's HDF5 check reads
+them. Every other build - upstream's develop and ccmake_compat, and the fork before 3710ed8 - writes binary IOMap files,
+which the workspace converted to HDF5 until workspace commit 6816368. require_task_supported() refuses them with a
+message naming that commit (writes_hdf5()), and gen_perams jobs on a build from before 5deb7e3 (the last entry of
+_EXTRA_TASK_LAYOUT_PROBES). Every such build is also newer than the eigenvalue and momentum commits below, so their
+probes always succeed on a build that passes; they stay until the support of the upstream branches is removed.
 
 The exponential clover probe works the other way round: it looks for a literal that only a build WITHOUT a feature
 has. Since quda_laph commit 94c6c4f, quda_laph also builds against a QUDA that lacks the exponentiated clover term
@@ -261,6 +271,13 @@ _EXTRA_TASKS = {
 # commits beacecc and 49eb768, nor on develop, ccmake_compat, main or private-work (0d85cd0, an
 # older state of the gen-peramb branch of https://github.com/Tag-E/quda_laph; checked with git
 # grep), and that same pre-5a27c74 build does not contain it.
+#
+# "default_ins_times": the attribute of the HDF5 files of generalized perambulators that says whether the insertion
+# times are the default ones, written since quda_laph commit 5deb7e3 ("Write the generalized perambulators in HDF5").
+# Before it, the task wrote binary IOMap files, even in a build that writes everything else in HDF5 (3710ed8). The
+# literal is 17 bytes, passed to setBoolAttribute() as a std::string, so its first 16 bytes "default_ins_time" are
+# searched for (see _literal_probe()); they occur in no older version (0 hits with git grep on 3710ed8, develop,
+# sparse_grid, private-work and private-work-gen-peramb).
 _EXTRA_TASK_LAYOUT_PROBES = {
     "gen_perams": (
         (
@@ -272,6 +289,10 @@ _EXTRA_TASK_LAYOUT_PROBES = {
             "TestingMode",
             "the version that computes the full set (all Dirac matrices, insertion times and "
             "source eigenvectors) by default and reads <TestingMode> (quda_laph commit 5a27c74 or later)",
+        ),
+        (
+            "default_ins_times",
+            "the version that writes the generalized perambulators in HDF5 (quda_laph commit 5deb7e3 or later)",
         ),
     ),
 }
@@ -364,6 +385,31 @@ def refuses_exponential_clover(exec_path: Path) -> bool:
     return binary_contains(exec_path, EXPONENTIAL_CLOVER_REFUSAL)
 
 
+# A literal that only a quda_laph build writing HDF5 files has: the name of the attribute n_missing_records of every
+# HDF5 file of quda_laph (LaphH5Layout::writeCompleteness in tier3_io/laph_h5_layout.cc, and the checks of the files
+# that are read back), from quda_laph commit 3710ed8 ("Write the output in HDF5 (smearing and perambulators) ..."). It
+# is 17 bytes long and is passed to std::string parameters (setIntAttribute(), getIntAttribute()): the case
+# _literal_probe() describes, so only its first 16 bytes "n_missing_record" are searched for. They occur in no older
+# version: checked with git grep on ee17824 (the commit before 3710ed8), upstream's develop, ccmake_compat and
+# sparse_grid, and private-work (0d85cd0), with 0 hits each; 3710ed8 has 10.
+HDF5_OUTPUT_LITERAL = "n_missing_records"
+
+# The last workspace commit that still converted quda_laph's binary IOMap output to HDF5 (convert_to_h5.py), named in
+# the message that refuses a build without HDF5 output: a checkout of it converts binary data that is still on disk.
+LAST_CONVERTER_COMMIT = "6816368"
+
+
+def writes_hdf5(exec_path: Path) -> bool:
+    """Return True if the quda_laph binary at `exec_path` writes its output in HDF5 (quda_laph commit 3710ed8 or
+    later of the fork, branch gen-peramb; see HDF5_OUTPUT_LITERAL for why its literal is a reliable sign).
+
+    Every other build (upstream's develop and ccmake_compat, the fork before 3710ed8) writes binary IOMap files, which
+    the workspace no longer handles. Never exits: require_task_supported() refuses those builds. Like the probes of
+    require_task_supported(), it does not depend on the schema variant, so --variant does not change it.
+    """
+    return binary_contains(exec_path, HDF5_OUTPUT_LITERAL)
+
+
 def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Path) -> None:
     """Exit with an explanation if the installed quda_laph can't run `job_type` jobs.
 
@@ -371,8 +417,25 @@ def require_task_supported(variant: SchemaVariant, job_type: str, exec_path: Pat
         variant: the schema variant from detect_schema_variant() or the --variant override.
         job_type: a job's `type` from the run_details yaml (perams, checks, merge, gen_perams).
         exec_path: the installed quda_laph executable, probed for the tasks in _EXTRA_TASKS
-            and for the input-layout literals in _EXTRA_TASK_LAYOUT_PROBES.
+            and for the input-layout literals in _EXTRA_TASK_LAYOUT_PROBES, and (for every job type) for HDF5 output
+            (writes_hdf5()).
     """
+    # Every job type reads or writes quda_laph's data files, which the workspace handles in HDF5 only: a build that
+    # writes binary IOMap files is refused first, whatever the job type, and whatever --variant says.
+    if not writes_hdf5(exec_path):
+        print(
+            f"This quda_laph build does not write HDF5 files ('{HDF5_OUTPUT_LITERAL}' is not in {exec_path}): it "
+            "writes\nbinary IOMap files, which the workspace no longer handles. Jobs need a quda_laph that writes "
+            "HDF5:\nthe fork's branch gen-peramb, commit 3710ed8 or later (5deb7e3 or later for gen_perams jobs). "
+            "Rebuild with:\n"
+            "  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout\n"
+            f"Binary data already on disk can be converted with convert_to_h5.py of workspace commit "
+            f"{LAST_CONVERTER_COMMIT}\n"
+            "(see wiki/Build-variant-detection.md#hdf5-output).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     task_name = _DEVELOP_ONLY_TASKS.get(job_type)
     if task_name and variant != "develop":
         print(

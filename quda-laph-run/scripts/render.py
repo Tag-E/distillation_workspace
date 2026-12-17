@@ -8,7 +8,7 @@ that need Python (absolute paths, file names) and hands them over:
     the input XML (paths.input_xml_file)          input_file.xml.jinja, which imports the
                                                   pieces in input_file_xml_imports/
     the SLURM job script (paths.slurm_job_file)   slurm_job.sh.jinja (with the manifest of the job's
-                                                  HDF5 conversion, scripts/h5_manifest.py, in it)
+                                                  HDF5 files, scripts/h5_manifest.py, in it)
     the submit script (paths.submit_script_file)  submit_job.sh.jinja, which embeds the part of
                                                   the run-log header known at generation time,
                                                   run_log_info.log.jinja
@@ -321,17 +321,17 @@ def render_slurm_script(
             its input XML, where SLURM and quda_laph write their output, and the run-log stub.
         run_package_dir: the quda-laph-run/ folder, which holds the local copies of the run logs
             (see repo_paths.local_run_logs_dir()), absolute (see below).
-        h5_manifest: the job's HDF5 conversion manifest (scripts/h5_manifest.py:build_manifest()),
-            or None for a job that converts nothing. With a manifest, the script runs the
-            conversion after quda_laph (wiki/H5-conversion.md), and then the optional
-            perambulator analysis (wiki/Perambulator-analysis.md), which only runs when the job
-            is submitted with run_jobs.py --analyze. Required (pass None explicitly), so that no
-            caller can forget it.
+        h5_manifest: the manifest of the job's HDF5 files (scripts/h5_manifest.py:build_manifest()),
+            or None for a job that is not checked. With a manifest, the script checks the files
+            after quda_laph (wiki/HDF5-files.md#the-check-at-the-end-of-a-job), and then runs the
+            optional perambulator analysis (wiki/Perambulator-analysis.md), which only runs when
+            the job is submitted with run_jobs.py --analyze. Required (pass None explicitly), so
+            that no caller can forget it.
         job_folder: the name of this generation's folder in jobs/,
             schema.job_folder_name(name, <{timestamp} of the generation>), e.g.
             "perams_cfg2000_timestamp20261203_101010". The script's header says to submit it with
             jobs/<job_folder>/submit_job.sh, and it names the work directory of the HDF5
-            conversion (h5_work_dir()), so that a later generation of the same job keeps its own.
+            check (h5_work_dir()), so that a later generation of the same job keeps its own.
 
     The arguments after the `*` are keyword-only: they are paths (or names) that would be easy to swap.
 
@@ -344,7 +344,7 @@ def render_slurm_script(
         only tidied by _job_file_paths() (os.path.normpath()), which does NOT follow symbolic
         links, so that they keep the spelling of the yaml (e.g. /p/scratch/...).
       - repo_root, quda_exec and run_package_dir, and the paths built from them (config.sh, the
-        converter and the analysis with their helpers, the run-log copies), are placed as given:
+        check and the analysis with their helpers, the run-log copies), are placed as given:
         the caller must pass them absolute. generate_jobs.py does: repo_root comes from
         repo_paths.find_repo_root(), quda_exec from repo_paths.require_quda_laph_built(repo_root),
         and run_package_dir is generate_jobs.HERE, the resolved folder of that script.
@@ -358,13 +358,12 @@ def render_slurm_script(
         h5 = {
             "manifest_json": h5_manifest_module.to_json(h5_manifest),
             "work_dir": h5_work_dir(run_dir, job_folder),
-            "converter": repo_root / "quda-laph-run" / "convert_to_h5.py",
-            "helper": repo_root / "quda-laph-run" / "scripts" / "h5_conversion.sh",
+            "checker": repo_root / "quda-laph-run" / "check_h5_files.py",
+            "helper": repo_root / "quda-laph-run" / "scripts" / "h5_check.sh",
             "modules": schema.h5_modules(cluster),
-            "tasks_per_node": schema.h5_tasks_per_node(cluster),
         }
-        # The optional perambulator analysis after the conversion: it reads the HDF5 files the conversion wrote, so
-        # only jobs with a conversion get it. Whether it runs is decided when the job is submitted
+        # The optional perambulator analysis after the check: it reads the perambulator files of the manifest, so
+        # only jobs with a manifest get it. Whether it runs is decided when the job is submitted
         # (run_jobs.py --analyze), not here: the block is always in the script.
         analysis = {
             "script": repo_root / "quda-laph-run" / "analyze_perambulators.py",
@@ -399,19 +398,19 @@ def render_slurm_script(
 
 
 def h5_work_dir(run_dir: Path, job_folder: str) -> Path:
-    """Return the work directory of a job's HDF5 conversion: <run dir>/h5_conversion/<job folder>/.
+    """Return the work directory of a job's HDF5 check: <run dir>/h5_check/<job folder>/.
 
     `job_folder` is the name of the job's folder in jobs/ (schema.job_folder_name()), e.g.
     "perams_cfg2000_timestamp20261203_101010": the job's resolved name followed by the {timestamp} of its generation.
 
-    The work directory holds the manifest the job script writes, and the converter's task list, worker reports,
-    timings and summary (scripts/h5_convert.py): the record of what one run of the job converted, and how long it
-    took - not data (the HDF5 files themselves go where the yaml's h5_*_file paths say, without any timestamp).
-    One per job, since the jobs of a config share the run directory, and one per generation of the job, so that
-    running the job again later (e.g. with more source times) neither erases the record of the earlier run nor, if
-    both run at once, mixes their task lists and reports.
+    The work directory holds the manifest the job script writes (scripts/h5_manifest.py): the record of which HDF5
+    files one run of the job was to write - not data (quda_laph writes the HDF5 files where the yaml says, without
+    any timestamp). One per job, since the jobs of a config share the run directory, and one per generation of the
+    job, so that running the job again later (e.g. with more source times) does not overwrite the manifest of the
+    earlier run, which its run log names. (Jobs generated by workspace commit 6816368 or earlier have their work
+    directory in <run dir>/h5_conversion/ instead.)
     """
-    return run_dir / "h5_conversion" / job_folder
+    return run_dir / "h5_check" / job_folder
 
 
 def render_submit_script(
@@ -438,7 +437,7 @@ def render_submit_script(
         run_dir: the shared run directory of this config, <paths.output_dir>/cfg<NNNN>.
         run_package_dir: the quda-laph-run/ folder, which holds the local copies of the run logs.
         job_folder: the name of this generation's folder in jobs/ (schema.job_folder_name()), as
-            for render_slurm_script(): the run log lists the HDF5 conversion's work directory,
+            for render_slurm_script(): the run log lists the HDF5 check's work directory,
             which is named after it.
 
     The script creates run_dir (with the relative folders inside it) and the folders of the
@@ -509,7 +508,7 @@ def render_run_log_info(
 
     Args (keyword-only): as for render_submit_script() (whose `run_dir` is already resolved), but
     without `name`, which this part of the header does not need; `job_folder` is the name of this
-    generation's folder in jobs/ (for the work directory of the job's HDF5 conversion, see
+    generation's folder in jobs/ (for the work directory of the job's HDF5 check, see
     h5_work_dir()).
 
     Every path is shown absolute: a relative path of a job is relative to the run directory (where
@@ -530,10 +529,9 @@ def render_run_log_info(
     ]
     if job["slurm"].get("gpu_monitor", False):
         job_rows.append(("GPU usage (gpu_monitor)", f"{run_dir}/gpu_usage_<jobid>.csv"))
-    # The HDF5 conversion after quda_laph (perams and gen_perams jobs with h5_conversion on): its work directory.
-    converts = schema.h5_conversion(resolved.config) and job["type"] in path_policy.H5_CONVERTED_JOB_TYPES
-    if converts:
-        job_rows.append(("H5 conversion (work dir)", str(h5_work_dir(run_dir, job_folder))))
+    # The HDF5 check after quda_laph (perams and gen_perams jobs): its work directory, which holds the manifest.
+    if job["type"] in path_policy.H5_CHECKED_JOB_TYPES:
+        job_rows.append(("H5 check (work dir)", str(h5_work_dir(run_dir, job_folder))))
 
     # Every other path of the yaml, filled in for this job: the shared ones of `paths`, then the job's own (its
     # data: gauge configuration, smeared fields, eigenvectors, eigenvalues, perambulators, ...), labelled with their
@@ -544,9 +542,6 @@ def render_run_log_info(
             continue
         base = Path.cwd() if spec.key == "output_dir" else run_dir
         yaml_rows.append((f"paths.{spec.key}", _absolute(paths[spec.key], base)))
-    if converts:
-        # The HDF5 files the conversion writes, with {tsrc}/{tsnk} still in them (one file per source time, ...).
-        yaml_rows += [(f"paths.{key}", path) for key, path in resolved.h5_paths.items()]
     job_rows_of_yaml = [
         (path_field.label, _absolute(path_field.value, run_dir))
         for path_field in path_policy.iter_job_path_fields(job, resolved.where)

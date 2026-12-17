@@ -74,15 +74,19 @@ A build against one without it (quda_laph commit 94c6c4f or later, e.g. with ups
 would stop every perams and gen_perams job at the start of its perambulator task, so such jobs are refused - see
 wiki/Build-variant-detection.md#the-exponential-clover-probe.
 
-With the yaml's top-level h5_conversion true (the default, and required in production), the SLURM script of every
-perams and gen_perams job ends by converting the binary files quda_laph wrote into HDF5 files (eigenvectors,
-eigenvalues, perambulators per source time, generalized perambulators per (source, sink) pair), in parallel on the
-job's nodes.
-What each job converts - its manifest - is decided here (scripts/h5_manifest.py) and written into the script; the
-script refuses to generate jobs whose HDF5 files would overwrite each other's, and prints how much HDF5 data the
-batch will write - see wiki/H5-conversion.md. The manifest of a production job also names quda-laph-run/
-production_data.csv, where the converter records every HDF5 file the job wrote once its conversion succeeded
-(scripts/production_data.py, wiki/H5-conversion.md#the-record-of-production-files).
+Jobs need a quda_laph that writes its output in HDF5 (commit 3710ed8 or later of the fork, 5deb7e3 or later for
+gen_perams jobs, probed from the binary); a build that writes binary files is refused - see
+wiki/Build-variant-detection.md#hdf5-output. quda_laph writes the HDF5 files where the yaml says: the smeared gauge
+field, the eigenvectors, the eigenvalues, one perambulator file per source time and one generalized-perambulator file
+per (source, sink) pair, named after the stubs of the yaml (scripts/path_policy.py:h5_file_name()). The SLURM script
+of every perams and gen_perams job ends by checking those files (that each exists, has the expected layout, and is
+complete). Which files each job writes - its manifest - is decided here (scripts/h5_manifest.py) and written into the
+script; the script prints how much HDF5 data the batch will write, and warns when two jobs would write the same
+(generalized) perambulator file - see wiki/HDF5-files.md. The manifest of a production job also names quda-laph-run/
+production_data.csv, where the check records every HDF5 file of the job once all of them are in order
+(scripts/production_data.py, wiki/HDF5-files.md#the-record-of-production-files). The yaml keys of the earlier HDF5
+conversion are refused (paths.h5_*_file, h5_conversion) or ignored with a warning (the file numbers of the file
+lists, cluster.h5_tasks_per_node).
 
 A development run (paths.production false, not --dry-run) also records what it will produce in
 devel_data/devel_data.log - the folders it creates, before it creates them, its job files and its folders in jobs/ -
@@ -229,8 +233,10 @@ def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
 
     Since quda_laph commit 54bb727, the SMEAR_QUARK_FIELD task of perams and gen_perams jobs writes the eigenvalues of
     the Laplacian into one file, the job's laph_eigenvalues_file_name (its production-layout default when the key is
-    left out), which the HDF5 conversion then converts too. Older builds - and both upstream branches - ignore the
-    tag without a word and never write the file. So the installed binary is probed (repo_paths.
+    left out), which the job's HDF5 check then looks at too. Older builds - and both upstream branches - ignore the
+    tag without a word and never write the file. (Every build that require_task_supported() accepts writes HDF5, and
+    is newer than 54bb727, so the refusal and the warning below only concern builds that are refused anyway; they go
+    with the support of the upstream branches.) So the installed binary is probed (repo_paths.
     supports_laph_eigenvalues(), whatever --variant says), and:
       - no perams or gen_perams job in the yaml: nothing writes eigenvalues; False, without a message;
       - the build reads the tag: a line saying so; True (the tag goes into the XML, a unit into the manifest);
@@ -255,7 +261,7 @@ def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
         )
     print(
         "Warning: this quda_laph build cannot save the LapH eigenvalues (no <LaphEigenvaluesFileName>; quda_laph "
-        "commit 54bb727 or later needed) - the jobs are generated without it, and their HDF5 conversion has no "
+        "commit 54bb727 or later needed) - the jobs are generated without it, and their HDF5 check expects no "
         "eigenvalue file.",
         file=sys.stderr,
     )
@@ -271,12 +277,12 @@ def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
     compute zero momentum only. So the installed binary is probed (repo_paths.supports_insertion_momenta(), whatever
     --variant says), and:
       - no gen_perams job in the yaml: nothing to check, no message;
-      - the build reads the tag: one line with q^2max and the number of momenta N_q of the tasks (the files, binary
-        and HDF5, grow by N_q);
+      - the build reads the tag: one line with q^2max and the number of momenta N_q of the tasks (the files grow by
+        N_q);
       - it does not, with paths.production true: refused (exit) - production requires the key (scripts/schema.py),
         and its files must carry the momenta in their header;
       - it does not, and a task asks for q^2max > 0: refused, since the build would silently write zero momentum only
-        (and the HDF5 conversion would then refuse the files, whose header lacks the momenta);
+        (and the job's HDF5 check would then find files with other shapes);
       - it does not, otherwise: a warning on stderr; the jobs compute zero momentum only, as asked (a tag with 0 is
         ignored by such a build, with the same result).
     Called after repo_paths.require_task_supported(), so a build without the task at all is refused by that first,
@@ -402,10 +408,10 @@ def render_job_files(resolved, name, job_folder, variant, repo_root, quda_exec, 
     and job (so no template ever sees an unfilled placeholder), and goes to its filled-in job-file path. `name` is
     the job's resolved name (e.g. "perams_cfg2000") and `job_folder` the name of its folder in jobs/ for this run
     (schema.job_folder_name(), e.g. "perams_cfg2000_timestamp20261203_101010"), which the SLURM script names in its
-    header and in the work directory of its HDF5 conversion. The submit script creates the relative folders inside
-    the run directory `run_dir`. `generated_at` is recorded in the run log. `manifest` is the job's HDF5 conversion
-    manifest (h5_manifest.build_manifest()), or None: with one, the SLURM script converts the job's output to HDF5
-    after quda_laph. `write_eigenvalues` is eigenvalue_support()'s answer: whether the input XML asks quda_laph to
+    header and in the work directory of its HDF5 check. The submit script creates the relative folders inside
+    the run directory `run_dir`. `generated_at` is recorded in the run log. `manifest` is the manifest of the job's
+    HDF5 files (h5_manifest.build_manifest()), or None: with one, the SLURM script checks those files after
+    quda_laph. `write_eigenvalues` is eigenvalue_support()'s answer: whether the input XML asks quda_laph to
     save the LapH eigenvalues (the manifest was built with the same value).
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
@@ -511,7 +517,7 @@ def record_devel_data(config, yaml_path: Path, timestamp: str, resolved: list, j
     """
     jobs = []
     for cfg, _, name, resolved_job in resolved:
-        # The run directory and the work folder of the HDF5 conversion as the generated scripts hold them: resolved
+        # The run directory and the work folder of the HDF5 check as the generated scripts hold them: resolved
         # (render.render_slurm_script()).
         run_dir = (resolved_job.output_dir / schema.run_dir_name(cfg)).resolve()
         folder = job_folders[name]
@@ -565,8 +571,9 @@ def main():
 
     In order: find the installed quda_laph and its schema variant; load and validate the yaml; fill in the paths of
     every (config number, job) pair, with one generation time for the whole batch; build the HDF5 manifests; check
-    everything that can be checked before writing (the build supports each job type, no two jobs share a job file
-    or an HDF5 file, the gauge configurations exist, existing files may be overwritten); render every file into
+    everything that can be checked before writing (the build supports each job type, no two jobs share a job file,
+    the gauge configurations exist, existing files may be overwritten; a warning for HDF5 files that two jobs
+    write); render every file into
     memory; record a development run (paths.production false) in devel_data/devel_data.log; then create the
     folders, write the files, link them from jobs/<name>_timestamp<timestamp>/, close the record, and print how to
     submit the jobs. A dry run stops before recording, creating or writing anything. Every refusal prints its reason
@@ -592,6 +599,7 @@ def main():
     yaml_path = schema.resolve_yaml_path(args.yaml, HERE / "run_details")
     config = schema.load_yaml(yaml_path)
     schema.validate_config(config, yaml_path)
+    schema.warn_obsolete_keys(config)
     print(f"Loaded {yaml_path}")
 
     cli_cfg_range = tuple(args.cfg_range) if args.cfg_range else None
@@ -606,10 +614,14 @@ def main():
     print(f"Testing mode: {'on' if testing else 'off'}")
     if testing:
         warn_testing_mode()
-    # The top-level h5_conversion (default on, always on in production: validate_config() makes sure of that).
-    converting = schema.h5_conversion(config) and any(
-        job["type"] in path_policy.H5_CONVERTED_JOB_TYPES for job in config["jobs"]
-    )
+    # Whether the build supports a job depends only on the job's type, not on the config number, so each distinct
+    # type is checked once, in template order (dict.fromkeys de-duplicates while keeping the order). It comes first
+    # among the probes, so that a build that writes binary files, which can run none of the jobs, gets that message
+    # (repo_paths.writes_hdf5()) rather than one of the probes below.
+    for job_type in dict.fromkeys(job["type"] for job in config["jobs"]):
+        repo_paths.require_task_supported(variant, job_type, quda_exec)
+    # Whether some job's HDF5 files are checked at its end (perams and gen_perams jobs).
+    checking = any(job["type"] in path_policy.H5_CHECKED_JOB_TYPES for job in config["jobs"])
     # Whether the jobs save the LapH eigenvalues: only with a quda_laph build that reads <LaphEigenvaluesFileName>
     # (refused in production without one). The same answer goes into every input XML and every manifest below.
     write_eigenvalues = eigenvalue_support(config, yaml_path, quda_exec)
@@ -634,11 +646,11 @@ def main():
     # (schema.check_unique_job_names() keeps the job templates' names apart; the name holds the config number).
     job_folders = {name: schema.job_folder_name(name, clock["timestamp"]) for _, _, name, _ in resolved}
 
-    # What each job converts to HDF5 at its end (None for jobs that convert nothing). The run directory, shared by
-    # all job types of a config, is built from the filled-in output_dir, so it holds this run's {date}/{timestamp};
-    # relative stubs are relative to it. A production job's manifest also names the log where the converter records
-    # the HDF5 files it writes, quda-laph-run/production_data.csv (scripts/production_data.py); build_manifest()
-    # leaves it out for every other job.
+    # The HDF5 files each job writes, checked at its end (None for jobs without a check). The run directory, shared
+    # by all job types of a config, is built from the filled-in output_dir, so it holds this run's {date}/{timestamp};
+    # relative paths are relative to it. A production job's manifest also names the log where the check records the
+    # job's HDF5 files, quda-laph-run/production_data.csv (scripts/production_data.py); build_manifest() leaves it out
+    # for every other job.
     production_log = production_data.log_path(HERE)
     manifests = {}
     for cfg, _, name, resolved_job in resolved:
@@ -649,23 +661,16 @@ def main():
                 production_log=str(production_log),
             )  # fmt: skip
         except h5_manifest.H5ManifestError as err:
-            schema._fail(yaml_path, f"{err} - see wiki/H5-conversion.md")
-    if converting:
+            schema._fail(yaml_path, f"{err} - see wiki/HDF5-files.md")
+    if checking:
         count, total = h5_manifest.total_output_bytes(list(manifests.values()))
-        print(f"H5 conversion: on - {count} HDF5 file(s) of about {total / 1e9:.2f} GB in total for this batch")
+        print(f"HDF5 files: {count} file(s) of about {total / 1e9:.2f} GB in total for this batch, checked at the end "
+              "of each job")  # fmt: skip
         if config["paths"]["production"]:
-            print(f"Production record: every job whose conversion succeeds records its HDF5 files in {production_log}")
-    else:
-        print("H5 conversion: off")
+            print(f"Production record: every job whose HDF5 files are in order records them in {production_log}")
 
-    # Pre-flight: capability checks, inputs, overwrite confirmations - before writing anything.
-    # Whether the build supports a job depends only on the job's type, not on the config
-    # number, so each distinct type is checked once, in template order (dict.fromkeys
-    # de-duplicates while keeping the order, so the first failure reported is the same as
-    # when every job was checked). This also avoids re-reading the binary for every config
-    # when probing for gen_perams' task.
-    for job_type in dict.fromkeys(job["type"] for job in job_templates):
-        repo_paths.require_task_supported(variant, job_type, quda_exec)
+    # Pre-flight: capability checks, inputs, overwrite confirmations - before writing anything. (The build's support
+    # of each job type was checked above, before the eigenvalue probe.)
     # The momenta of the generalized perambulators (quda_laph commit 5bec64d): refused if the build cannot compute
     # what the yaml asks for, and in production without such a build. After the task checks above, so that a build
     # without LAPH_GENER_PERAMBULATORS at all gets that message instead.
@@ -685,17 +690,33 @@ def main():
             "Put {cfg} and {job} into the job files' paths of `paths` (as their defaults do).",
         )
 
-    # Two jobs (of any configs) whose conversions would write the same HDF5 file from different binary files: one
-    # would overwrite the other's. The same file from the same binary files is fine (e.g. the eigenvectors of the
-    # perams and the gen_perams job of a config: the second job finds the file up to date).
-    h5_collisions = h5_manifest.colliding_outputs(list(manifests.values()))
-    if h5_collisions:
-        listing = "".join(f"\n  - {path}, from: {'; '.join(users)}" for path, users in h5_collisions)
+    # Two jobs of the batch that would write one HDF5 file with contents that cannot share it (two kinds of file, or
+    # a generalized-perambulator pair with other Dirac matrices, q^2max or insertion times): quda_laph would refuse
+    # the file in the second job, after its queue wait.
+    conflicts = h5_manifest.conflicting_outputs(list(manifests.values()))
+    if conflicts:
+        listing = "".join(f"\n  - {path}: {message}" for path, message in conflicts)
         schema._fail(
             yaml_path,
-            f"{len(h5_collisions)} HDF5 file(s) would be written from different binary files:{listing}\n"
-            "Put {cfg}, {tsrc}, {tsnk} (or {job}) into the HDF5 paths of `paths`, or use the same file list for "
-            "these jobs - see wiki/H5-conversion.md.",
+            f"{len(conflicts)} HDF5 file(s) would be written by several jobs with contents that cannot share a "
+            f"file:{listing}\nGive those jobs different stubs - see wiki/HDF5-files.md#jobs-that-write-the-same-file.",
+        )
+
+    # Two jobs of the batch that write the same (generalized) perambulator file: quda_laph holds the file in memory
+    # and writes it whole at each checkpoint, so if the jobs run at the same time the last write wins (the work is
+    # done twice, and in testing mode records of the other job may be lost). Not refused: the jobs may well run one
+    # after the other. The smeared gauge field and the eigenvectors and eigenvalues of a config are meant to be
+    # shared, and are not listed (h5_manifest.shared_outputs()).
+    shared = h5_manifest.shared_outputs(list(manifests.values()))
+    if shared:
+        listing = "".join(f"\n  - {path}, written by: {', '.join(jobs)}" for path, jobs in shared[:10])
+        more = f"\n  ... and {len(shared) - 10} more" if len(shared) > 10 else ""
+        print(
+            f"Warning: {len(shared)} (generalized) perambulator file(s) would be written by more than one job:"
+            f"{listing}{more}\nIf those jobs run at the same time, the last write of each file wins (the work is done "
+            "twice; in testing mode records can be lost). Submit them one after the other, or give them their own "
+            "stubs - see wiki/HDF5-files.md#jobs-that-write-the-same-file.",
+            file=sys.stderr,
         )
 
     # Every job reads its gauge configuration: a missing one would only fail after the queue wait. (A relative

@@ -15,7 +15,7 @@
 # tests should run against those too.
 
 # What the job tools themselves import: generate_jobs.py and run_jobs.py need pyyaml (to read the run_details yaml)
-# and jinja2 (to fill the templates); convert_to_h5.py and its tests need numpy and h5py; analyze_perambulators.py
+# and jinja2 (to fill the templates); check_h5_files.py and its tests need numpy and h5py; analyze_perambulators.py
 # also needs matplotlib, to draw its plots (see wiki/Perambulator-analysis.md).
 pyyaml
 jinja2

@@ -103,15 +103,17 @@
 
 
 {#
-  A set of numbered data files, <stub>.<n> for n = min .. max, that a task reads or writes
-  (perambulators, generalized perambulators, merge inputs/outputs). `file_list` is a yaml
-  mapping with file_name_stub (its placeholders already filled in), min_file_number and
-  max_file_number.
+  The HDF5 files of (generalized) perambulators that a task reads or writes (perambulators,
+  generalized perambulators, check and merge inputs/outputs): one file per source time (per pair
+  of source and sink time), all named after one stub. `file_list` is a yaml mapping with
+  file_name_stub, its placeholders already filled in except {tsrc} and {tsnk}: quda_laph replaces
+  those by the times of each file itself, and appends _tsrc<t> (_tsrc<t>_tsnk<t>) to a stub without
+  them, and .h5 unless the name ends in .h5 or .hdf5 (scripts/path_policy.py:h5_file_name()).
+  <MinFileNumber> and <MaxFileNumber>, which numbered the earlier binary files <stub>.<n>, are not
+  written: quda_laph (commit 3710ed8 or later) ignores them.
 #}
 {% macro file_list_info(file_list) %}
 <FileListInfo>
   <FileNameStub>{{ file_list.file_name_stub }}</FileNameStub>
-  <MinFileNumber>{{ file_list.min_file_number }}</MinFileNumber>
-  <MaxFileNumber>{{ file_list.max_file_number }}</MaxFileNumber>
 </FileListInfo>
 {% endmacro %}

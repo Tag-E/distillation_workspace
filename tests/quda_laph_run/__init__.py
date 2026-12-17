@@ -1,4 +1,4 @@
-"""The tests of quda-laph-run/ (the job tools: generate_jobs.py, run_jobs.py, convert_to_h5.py and scripts/).
+"""The tests of quda-laph-run/ (the job tools: generate_jobs.py, run_jobs.py, check_h5_files.py and scripts/).
 
 tests/ mirrors the layout of the repository: this folder holds the tests of quda-laph-run/, with their fixture yamls
 (fixtures/) and the golden outputs of every template (golden/). The folder is named with underscores, not as

@@ -98,9 +98,9 @@ def header(tsrc: int, flavor: str = "ud", bc: str = "antiperiodic", smearing: in
 
 def write_peram(path: Path, tsrc: int, peram, jobid: str = "4242", n_missing_records: Optional[int] = None,
                 **header_args) -> Path:  # fmt: skip
-    """Write a perambulator HDF5 file as scripts/h5_convert.py does: /peram (T, Nev, Nev, 4, 4) and its attributes.
+    """Write a perambulator HDF5 file as quda_laph does: /peram (T, Nev, Nev, 4, 4) and its attributes.
 
-    `n_missing_records` is the attribute of that name. None: counted as the converter counts it, so that every NaN of
+    `n_missing_records` is the attribute of that name. None: counted as quda_laph counts it, so that every NaN of
     `peram` belongs to a missing record. A record is the vector over the sink eigenvector n (axis 1) for one
     (sink time, source eigenvector, sink spin, source spin): a record is missing when that vector is NaN. Give a
     number to write a file whose NaN are NOT all missing records (e.g. 0 for NaN inside the data on file).
@@ -265,7 +265,7 @@ class ChecksTest(TempFolderTest):
             self.assertEqual(ap.problems_of(peram, ap.DEFAULT_TOLERANCE), [])
 
     def test_a_gamma4_left_in_fails(self):
-        # quda_laph stores [tau gamma_4]; the converter removes the gamma_4 by negating source spins 2 and 3. A file
+        # quda_laph computes [tau gamma_4] and removes the gamma_4 by negating source spins 2 and 3. A file
         # where that did not happen (or happened twice) must fail both checks.
         lattice = SyntheticLattice()
         wrong = lattice.perambulator(3)
@@ -378,7 +378,7 @@ class CommandLineTest(TempFolderTest):
             handle.create_dataset("genperamb", data=np.zeros((1, 7, 4, NEV, NEV, 4, 4), dtype=complex))
         with h5py.File(self.data / "eigenvector.h5", "w") as handle:
             handle.create_dataset("eigvecs", data=np.zeros((NT, NEV, 2, 2, 2, 3), dtype=complex))
-        # An unfinished file of the converter: hidden, never looked at (it is not even an HDF5 file).
+        # An unfinished file of quda_laph (its temporary name): hidden, never looked at (it is not even an HDF5 file).
         (self.data / ".perambulator_ud_tsrc5.h5").write_text("not HDF5")
         self.out = self.tmp / "run analysis"
         self.run_logs = self.tmp / "run_logs"
@@ -391,7 +391,7 @@ class CommandLineTest(TempFolderTest):
         return status, stdout.getvalue(), stderr.getvalue()
 
     def manifest(self, units: list) -> Path:
-        """A manifest of an HDF5 conversion (scripts/h5_manifest.py), with only what the analysis reads."""
+        """A manifest of a job's HDF5 files (scripts/h5_manifest.py), with only what the analysis reads."""
         path = self.tmp / "work" / "manifest.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"manifest_version": 1, "units": units}))
@@ -443,13 +443,13 @@ class CommandLineTest(TempFolderTest):
         manifest = self.manifest([{"kind": "perambulators", "output": str(p), "required": True}
                                   for p in (self.p0, self.p3)])  # fmt: skip
         self.run_logs.mkdir()
-        # The run log of job 123, as the conversion leaves it: its summary block names the manifest. An older run log
+        # The run log of job 123, as the HDF5 check leaves it: its summary block names the manifest. An older run log
         # of the same job id (job-id counter wrapped around) is not the job's: the newest one is.
         old = self.run_logs / "time_20200101_000000_jobid_123.log"
         old.write_text("Manifest   : /nowhere/manifest.json\n")
         os.utime(old, (1_000_000, 1_000_000))  # make it old
         (self.run_logs / "time_20260101_000000_jobid_123.log").write_text(
-            f"Run log\n\n--- H5 conversion (wiki/H5-conversion.md) ---\nManifest   : {manifest}\nStatus     : ok\n"
+            f"Run log\n\n--- H5 check (wiki/HDF5-files.md) ---\nManifest   : {manifest}\nStatus     : ok\n"
         )
         status, stdout, _ = self.main("--jobid", "123")
         self.assertEqual(status, ap.EXIT_OK, stdout)
@@ -461,13 +461,13 @@ class CommandLineTest(TempFolderTest):
         manifest = self.manifest([{"kind": "perambulators", "output": str(p), "required": True}
                                   for p in (self.p0, self.p3)])  # fmt: skip
         self.run_logs.mkdir()
-        # The run log itself, under the run-log stub, with the summary of the HDF5 conversion; and its copy in
-        # run_logs/, from before the conversion (a job killed before it could bring its copies up to date). Both name
-        # the run log on their "This file" line.
+        # The run log itself, under the run-log stub, with the summary of the HDF5 check; and its copy in run_logs/,
+        # from before the check (a job killed before it could bring its copies up to date). Both name the run log on
+        # their "This file" line.
         real = self.tmp / "home" / "run logs" / "cfg2000_time_20260101_000000_jobid_125.log"
         real.parent.mkdir(parents=True)
         header = f"Run log\nThis file   : {real}\n"
-        real.write_text(f"{header}\n--- H5 conversion (wiki/H5-conversion.md) ---\nManifest   : {manifest}\n")
+        real.write_text(f"{header}\n--- H5 check (wiki/HDF5-files.md) ---\nManifest   : {manifest}\n")
         (self.run_logs / "time_20260101_000000_jobid_125.log").write_text(header)
         status, stdout, _ = self.main("--jobid", "125")
         self.assertEqual(status, ap.EXIT_OK, stdout)
@@ -500,7 +500,7 @@ class CommandLineTest(TempFolderTest):
 
     def test_nan_in_the_data_on_file_is_exit_status_1(self):
         broken = SyntheticLattice().perambulator(3)
-        broken[5, 0, 1, 2, 3] = np.nan  # in a record on file: the converter found every record
+        broken[5, 0, 1, 2, 3] = np.nan  # in a record on file: quda_laph computed every record
         write_peram(self.p3, 3, broken, n_missing_records=0)
         status, stdout, _ = self.main("--h5-dir", str(self.data))
         self.assertEqual(status, ap.EXIT_PROBLEMS)

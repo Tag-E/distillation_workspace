@@ -17,7 +17,8 @@ to generate and submit the jobs. No manual `cmake` invocations, no hand-edited X
   branch tip, commit, fork or local checkout on request.
 - **Jobs from one yaml file.** `quda-laph-run/` writes the quda_laph input XML and the SLURM script of every job
   for every gauge configuration: perambulators (`perams`), checks, merges, and generalized perambulators
-  (`gen_perams`). Account names and data paths stay in a git-ignored file.
+  (`gen_perams`). quda_laph writes its output in HDF5, and every job checks its files at its end. Account names and
+  data paths stay in a git-ignored file.
 - **Mistakes caught before the queue.** The yaml is checked against the rules quda_laph enforces, and the
   installed quda_laph binary is probed for the tasks each job needs, before anything is written or submitted.
 - **A record of everything.** Every build leaves a build configuration log (commit, modules, CMake commands), and
@@ -74,7 +75,7 @@ published to the wiki after every change (see the
 | --- | --- |
 | **Getting started** | [Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started): requirements, the two builds, a first job |
 | **Building** | [Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA) · [Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph) · [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork) · [Build configuration logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs) · [Cleaning up](https://github.com/Tag-E/distillation_workspace/wiki/Cleaning-up) · [Configuring the build scripts](https://github.com/Tag-E/distillation_workspace/wiki/Configuring-the-build-scripts) · [Adding a new external library](https://github.com/Tag-E/distillation_workspace/wiki/Adding-a-new-external-library) |
-| **Running jobs** | [Running quda_laph jobs](https://github.com/Tag-E/distillation_workspace/wiki/Running-quda_laph-jobs) · [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml) · [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) · [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators) · [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs) · [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs) · [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs) · [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion) · [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) · [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) · [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection) · [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) · [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
+| **Running jobs** | [Running quda_laph jobs](https://github.com/Tag-E/distillation_workspace/wiki/Running-quda_laph-jobs) · [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml) · [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) · [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators) · [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs) · [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs) · [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs) · [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files) · [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) · [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) · [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection) · [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) · [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
 | **Reference** | [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options) · [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches) · [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting) |
 
 Every script also explains itself in its header comment, and `--help` prints its options.
@@ -109,15 +110,16 @@ distillation_workspace/
 │   │                          # and submit script (by default under paths.homefolder), linked from
 │   │                          # jobs/<name>_timestamp<timestamp>/ (one folder per job and run)
 │   ├── run_jobs.py            # submits every job generated for a given run_details yaml
-│   ├── convert_to_h5.py       # converts a job's binary output to HDF5 (run by every job; see wiki/H5-conversion.md)
+│   ├── check_h5_files.py      # checks the HDF5 files a job wrote (run by every job; see wiki/HDF5-files.md)
 │   ├── analyze_perambulators.py  # plots the pion correlator of each perambulator file, by hand or at the end of a
 │   │                          # job with run_jobs.py --analyze (see wiki/Perambulator-analysis.md)
 │   ├── clean_devel_data.py    # shows and deletes what development runs (production: false) produced
 │   │                          # (see wiki/Devel-data.md)
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
-│   │                          # quda_laph build detection (repo_paths.py), run-log helpers, the record
-│   │                          # of development runs (devel_data.py) and of production files
+│   │                          # quda_laph build detection (repo_paths.py), the HDF5 files of each job
+│   │                          # and their check (h5_manifest.py, h5_check.py), run-log helpers, the
+│   │                          # record of development runs (devel_data.py) and of production files
 │   │                          # (production_data.py)
 │   ├── jinja_templates/       # the layout of every generated file (see wiki/Templates.md)
 │   │   ├── input_file.xml.jinja
@@ -133,7 +135,7 @@ distillation_workspace/
 │   ├── run_logs/              # copies of the per-job run logs (see wiki/Run-logs.md): git-ignored
 │   ├── run_analysis/          # the PDFs of the perambulator analysis: git-ignored
 │   ├── devel_data/            # the record of development runs, and the deletion logs: git-ignored
-│   ├── production_data.csv    # the HDF5 files of every production run (see wiki/H5-conversion.md): git-ignored
+│   ├── production_data.csv    # the HDF5 files of every production run (see wiki/HDF5-files.md): git-ignored
 │   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
 ├── wiki/                      # the documentation: the pages of the wiki (start at wiki/Home.md)
@@ -145,7 +147,7 @@ distillation_workspace/
 │   ├── quda_laph_build/       # the tests of quda-laph-build/: the options of clean-quda-laph.sh
 │   └── quda_laph_run/         # the tests of quda-laph-run/: fixture yamls + golden outputs of every
 │                              # template, the yaml validation, the rules about paths, the run logs,
-│                              # the build probes and the HDF5 conversion
+│                              # the build probes and the HDF5 check
 ├── setup_test_venv.sh         # sets up the test venv, .venv/ (git-ignored), on a development machine
 ├── run_checks.sh              # runs every test and the linters (ruff, shellcheck) in the test venv
 ├── requirements-dev.txt       # the packages of the test venv

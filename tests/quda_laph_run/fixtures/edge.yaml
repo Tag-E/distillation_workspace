@@ -18,9 +18,14 @@
 #   - testing_mode true (subsets everywhere), including a backward gen computation
 #     (source_time > sink_time) that selects nothing, i.e. the full default set even in
 #     testing mode (no insertion-time or eigvec tags written);
-#   - HDF5 conversion paths with shell-special characters, {job} and format specs (the conversion's
-#     manifest in the job script, with a backward pair, testing-mode subsets of insertion times and
-#     Dirac matrices, merged computations of one pair, and a sink-leg perambulator source time);
+#   - (generalized) perambulator stubs with {tsrc} and {tsnk}, shell-special characters and a folder named
+#     after {tsrc} (relative: submit_job.sh creates only the folder before it, quda_laph the rest), and a
+#     generalized stub ending in ".hdf5" (quda_laph appends no ".h5"); the manifest of the HDF5 files in the
+#     job script, with a backward pair, testing-mode subsets of insertion times and Dirac matrices, merged
+#     computations of one pair, and a sink-leg perambulator source time;
+#   - keys of the earlier binary files and their HDF5 conversion that are only warned about: the file
+#     numbers of the perams job's first file list and cluster.h5_tasks_per_node (the XML has no
+#     <MinFileNumber>/<MaxFileNumber>);
 #   - the clock placeholders, filled from the fixed generation time of the tests: {date} in
 #     output_dir (so in every run directory), and {timestamp} in a RELATIVE smeared_gauge_file_name
 #     with a folder part and a space in it, whose folder submit_job.sh must create (shell-quoted)
@@ -36,6 +41,8 @@ cluster:
   userid: e.dge-2
   partition: booster
   mail_type: END
+  # Of the earlier HDF5 conversion: ignored, with a warning.
+  h5_tasks_per_node: 8
 
 paths:
   # Trailing "/" on the home folder, and a space in it. The ensemble name below (with characters a
@@ -56,14 +63,6 @@ paths:
   slurm_out_file: "/fake/scratch/edge/out/{job}-{cfg}.out"
   quda_laph_log_file: "/fake/scratch/edge/log \"q\"/{job}-{cfg}.log"
   run_log_stub: "{homefolder}/run logs/{job}_{cfg}"
-  # The HDF5 output files of the conversion at the end of the perams and gen_perams jobs (h5_conversion is on by
-  # default). Their defaults use {ensemble_name} too, so they are given here, with shell-special characters (they
-  # reach the job script inside its JSON manifest, a quoted here-document), {job} (allowed in HDF5 paths), and
-  # format specs of {tsrc} and {cfg}.
-  h5_eigenvectors_file: "{homefolder}/h5 data/eig & vec/{job}_cfg{cfg}.h5"
-  h5_eigenvalues_file: "{homefolder}/h5 data/eig & val/{job}_cfg{cfg}.h5"
-  h5_perambulators_file: "/fake/scratch/edge/h5 'q' $HOME/peram_t{tsrc:02d}_cfg{cfg:03d}.h5"
-  h5_gen_perambulators_file: "{homefolder}/h5 data/gen \"x\"/{tsrc}-{tsnk}/cfg{cfg}.h5"
 
 ensemble:
   name: "ens<&>\"q'"
@@ -114,7 +113,7 @@ jobs:
       print_eigenvalues: true
     perambulator_tasks:
       - file_list:
-          file_name_stub: "pp_{cfg}"
+          file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
           min_file_number: 0
           max_file_number: 10
         inverter:
@@ -156,9 +155,7 @@ jobs:
             - {source_time: 0, indices: [0, 15]}
             - {source_time: 47, index_min: 3, index_max: 99}
       - file_list:
-          file_name_stub: "pp_{cfg}"
-          min_file_number: 11
-          max_file_number: 20
+          file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
         inverter:
           name: BICGSTAB
           tolerance: 1e-9
@@ -182,13 +179,9 @@ jobs:
     laph_eigenvalues_file_name: "eig vals/ev_{cfg}&<>"
     gen_perambulator_tasks:
       - file_list:
-          file_name_stub: "gp_{cfg}"
-          min_file_number: 0
-          max_file_number: 5
+          file_name_stub: "gen \"x\"/{tsrc}-{tsnk}/gp_{cfg}.hdf5"
         perambulator_file_list:
-          file_name_stub: "pp_{cfg}"
-          min_file_number: 0
-          max_file_number: 5
+          file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
         inverter:
           name: GCR_MULTIGRID
           mg_preconditioner:
@@ -205,17 +198,15 @@ jobs:
           insertion_momentum_squared_max: 0
           insertion_gammas: [1, "gamma0 gamma5", gammax]
           computations:
-            - {source_time: 3, sink_time: 9, insertion_times: [4, 5, 8]}
+            # One pair twice, with the same insertion times as a list and as a range (the file of a pair holds
+            # one set of insertion times): one unit of the manifest.
+            - {source_time: 3, sink_time: 9, insertion_times: [4, 5, 6, 7, 8]}
             - {source_time: 3, sink_time: 9, insertion_time_min: 4, insertion_time_max: 8, indices: [1, 2]}
             - {source_time: 9, sink_time: 3}
       - file_list:
           file_name_stub: "gp2_{cfg}"
-          min_file_number: 0
-          max_file_number: 5
         perambulator_file_list:
           file_name_stub: "pp2_{cfg}"
-          min_file_number: 0
-          max_file_number: 5
         inverter:
           name: GCR_MULTIGRID
         extra_solution_checks: true
@@ -237,9 +228,7 @@ jobs:
       npartitions: [1, 1, 1, 1]
     check_tasks:
       - file_list:
-          file_name_stub: "pp_{cfg}"
-          min_file_number: 0
-          max_file_number: 10
+          file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
         log_file_stub: "log_{cfg}&"
         checks:
           - {source_time: 1, indices: [3]}
@@ -252,21 +241,11 @@ jobs:
       npartitions: [1, 1, 1, 1]
     merge_tasks:
       - output_file_list:
-          file_name_stub: "pp_{cfg}"
-          min_file_number: 0
-          max_file_number: 20
+          file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
         input_file_lists:
-          - file_name_stub: "pp_{cfg}"
-            min_file_number: 0
-            max_file_number: 10
+          - file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
       - output_file_list:
           file_name_stub: "pp_all_{cfg}"
-          min_file_number: 0
-          max_file_number: 3
         input_file_lists:
-          - file_name_stub: "pp_{cfg}"
-            min_file_number: 0
-            max_file_number: 1
+          - file_name_stub: "peram 'q'/t{tsrc}/pp_{cfg}"
           - file_name_stub: "pp2_{cfg}"
-            min_file_number: 0
-            max_file_number: 1

@@ -3,7 +3,7 @@ and `quda-laph-run/clean_devel_data.py` shows that data and deletes it again. Yo
 of old test runs by hand. Production runs record nothing here, and nothing of theirs is ever deleted (see
 [Production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode)); the HDF5 files they write are listed in a record of
 their own, `quda-laph-run/production_data.csv` (see
-[The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion#the-record-of-production-files)).
+[The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files)).
 
 ## The short version
 
@@ -39,7 +39,7 @@ What belongs to a generation, and how the cleanup knows it:
 | the folders it created (its *roots*, below), with everything in them | by default the home folder, or new folders inside it | the record |
 | its job files: input XML, submit script, SLURM script, `.out`, `.log` | the [job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files) | the record |
 | its job folders | `quda-laph-run/jobs/<name>_timestamp<timestamp>/` (links) | the record |
-| the work folders of its HDF5 conversions | `<run dir>/h5_conversion/<job folder>/` | the record |
+| the work folders of its HDF5 checks | `<run dir>/h5_check/<job folder>/` (`h5_conversion/` for runs of workspace commit `6816368` and before) | the record |
 | the run logs of its submitted jobs | `<run_log_stub>_time_<ts>_jobid_<id>.log` | found by their content |
 | their copies | `quda-laph-run/run_logs/time_<ts>_jobid_<id>.log`, `quda-laph-run/most_recent_run_log.log` | found by their content |
 | the PDFs of the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) | `quda-laph-run/run_analysis/<id>_<HDF5 file name>.pdf` | the job ids of the run logs |
@@ -63,7 +63,7 @@ there by development runs, so it can be deleted whole.
 - **A fresh home folder is one root.** With `homefolder: /p/scratch/<project>/<user>/devel_run3` and no such folder
   yet, the only root is that folder: every job file, run directory and data file of the run is inside it.
 - **An existing home folder gives its new folders.** If the home folder exists already (e.g. from an earlier run),
-  the roots are the folders the run adds to it, e.g. `binary_data/` the first time a run writes binary data, and
+  the roots are the folders the run adds to it, e.g. `h5_data/` the first time a run writes data there, and
   nothing that was there before.
 
 The folders of the repository (`jobs/`, `run_logs/`, `run_analysis/`, `devel_data/`, `quda-laph-run/` and the
@@ -81,7 +81,7 @@ Generations that use the same home folder share the folders the first of them cr
 wrote. The cleanup therefore works in two tiers:
 
 1. **A generation's own files always go with it**: its job files (they carry its `{timestamp}`), its job folders,
-   the work folders of its HDF5 conversions, its run logs with their copies, PDFs and GPU logs.
+   the work folders of its HDF5 checks, its run logs with their copies, PDFs and GPU logs.
 2. **A root goes only when every generation still alive that has something inside it is selected.** A generation is
    alive while it has anything left to delete; one whose own files were deleted keeps nothing alive. Until then the
    root is kept, and the cleanup names the generations that keep it: `Kept: <folder> (still used by other

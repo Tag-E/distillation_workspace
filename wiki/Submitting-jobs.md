@@ -68,7 +68,7 @@ fyn run run_jobs.py --yaml run_details/my_run.yaml --timestamp 20261203_101010  
 | `--dry-run` | Do the checks below and list the `submit_job.sh` scripts it would run, without submitting. |
 | `--cfg N`, `--cfg-range MIN MAX STEP` | As for `generate_jobs.py`: pass the same override you generated with. |
 | `--timestamp YYYYMMDD_HHMMSS` | Submit the jobs of the run of `generate_jobs.py` with this `{timestamp}` (it prints it, and the whole `run_jobs.py` command). Without it, the newest generation of each job is submitted. See [Which generation is submitted](#which-generation-is-submitted). |
-| `--analyze` | Every `perams` and `gen_perams` job ends, after its HDF5 conversion, with the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): one PDF per perambulator file in `quda-laph-run/run_analysis/`, with the pion correlator and checks of the data. See [Submitting with the analysis](#submitting-with-the-analysis). |
+| `--analyze` | Every `perams` and `gen_perams` job ends, after the check of its HDF5 files, with the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): one PDF per perambulator file in `quda-laph-run/run_analysis/`, with the pion correlator and checks of the data. See [Submitting with the analysis](#submitting-with-the-analysis). |
 
 `run_jobs.py`:
 
@@ -126,8 +126,9 @@ conversion when the variable is 1. The analysis never changes the job's exit sta
 `Analysis` line in its Result block.
 
 Before it submits anything, `run_jobs.py --analyze` reads the SLURM script of each job (its link
-`in_job_<name>.sh` in the job's folder): it stops if a job converts to HDF5 but was generated before the analysis
-existed (generate the jobs again), and notes the `checks` and `merge` jobs, which have nothing to analyse. After
+`in_job_<name>.sh` in the job's folder): it stops (with or without `--analyze`) if a job was generated for the
+earlier HDF5 conversion, by workspace commit `6816368` or earlier (generate the jobs again), and notes the `checks`
+and `merge` jobs, which have nothing to analyse. After
 each submission it prints where the PDFs of the job will be.
 
 ## Dependent jobs

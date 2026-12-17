@@ -24,20 +24,17 @@ REQUIRED_CLUSTER_KEYS = ["account", "partition", "userid"]
 # The keys of `paths` every yaml must have. homefolder is the folder {homefolder} stands for; production (true or
 # false) switches the production layout of scripts/path_policy.py on or off. The config numbers (cfg or
 # cfg_range) are checked separately, by resolve_cfg_list(). The six job-file keys (input_xml_file,
-# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) and the four HDF5 output
-# keys (h5_eigenvectors_file, h5_eigenvalues_file, h5_perambulators_file, h5_gen_perambulators_file) are optional:
-# their defaults are in path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them. (So is the per-job key
+# submit_script_file, slurm_job_file, slurm_out_file, quda_laph_log_file, run_log_stub) are optional: their defaults
+# are in path_policy.PRODUCTION_LAYOUT, and _validate_paths() checks them. (So is the per-job key
 # laph_eigenvalues_file_name of perams and gen_perams jobs, the file of the LapH eigenvalues.)
 REQUIRED_PATHS_KEYS = ["gauge_config_file", "output_dir", "homefolder", "production"]
 
-# The optional cluster keys of the HDF5 conversion (see wiki/H5-conversion.md):
-#   h5_modules          the environment modules the conversion step loads after quda_laph has finished, to get a
-#                       Python with numpy and h5py on the compute nodes (the job script starts from `module --force
-#                       purge`, see quda-laph-build/aux_scripts/setup_env.sh). The JSC module names by default.
-#   h5_tasks_per_node   how many converter processes run on each node of the job's allocation.
+# The optional cluster key of the HDF5 check (see wiki/HDF5-files.md#the-check-at-the-end-of-a-job):
+#   h5_modules          the environment modules the check loads after quda_laph has finished, to get a Python with
+#                       numpy and h5py on the compute node (the job script starts from `module --force purge`, see
+#                       quda-laph-build/aux_scripts/setup_env.sh). The JSC module names by default.
 DEFAULT_H5_MODULES = ("Python", "SciPy-bundle", "h5py")
-DEFAULT_H5_TASKS_PER_NODE = 16
-# The optional cluster key of the perambulator analysis that `run_jobs.py --analyze` adds after the conversion (see
+# The optional cluster key of the perambulator analysis that `run_jobs.py --analyze` adds after the check (see
 # wiki/Perambulator-analysis.md):
 #   analysis_modules    the environment modules loaded on top of h5_modules, so that python3 can also import
 #                       matplotlib. The JSC module name by default; may be an empty list, where h5_modules already
@@ -48,27 +45,9 @@ DEFAULT_ANALYSIS_MODULES = ("matplotlib",)
 _MODULE_NAME_RE = re.compile(r"[A-Za-z0-9_.+/-]+")
 
 
-def h5_conversion(config: dict) -> bool:
-    """Return the yaml's top-level `h5_conversion` switch: optional, default TRUE.
-
-    With it on, every perams and gen_perams job converts the binary files it wrote (eigenvectors, eigenvalues,
-    perambulators, generalized perambulators) to HDF5 as soon as quda_laph is done, in the same SLURM job
-    (scripts/h5_convert.py, wiki/H5-conversion.md). It may only be switched off outside production. The default
-    itself lives in scripts/path_policy.py:h5_conversion_on(), which the path rules need too; this is its name for
-    the other modules. Only call it on a yaml that passed validate_config(), which makes sure the value is a real
-    boolean.
-    """
-    return path_policy.h5_conversion_on(config)
-
-
 def h5_modules(cluster: dict) -> list:
-    """Return the modules the conversion step loads: cluster.h5_modules, or DEFAULT_H5_MODULES."""
+    """Return the modules the HDF5 check loads: cluster.h5_modules, or DEFAULT_H5_MODULES."""
     return list(cluster.get("h5_modules", DEFAULT_H5_MODULES))
-
-
-def h5_tasks_per_node(cluster: dict) -> int:
-    """Return the number of converter processes per node: cluster.h5_tasks_per_node, or DEFAULT_H5_TASKS_PER_NODE."""
-    return cluster.get("h5_tasks_per_node", DEFAULT_H5_TASKS_PER_NODE)
 
 
 def analysis_modules(cluster: dict) -> list:
@@ -450,12 +429,13 @@ def _validate_cluster_userid(config: dict, yaml_path: Path) -> None:
 
 
 def _validate_h5_cluster_keys(config: dict, yaml_path: Path) -> None:
-    """Fail unless the optional cluster keys of the HDF5 conversion and of the analysis, when given, are usable.
+    """Fail unless the optional cluster keys of the HDF5 check and of the analysis, when given, are usable.
 
     cluster.h5_modules must be a non-empty list of module names (_MODULE_NAME_RE: they are written into a line of
     the job script), cluster.analysis_modules a list of module names that may be empty (matplotlib may come with
-    h5_modules already), cluster.h5_tasks_per_node a positive integer. They are checked whether or not a job converts,
-    so that a wrong value never waits for the day it is used.
+    h5_modules already). They are checked whether or not a job is checked, so that a wrong value never waits for the
+    day it is used. The key cluster.h5_tasks_per_node of the earlier conversion is ignored, with a warning
+    (warn_obsolete_keys()).
     """
     cluster = config["cluster"]
     for key, may_be_empty in (("h5_modules", False), ("analysis_modules", True)):
@@ -472,8 +452,6 @@ def _validate_h5_cluster_keys(config: dict, yaml_path: Path) -> None:
                     f'cluster.{key}[{k}] must be a module name such as "h5py" or "Python/3.13.5" (letters, '
                     f"digits, '.', '_', '+', '-' and '/'), got {module!r}",
                 )
-    if "h5_tasks_per_node" in cluster:
-        _require_positive_int(cluster["h5_tasks_per_node"], "cluster.h5_tasks_per_node", yaml_path)
 
 
 def _validate_paths(config: dict, yaml_path: Path) -> None:
@@ -485,14 +463,13 @@ def _validate_paths(config: dict, yaml_path: Path) -> None:
         where they make sense; the home folder absolute;
       - paths.gauge_config_file contains the literal text {cfg} (a gauge configuration per config number);
       - the values of {account}, {userid}, {ensemble_name}, {flavor} and {job}, when a path uses them (the
-        default job files use {ensemble_name} and {job}, the default HDF5 output paths {ensemble_name} and
-        {flavor}), are plain folder names (path_policy.check_component_values());
+        default job files use {ensemble_name} and {job}), are plain folder names
+        (path_policy.check_component_values());
       - paths.slurm_out_file (or its default) can be written into #SBATCH --output (path_policy.check_job_files());
       - with paths.production true, the production layout and job types (path_policy.check_production()).
     The first problem is reported through _fail(), like every other check of this module. The six job-file keys
-    of `paths` are optional: a key that is left out is checked with its default value. So are the four HDF5 output
-    keys, which are only checked (and used) while some job converts to HDF5 (path_policy.h5_paths_active()), and
-    the laph_eigenvalues_file_name of each perams and gen_perams job.
+    of `paths` are optional: a key that is left out is checked with its default value. So is the
+    laph_eigenvalues_file_name of each perams and gen_perams job.
     """
     try:
         for path_field in path_policy.iter_path_fields(config):
@@ -774,8 +751,6 @@ def _validate_perambulator_task(
     n_eigs-1) is accepted either way, as quda_laph accepts it.
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
-    require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
-    require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
     require(task, "inverter.name", yaml_path, label=f"{where}.inverter.name")
     if task["inverter"].get("mg_preconditioner"):
         _validate_mg_preconditioner(
@@ -830,8 +805,6 @@ def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n
     only reads files, so quda_laph lets it check any subset without testing mode.
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
-    require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
-    require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
     require(task, "log_file_stub", yaml_path, label=f"{where}.log_file_stub")
     checks = task.get("checks")
     if not checks:
@@ -843,21 +816,16 @@ def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n
 def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
     """Validate one `merge_tasks` entry (one LAPH_MERGE_PERAMBULATORS task).
 
-    The task merges several perambulator file lists into one: `output_file_list` and every
-    entry of the non-empty `input_file_lists` need file_name_stub, min_file_number and
-    max_file_number.
+    The task merges several perambulator file lists into one, source time by source time:
+    `output_file_list` and every entry of the non-empty `input_file_lists` need a file_name_stub.
     """
     require(task, "output_file_list.file_name_stub", yaml_path, label=f"{where}.output_file_list.file_name_stub")
-    require(task, "output_file_list.min_file_number", yaml_path, label=f"{where}.output_file_list.min_file_number")
-    require(task, "output_file_list.max_file_number", yaml_path, label=f"{where}.output_file_list.max_file_number")
     input_lists = task.get("input_file_lists")
     if not input_lists:
         _fail(yaml_path, f"{where}: 'input_file_lists' must be a non-empty list")
     for k, entry in enumerate(input_lists):
         entry_where = f"{where}.input_file_lists[{k}]"
         require(entry, "file_name_stub", yaml_path, label=f"{entry_where}.file_name_stub")
-        require(entry, "min_file_number", yaml_path, label=f"{entry_where}.min_file_number")
-        require(entry, "max_file_number", yaml_path, label=f"{entry_where}.max_file_number")
 
 
 # ---------------------------------------------------------------------------
@@ -975,7 +943,7 @@ def insertion_gamma_names(computation_set: dict) -> list:
     """Return the canonical names of the Dirac matrices a validated gen_perams computation_set inserts, in the
     order of their gamma index g: its insertion_gammas (canonicalized, e.g. "gamma0 gamma5" -> "gamma4 gamma5"),
     or the 16 DEFAULT_INSERTION_GAMMAS when the key is absent. These are the names quda_laph writes into the
-    <InsertionGammas> header of the output files; scripts/h5_manifest.py records them for the HDF5 conversion.
+    <InsertionGammas> header of the output files; scripts/h5_manifest.py records them for the job's HDF5 check.
     Only for a computation_set that passed validate_config() (an invalid name would stop the program).
     """
     if "insertion_gammas" not in computation_set:
@@ -1166,17 +1134,14 @@ def _validate_gen_perambulator_task(
     _check_gen_perams_stubs_distinct().
     """
     require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
-    require(task, "file_list.min_file_number", yaml_path, label=f"{where}.file_list.min_file_number")
-    require(task, "file_list.max_file_number", yaml_path, label=f"{where}.file_list.max_file_number")
-    # The ordinary perambulator file list has the same three keys as `file_list`; require()
-    # walks the dotted path and fails with the full yaml location if any level is missing.
-    for key in ("file_name_stub", "min_file_number", "max_file_number"):
-        require(
-            task,
-            f"perambulator_file_list.{key}",
-            yaml_path,
-            label=f"{where}.perambulator_file_list.{key}",
-        )
+    # The ordinary perambulator file list needs its stub too; require() walks the dotted path and
+    # fails with the full yaml location if any level is missing.
+    require(
+        task,
+        "perambulator_file_list.file_name_stub",
+        yaml_path,
+        label=f"{where}.perambulator_file_list.file_name_stub",
+    )
     require(task, "inverter.name", yaml_path, label=f"{where}.inverter.name")
     if task["inverter"].get("mg_preconditioner"):
         _validate_mg_preconditioner(
@@ -1276,10 +1241,11 @@ def _validate_gen_perambulator_task(
 def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
     """Fail if a gen_perams output stub is also used for ordinary perambulator files.
 
-    Generalized and ordinary perambulator files have different headers and record keys, so
-    quda_laph needs them under different FileNameStubs. Opening one kind of file with the
-    other kind's handler aborts the job. Called after _validate_paths(), so every stub is a
-    well-formed path.
+    Generalized and ordinary perambulator files are HDF5 files of different layouts (datasets
+    genperamb and peram), so quda_laph needs them under different FileNameStubs: it refuses a task
+    whose two stubs are equal (GenPerambulatorHandler::setPerambulatorFileList), and opening one
+    kind of file with the other kind's handler aborts the job. Called after _validate_paths(), so
+    every stub is a well-formed path.
 
     The stubs are found through the field tables of scripts/path_policy.py: every path whose
     content is "perambulators" is an ordinary stub - the file lists of perams, checks and merge
@@ -1318,12 +1284,12 @@ def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
 def _check_gen_momenta_per_stub(config: dict, yaml_path: Path) -> None:
     """Fail if two gen_perams tasks write the same generalized-perambulator stub with different momenta.
 
-    Since quda_laph commit 5bec64d the header of every generalized-perambulator file holds the momenta of the current
-    (<InsertionMomenta>: q^2max and the list of momenta). When a task starts, quda_laph checks the header of every
-    existing file of its stub against its own, and aborts on a mismatch ("InsertionMomenta mismatch"). So all the
-    tasks that write one stub must use the same insertion_momentum_squared_max; a left-out key counts as 0, as in
-    quda_laph (insertion_momentum_squared_max()). In production mode the stub is fixed by the production layout, so
-    this means one value for all the gen_perams tasks of the yaml.
+    The header of every generalized-perambulator file holds the momenta of the current (<InsertionMomenta> of its
+    attribute header_xml: q^2max and the list of momenta, since quda_laph commit 5bec64d). When a task opens an existing
+    file of its stub, quda_laph checks that header against its own, and aborts on a mismatch ("... cannot be used:
+    ..."). So all the tasks that write one stub must use the same insertion_momentum_squared_max; a left-out key counts
+    as 0, as in quda_laph (insertion_momentum_squared_max()). In production mode the stub is fixed by the production
+    layout, so this means one value for all the gen_perams tasks of the yaml.
 
     The stubs are compared in path_policy.comparable() form, as in _check_gen_perams_stubs_distinct(). Files already
     on disk (e.g. from an earlier yaml with another value) are not looked at: this check reads the yaml only, and
@@ -1351,11 +1317,46 @@ def _check_gen_momenta_per_stub(config: dict, yaml_path: Path) -> None:
                 )
 
 
-# The name of one LapH eigenvector file of a stub, as quda_laph spells it: "<stub>_level.<k>" with the level k
-# written as a plain decimal number (ostringstream << k: no sign, no leading zeros). The level is captured, so that
-# only 0 <= k < nev counts as a clash (see _check_eigenvalue_files()). Used with re.fullmatch() after the escaped
-# stub, so it must match the whole rest of the name.
-_LEVEL_SUFFIX_RE = r"_level\.(0|[1-9][0-9]*)"
+def _check_gen_pairs_per_file(config: dict, yaml_path: Path) -> None:
+    """Fail if one generalized-perambulator file would be computed with two different sets of insertion times or of
+    Dirac matrices.
+
+    quda_laph writes one HDF5 file per pair (source time, sink time) of a stub, and the file holds the insertion times
+    and the Dirac matrices of its computation (its data sets ins_times and gamma_names, and its header). When a task
+    opens the file of a pair that exists already - written by an earlier computation of the same pair, in the same
+    task, another task or another job - quda_laph refuses it if those differ ("... cannot be used: ..."), after the
+    queue wait. So every computation of one pair of one stub must select the same insertion times and Dirac matrices.
+    In testing mode the selections may differ; without it every computation computes the full default set, so they
+    agree anyway. (The momenta of the current are compared per stub by _check_gen_momenta_per_stub().)
+
+    The stubs are compared in path_policy.comparable() form, as in _check_gen_perams_stubs_distinct(), so the same
+    stub written with placeholders or spelled out is one. Called after _validate_paths(), so every stub is a
+    well-formed path.
+    """
+    values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
+    first_of_pair = {}  # (comparable stub, tsrc, tsnk) -> (yaml location, insertion times, Dirac matrices)
+    for index, job in enumerate(config["jobs"]):
+        if job["type"] != "gen_perams":
+            continue
+        for j, task in enumerate(job["gen_perambulator_tasks"]):
+            stub = task["file_list"]["file_name_stub"]
+            gammas = insertion_gamma_names(task["computation_set"])
+            for k, computation in enumerate(task["computation_set"]["computations"]):
+                where = f"jobs[{index}].gen_perambulator_tasks[{j}].computation_set.computations[{k}]"
+                pair = (computation["source_time"], computation["sink_time"])
+                times = sorted(insertion_times_of(computation))
+                key = (path_policy.comparable(stub, values),) + pair
+                first_where, first_times, first_gammas = first_of_pair.setdefault(key, (where, times, gammas))
+                for what, mine, theirs in (("insertion times", times, first_times),
+                                           ("Dirac matrices", gammas, first_gammas)):  # fmt: skip
+                    if mine != theirs:
+                        _fail(
+                            yaml_path,
+                            f"{where} computes the pair {pair[0]} -> {pair[1]} of the generalized-perambulator stub "
+                            f"{stub!r} with the {what} {mine}, but {first_where} computes it with {theirs} - quda_laph "
+                            "writes one file per pair, which holds one set of them, and refuses the second; select the "
+                            "same ones, or give one of them its own stub - see wiki/Generalized-perambulators.md",
+                        )
 
 
 def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
@@ -1366,16 +1367,18 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
     smeared_quark_file_stub. Two rules, checked here before the job waits in the queue:
 
       1. quda_laph aborts (before the eigensolve, but after the queue wait and the gauge smearing) if the eigenvalue
-         file is the smeared gauge file (smeared_gauge_file_name) or one of the job's eigenvector files
-         <smeared_quark_file_stub>_level.<k> with 0 <= k < nev (prepareLaphEigenvaluesOutput() in quda_laph's
+         file is the smeared gauge file (smeared_gauge_file_name) or the job's eigenvector file
+         (smeared_quark_file_stub), each compared as the HDF5 file quda_laph writes, i.e. with ".h5" appended where
+         quda_laph appends it (path_policy.h5_file_name(); prepareLaphEigenvaluesOutput() in quda_laph's
          quark_smearing_handler.cc). Both are refused here too.
-      2. Jobs that share an eigenvector stub must share the eigenvalue file. quda_laph writes the eigenvalues only in
-         the job that runs the eigensolve, and that is only the first job of the stub: the others find the eigenvector
-         files on disk and skip it. A second eigenvalue path would therefore never get a file (and its HDF5
-         conversion would always report it "absent").
+      2. Jobs that share an eigenvector file must share the eigenvalue file. quda_laph writes the eigenvalues only in
+         the job that runs the eigensolve, and that is only the first job of the eigenvector file: the others find it
+         on disk and skip the eigensolve. A second eigenvalue path would therefore never get a file (and the job's
+         HDF5 check would always report it "absent").
 
     The paths are compared in path_policy.comparable() form ({homefolder}, {account}, {userid}, {ensemble_name} and
-    {flavor} filled in, the path normalized, {cfg} kept as written), as in _check_gen_perams_stubs_distinct(), so a
+    {flavor} filled in, the path normalized, {cfg} kept as written), then through path_policy.h5_file_name(), as in
+    _check_gen_perams_stubs_distinct(), so a
     path written with placeholders and the same path spelled out are recognized as one (quda_laph compares the
     names as written, so "./a" and "a" are refused here but not there). Not recognized as one are paths that
     only coincide once {cfg} is filled in differently ({cfg} and {cfg:04d}), and a relative path and the same
@@ -1383,10 +1386,14 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
     so every path is a well-formed string.
     """
     values = path_policy.placeholder_values(config)  # no clock: {date}/{timestamp} stay as written
-    n_eigs = config["ensemble"]["quark_laph_smearing"]["number_laph_eigvecs"]
-    # Comparable form of an eigenvector stub -> (description of the first eigenvalue path seen with it, its
-    # comparable form), for rule 2.
+    # Comparable file name of an eigenvector file -> (description of the first eigenvalue path seen with it, its
+    # comparable file name), for rule 2.
     eigenvalues_of_stub = {}
+
+    def file_of(path_field) -> str:
+        """The HDF5 file quda_laph writes for the path, in comparable form."""
+        return path_policy.h5_file_name(path_policy.comparable(path_field.value, values))
+
     for index, job in enumerate(config["jobs"]):
         if job["type"] not in EIGENSOLVER_JOB_TYPES:
             continue
@@ -1395,25 +1402,23 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
         # of a key that is left out, so a default eigenvalue path is checked like a written one.
         fields = {field.spec.content: field for field in path_policy.iter_job_path_fields(job, f"jobs[{index}]")}
         eigenvalues, stub, gauge = fields["eigenvalues"], fields["eigenvectors"], fields["smeared_gauge"]
-        eigenvalues_path = path_policy.comparable(eigenvalues.value, values)
-        stub_path = path_policy.comparable(stub.value, values)
+        eigenvalues_path = file_of(eigenvalues)
+        stub_path = file_of(stub)
 
         # Rule 1: not the smeared gauge file ...
-        if eigenvalues_path == path_policy.comparable(gauge.value, values):
+        if eigenvalues_path == file_of(gauge):
             _fail(
                 yaml_path,
                 f"{eigenvalues.description} ({eigenvalues.value!r}) is the same file as {gauge.label} - quda_laph "
                 "aborts when the LapH eigenvalue file is the smeared gauge file; choose another eigenvalue file",
             )
-        # ... and not one of the eigenvector files "<stub>_level.<k>". re.escape() makes every character of the stub
-        # match literally (a "." or "+" in a path is not a regex operator).
-        level = re.fullmatch(re.escape(stub_path) + _LEVEL_SUFFIX_RE, eigenvalues_path)
-        if level is not None and int(level.group(1)) < n_eigs:
+        # ... and not the eigenvector file.
+        if eigenvalues_path == stub_path:
             _fail(
                 yaml_path,
-                f"{eigenvalues.description} ({eigenvalues.value!r}) is the eigenvector file of level "
-                f"{level.group(1)} of {stub.label} - quda_laph aborts when the LapH eigenvalue file is one of the "
-                "eigenvector files; choose another eigenvalue file",
+                f"{eigenvalues.description} ({eigenvalues.value!r}) is the same file as the eigenvector file of "
+                f"{stub.label} - quda_laph aborts when the LapH eigenvalue file is the eigenvector file; choose "
+                "another eigenvalue file",
             )
 
         # Rule 2: one eigenvalue file per eigenvector stub.
@@ -1422,10 +1427,32 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
             _fail(
                 yaml_path,
                 f"{eigenvalues.description} ({eigenvalues.value!r}) differs from {first[0]}, but both jobs share the "
-                f"eigenvector stub {stub.value!r} - quda_laph writes the eigenvalues only in the job that computes "
+                f"eigenvector file {stub.value!r} - quda_laph writes the eigenvalues only in the job that computes "
                 "the eigenvectors (the other finds them on disk and skips the eigensolve), so the second eigenvalue "
                 "file would never be written; give both jobs the same laph_eigenvalues_file_name",
             )
+
+
+def _validate_smear_gauge_field(job: dict, where: str, yaml_path: Path) -> None:
+    """Fail unless the optional `smear_gauge_field` block of a perams or gen_perams job is usable.
+
+    It holds one optional key, remove_unsmeared_gauge_field: a real boolean (a quoted "false" would count as true).
+    When true, the SMEAR_GAUGE_FIELD task gets the flag <RemoveUnsmearedGaugeField/> (quda_laph commit 3710ed8, ported
+    from upstream cd1b5e7), which frees the unsmeared gauge field on the GPU and the host after the smearing; later
+    tasks that need it read it again from the gauge configuration. Every quda_laph build the workspace accepts has
+    the flag (scripts/repo_paths.py:writes_hdf5()), so no build is probed for it.
+    """
+    block = job.get("smear_gauge_field")
+    if block is None:
+        return
+    if not isinstance(block, dict):
+        _fail(yaml_path, f"{where}.smear_gauge_field must be a mapping (remove_unsmeared_gauge_field), got {block!r}")
+    value = block.get("remove_unsmeared_gauge_field", False)
+    if not isinstance(value, bool):
+        _fail(
+            yaml_path,
+            f"{where}.smear_gauge_field.remove_unsmeared_gauge_field must be a boolean (true/false), got {value!r}",
+        )
 
 
 def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Path) -> None:
@@ -1464,24 +1491,110 @@ def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Pat
             _fail(yaml_path, f"missing required key 'ensemble.eigensolver.{key}' - {reason}")
 
 
+# ---------------------------------------------------------------------------
+# Keys of the earlier binary output and its HDF5 conversion
+#
+# Until workspace commit 6816368, quda_laph wrote binary files (numbered <stub>.<n>, hence the file numbers of every
+# file list) and the job converted them to HDF5 afterwards, into the files of four keys of `paths`. Since quda_laph
+# writes HDF5 itself (commit 3710ed8 of the fork), the yaml names the HDF5 files directly, by the tags quda_laph
+# reads (wiki/HDF5-files.md). The keys of the conversion that said where data goes are refused, so that an old yaml
+# never sends data somewhere else than its author expects without a word; the others are harmless and only warned
+# about.
+
+# The keys of `paths` that named the HDF5 files of the conversion, and what replaces each of them.
+OBSOLETE_H5_PATH_KEYS = {
+    "h5_eigenvectors_file": "the job's smeared_quark_file_stub",
+    "h5_eigenvalues_file": "the job's laph_eigenvalues_file_name",
+    "h5_perambulators_file": "the file_name_stub of the perambulator file lists",
+    "h5_gen_perambulators_file": "the file_name_stub of the generalized-perambulator file lists",
+}
+
+
+def refuse_obsolete_keys(config: dict, yaml_path: Path) -> None:
+    """Fail if the yaml still has a key of the earlier HDF5 conversion that said where data goes or whether it was
+    converted: the top-level h5_conversion, or one of OBSOLETE_H5_PATH_KEYS in `paths`.
+
+    Ignoring them would be wrong without a word: a yaml with its own paths.h5_perambulators_file would get its
+    perambulators where the file_name_stub says, not where that key said. So each is refused, with the key that
+    replaces it. Called early in validate_config(), before the keys it would otherwise trip over.
+    """
+    if "h5_conversion" in config:
+        _fail(
+            yaml_path,
+            "h5_conversion is no longer a key: quda_laph writes its output in HDF5 itself, so nothing is converted "
+            "any more; remove the key - see wiki/HDF5-files.md",
+        )
+    paths = config.get("paths")
+    if isinstance(paths, dict):
+        for key, replacement in OBSOLETE_H5_PATH_KEYS.items():
+            if key in paths:
+                _fail(
+                    yaml_path,
+                    f"paths.{key} is no longer a key: quda_laph writes its HDF5 files itself, where {replacement} "
+                    "says; move the path there (with {tsrc}/{tsnk} for the perambulators) and remove the key - see "
+                    "wiki/HDF5-files.md",
+                )
+
+
+# The file-list keys of the earlier binary files, which quda_laph reads and ignores since it writes HDF5.
+OBSOLETE_FILE_LIST_KEYS = ("min_file_number", "max_file_number")
+
+
+def obsolete_key_locations(config: dict) -> list:
+    """Return the yaml locations of the obsolete keys that are only warned about, in yaml order: the file numbers
+    (OBSOLETE_FILE_LIST_KEYS) of every file list of every job, and cluster.h5_tasks_per_node.
+
+    Only for a validated yaml (validate_config()), whose file lists are known to exist; every path field of a job
+    whose key is "file_name_stub" is a file list, so path_policy's field tables find them all.
+    """
+    locations = []
+    if "h5_tasks_per_node" in config["cluster"]:
+        locations.append("cluster.h5_tasks_per_node")
+    for index, job in enumerate(config["jobs"]):
+        for path_field in path_policy.iter_job_path_fields(job, f"jobs[{index}]"):
+            if path_field.key != "file_name_stub":
+                continue
+            # path_field.label ends in ".file_name_stub"; the file list is the mapping that holds it.
+            file_list = path_field.label[: -len(".file_name_stub")]
+            locations += [f"{file_list}.{key}" for key in OBSOLETE_FILE_LIST_KEYS if key in path_field.parent]
+    return locations
+
+
+def warn_obsolete_keys(config: dict) -> None:
+    """Print one warning on stderr naming the obsolete keys that are ignored (obsolete_key_locations()), if any.
+
+    The file numbers numbered the earlier binary files <stub>.<n>; quda_laph names its HDF5 files after the stub alone
+    and ignores them (with a notice in its log), so the templates no longer write them. cluster.h5_tasks_per_node
+    sized the earlier conversion. Neither changes what the jobs do, so they are only warned about. Called by
+    generate_jobs.py after validate_config().
+    """
+    locations = obsolete_key_locations(config)
+    if not locations:
+        return
+    shown = ", ".join(locations[:5]) + (f" and {len(locations) - 5} more" if len(locations) > 5 else "")
+    print(
+        f"Warning: ignored, since quda_laph writes HDF5 files (remove them from the yaml): {shown} - see "
+        "wiki/HDF5-files.md",
+        file=sys.stderr,
+    )
+
+
 def validate_config(config: dict, yaml_path: Path) -> None:
     """Check a loaded run_details yaml before anything is generated or submitted.
 
-    Covers the cluster/paths/ensemble keys every job needs (down to the keys inside the
-    ensemble's gluon_stout_smearing, quark_laph_smearing and action blocks, plus the eigensolver
-    block when a perams or gen_perams job needs it), that cluster.account names a real budget
-    (not missing, empty or the CHANGE_ME placeholder - see _validate_cluster_account()), that
-    cluster.userid is a login name, that paths.production and the optional testing_mode are
-    booleans and not both true, that the optional h5_conversion is a boolean and true in
-    production (and the optional cluster keys of the HDF5 conversion), the lattice extents and
-    number of LapH eigenvectors, each job's slurm block and task parameters (per job type - including, for perams and gen_perams, that
-    only testing mode selects less than the full set; see _require_full_unless_testing(); and for
-    gen_perams the momenta of the current, required in production; see
-    _validate_insertion_momentum_squared_max()),
-    every path and its placeholders - and, in production, the production layout (see
-    _validate_paths() and scripts/path_policy.py) -, that gen_perams output stubs differ from
-    ordinary perambulator stubs and each is written with one set of momenta (see
-    _check_gen_momenta_per_stub()), that each LapH eigenvalue file can be written (see
+    Covers the cluster/paths/ensemble keys every job needs (down to the keys inside the ensemble's gluon_stout_smearing,
+    quark_laph_smearing and action blocks, plus the eigensolver block when a perams or gen_perams job needs it), that
+    cluster.account names a real budget (not missing, empty or the CHANGE_ME placeholder - see
+    _validate_cluster_account()), that cluster.userid is a login name, that paths.production and the optional
+    testing_mode are booleans and not both true, that no key of the earlier HDF5 conversion that would change where data
+    goes is left (refuse_obsolete_keys()), the optional cluster keys of the HDF5 check, the lattice extents and number
+    of LapH eigenvectors, each job's slurm block and task parameters (per job type - including, for perams and
+    gen_perams, that only testing mode selects less than the full set; see _require_full_unless_testing(); and for
+    gen_perams the momenta of the current, required in production; see _validate_insertion_momentum_squared_max()),
+    every path and its placeholders - and, in production, the production layout (see _validate_paths() and
+    scripts/path_policy.py) -, that gen_perams output stubs differ from ordinary perambulator stubs and each is written
+    with one set of momenta (see _check_gen_momenta_per_stub()) and each of its pairs with one set of insertion times
+    and Dirac matrices (see _check_gen_pairs_per_file()), that each LapH eigenvalue file can be written (see
     _check_eigenvalue_files()), and that job names are unique.
 
     Every yaml key that the templates in jinja_templates/ read without a default is checked
@@ -1505,6 +1618,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     # can neither generate nor submit jobs.
     _validate_cluster_account(config, yaml_path)
     _validate_cluster_userid(config, yaml_path)
+    refuse_obsolete_keys(config, yaml_path)
     _validate_h5_cluster_keys(config, yaml_path)
     # Only the presence of the path keys here; their content is checked by _validate_paths() at
     # the end, once the job keys it also looks at are known to exist.
@@ -1529,18 +1643,6 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             yaml_path,
             "paths.production is true, so testing_mode must be false: production runs compute the full set of "
             "(generalized) perambulators - see wiki/The-run_details-yaml.md#production-mode",
-        )
-    # The top-level h5_conversion (optional, default TRUE - see h5_conversion()): whether perams and gen_perams jobs
-    # convert their binary output to HDF5 at the end. A real yaml boolean for the same reason as the two above. In
-    # production the conversion is mandatory, so that every production data set exists in HDF5 too.
-    h5 = config.get("h5_conversion", True)
-    if not isinstance(h5, bool):
-        _fail(yaml_path, f"h5_conversion must be a boolean (true/false), got {h5!r}")
-    if production and not h5:
-        _fail(
-            yaml_path,
-            "paths.production is true, so h5_conversion must be true (or left out): production jobs always convert "
-            "their output to HDF5 - see wiki/The-run_details-yaml.md#production-mode",
         )
     for key in REQUIRED_ENSEMBLE_KEYS:
         require(config, f"ensemble.{key}", yaml_path)
@@ -1610,6 +1712,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
         # perams/gen_perams jobs compute the LapH eigenvectors: they need ensemble.eigensolver.
         if job_type in EIGENSOLVER_JOB_TYPES:
             _require_eigensolver(config, where, job_type, yaml_path)
+            _validate_smear_gauge_field(job, where, yaml_path)
 
         if job_type == "checks":
             require(job, "check_tasks", yaml_path, label=f"{where}.check_tasks")
@@ -1659,6 +1762,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     _validate_paths(config, yaml_path)
     _check_gen_perams_stubs_distinct(config, yaml_path)
     _check_gen_momenta_per_stub(config, yaml_path)
+    _check_gen_pairs_per_file(config, yaml_path)
     _check_eigenvalue_files(config, yaml_path)
     check_unique_job_names(jobs, yaml_path)
 
@@ -1698,7 +1802,7 @@ def job_folder_name(name: str, timestamp: str) -> str:
     Every run of generate_jobs.py therefore gets folders of its own, just as its job files get paths of their own
     (the {timestamp} in the job-file defaults of path_policy.PRODUCTION_LAYOUT): generating a job again, e.g. to
     compute more source times on a config, never replaces the links of an earlier run, which stay as a record of
-    what that run submitted. The same name is used for the work folder of the job's HDF5 conversion
+    what that run submitted. The same name is used for the work folder of the job's HDF5 check
     (render.h5_work_dir()), for the same reason. run_jobs.py finds the generations of a job with
     job_folder_timestamp().
     """

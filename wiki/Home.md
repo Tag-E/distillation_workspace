@@ -12,11 +12,11 @@ These pages give the details: every option, every yaml key, what each script doe
 | build another branch, the branch tip, a pinned commit, a fork or a local checkout | [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork) |
 | write the yaml that describes your jobs | [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml), then [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) |
 | compute generalized perambulators | [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators) |
-| read the results in Python: the HDF5 files every job writes | [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion) |
+| read the results in Python: the HDF5 files quda_laph writes | [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files) |
 | check quickly that a run's perambulators are sane (pion correlator plots) | [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#several-jobs-for-the-same-config) and [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs) |
 | delete the files of old development runs (`production: false`) | [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) |
-| list the HDF5 files that production runs wrote | [The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion#the-record-of-production-files) |
+| list the HDF5 files that production runs wrote | [The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files) |
 | find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files), [Production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) and [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting) |
 | change a generated file or the yaml validation | [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) and [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
@@ -53,8 +53,9 @@ These pages give the details: every option, every yaml key, what each script doe
 - [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs): `generate_jobs.py`, the generated files, and the rounding of floats
 - [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs): the submit script, `run_jobs.py`, run directories and job order
 - [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs): the log of every submitted job, where it is and its copies, and the GPU monitor
-- [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion): the HDF5 files every `perams` and `gen_perams` job writes at its end, their
-  layout and conventions, how the parallel conversion works, and the record of production files
+- [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files): the HDF5 files quda_laph writes, their names, layout and conventions, the
+  check at the end of every `perams` and `gen_perams` job, concurrent jobs, restarts and memory, and the record of
+  production files
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): a quick look at a run's perambulators, the pion correlator of
   each file with checks of the data, at the end of the job (`run_jobs.py --analyze`) or by hand
 - [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data): the record of what development runs (`production: false`) produce, and

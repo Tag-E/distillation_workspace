@@ -1,5 +1,5 @@
 A quick check that the perambulators a run produced are physically sane. `analyze_perambulators.py` reads every
-perambulator HDF5 file of a job (see [H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion)), and for each one writes a PDF with the
+perambulator HDF5 file of a job (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files)), and for each one writes a PDF with the
 **pion two-point function** $`{C(t)}`$ of that source time and its **effective mass**, together with two checks of
 the data based on $`{\gamma_5}`$-hermiticity. It runs by itself at the end of every `perams` and `gen_perams` job
 submitted with `run_jobs.py --analyze`, or by hand at any time later, for a job id or for a folder of HDF5 files.
@@ -15,7 +15,7 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml
 fyn run run_jobs.py --yaml run_details/my_run.yaml --analyze
 ```
 
-Every `perams` and `gen_perams` job then ends, right after its HDF5 conversion, with the analysis of the
+Every `perams` and `gen_perams` job then ends, right after the check of its HDF5 files, with the analysis of the
 perambulators it wrote, and the PDFs are in `quda-laph-run/run_analysis/` when the job is done. Without
 `--analyze`, the jobs run exactly as before. See [How it runs inside a job](#how-it-runs-inside-a-job).
 
@@ -27,12 +27,12 @@ On a login node (fyn installs numpy, h5py and matplotlib, see
 ```bash
 fyn run analyze_perambulators.py --jobid 15886319                 # the perambulators of SLURM job 15886319
 fyn run analyze_perambulators.py --h5-dir /p/scratch/.../h5_data/A653/perambulators/cfg2000
-fyn run analyze_perambulators.py --manifest <run dir>/h5_conversion/<job folder>/manifest.json --jobid 15886319
+fyn run analyze_perambulators.py --manifest <run dir>/h5_check/<job folder>/manifest.json --jobid 15886319
 ```
 
 | Option | Effect |
 | --- | --- |
-| `--jobid ID` | Analyse the perambulators of the job `ID`. Its run log, found through its copy `quda-laph-run/run_logs/*_jobid_<ID>.log` (whose `This file` line leads to the run log itself, if it still exists; see [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs#where-the-run-logs-are)), names the manifest of the job's HDF5 conversion in its `Manifest   :` line, and the manifest lists the job's HDF5 files. With `--manifest` or `--h5-dir`, it only names the PDFs. |
+| `--jobid ID` | Analyse the perambulators of the job `ID`. Its run log, found through its copy `quda-laph-run/run_logs/*_jobid_<ID>.log` (whose `This file` line leads to the run log itself, if it still exists; see [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs#where-the-run-logs-are)), names the manifest of the job's HDF5 files in the `Manifest   :` line of its HDF5 check (or, for a job of the time of the conversion, of its HDF5 conversion), and the manifest lists the job's HDF5 files. With `--manifest` or `--h5-dir`, it only names the PDFs. |
 | `--manifest FILE` | Analyse the perambulator files of this manifest (what the job itself does). |
 | `--h5-dir DIR` | Analyse every perambulator HDF5 file below `DIR`, searched recursively. Generalized perambulators, eigenvectors and eigenvalues are skipped. |
 | `--output-dir DIR` | Where the PDFs go; default `quda-laph-run/run_analysis/`. |
@@ -48,7 +48,7 @@ The summary, printed and appended to the run log, lists every file with its chec
 ```text
 --- Perambulator analysis (wiki/Perambulator-analysis.md) ---
 Started    : 2026-11-20 16:40:32
-Input      : manifest /p/scratch/.../h5_conversion/gen_perams_cfg1000_timestamp20261120_143005/manifest.json
+Input      : manifest /p/scratch/.../h5_check/gen_perams_cfg1000_timestamp20261120_143005/manifest.json
 Output     : /p/project1/.../distillation_workspace/quda-laph-run/run_analysis
 Files      :
   ok        /p/project1/.../run_analysis/15886319_perambulator_ud_tsrc0_ensopenlat-l24t96_cfg1000.pdf
@@ -165,8 +165,8 @@ $`{a m_\mathrm{eff} \approx 0.2}`$.
 
 Both checks use $`{\gamma_5}`$-hermiticity, which correct data obey up to the precision of the solver (about
 $`{10^{-12}}`$ to $`{10^{-10}}`$ on real data). A wrong convention breaks it by $`{O(1)}`$: a $`{\gamma_4}`$ that
-the conversion forgot to remove (quda_laph stores $`{\tau \gamma_4}`$, see
-[H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion#gamma_4-and-missing-records)) gives a deviation of about 2, and so do swapped
+that was not removed (quda_laph computes $`{\tau \gamma_4}`$ and removes the $`{\gamma_4}`$ when it stores a record, see
+[HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#gamma_4-and-missing-records)) gives a deviation of about 2, and so do swapped
 spin or eigenvector indices or a wrong time slice. The relative deviation $`{\lVert A - B \rVert / \lVert B \rVert}`$
 (Frobenius norms) passes when it is at most `--tolerance`, default `1e-4`.
 
@@ -190,13 +190,14 @@ counted as missing hold numbers. A file without the attribute is not compared.
 
 `run_jobs.py --analyze` sets the environment variable `QUDA_LAPH_RUN_ANALYZE=1` for every submit script it runs
 (and `0` without the option, so that only the option decides). sbatch passes the environment of the submission on
-to the job (SLURM's default, `--export=ALL`). At the end of the job script, after the HDF5 conversion,
+to the job (SLURM's default, `--export=ALL`). At the end of the job script, after the HDF5 check,
 `scripts/peram_analysis.sh` then:
 
 1. does nothing if `QUDA_LAPH_RUN_ANALYZE` is not 1 (it prints `Perambulator analysis: not requested`), and skips
-   the analysis if quda_laph failed (nothing was converted);
+   the analysis if quda_laph failed (nothing was checked), or for a job of the earlier HDF5 conversion, which no
+   longer runs;
 2. loads the modules of `cluster.analysis_modules` (default `[matplotlib]`, see
-   [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#cluster)) on top of those of the conversion, which provide numpy
+   [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#cluster)) on top of those of the HDF5 check, which provide numpy
    and h5py, and checks that `python3` can import all three;
 3. runs `analyze_perambulators.py --manifest <the job's manifest> --jobid <its job id>`, which writes the PDFs into
    `quda-laph-run/run_analysis/` of the repository and appends its summary to the run log.
@@ -210,10 +211,11 @@ outcome is the line `Analysis` of the Result block of the [run log](https://gith
 A submit script can also be run by hand with the analysis:
 `QUDA_LAPH_RUN_ANALYZE=1 bash jobs/<name>_timestamp<timestamp>/submit_job.sh`.
 
-**Jobs generated before the analysis existed** have no analysis step in their SLURM script. `run_jobs.py --analyze`
-finds them before it submits anything, lists them, and stops: generate them again with
-`fyn run generate_jobs.py --overwrite` (same `--yaml`, `--cfg` and `--cfg-range`). `checks` and `merge` jobs
-write no HDF5 files: `--analyze` only notes that it does nothing for them.
+**Jobs generated before the analysis existed** were generated for the earlier HDF5 conversion too: `run_jobs.py`
+finds them before it submits anything, lists them, and stops (see
+[Files of the earlier conversion](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#files-of-the-earlier-conversion)): generate them again with
+`fyn run generate_jobs.py` (same `--yaml`, `--cfg` and `--cfg-range`). `checks` and `merge` jobs write no HDF5 files
+that are checked: `--analyze` only notes that it does nothing for them.
 
 **Not tested on JURECA yet.** The analysis has been tested on synthetic files and on the real output of a test run
 (see [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing)), but not inside a JURECA job: check the first one for the module name of matplotlib

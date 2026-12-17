@@ -3,16 +3,17 @@
   task_smear_quark_field.xml.jinja - quda_laph task SMEAR_QUARK_FIELD
   ==============================================================================================
   Macro only: importing this file writes nothing. Second task of every perams and gen_perams
-  job: computes the LapH eigenvectors of the smeared gauge field and stores them under
-  job.smeared_quark_file_stub (placeholders filled in). quda_laph skips the work when those
-  files already exist. Conventions: see the header of ../input_file.xml.jinja.
+  job: computes the LapH eigenvectors of the smeared gauge field and stores them, with their
+  eigenvalues, in ONE HDF5 file named by job.smeared_quark_file_stub (placeholders filled in;
+  quda_laph calls the tag a stub, but appends only .h5, unless the name ends in .h5 or .hdf5).
+  quda_laph skips the work when that file already exists. Conventions: see the header of
+  ../input_file.xml.jinja.
 
-  With write_eigenvalues true, the task also gets <LaphEigenvaluesFileName>: the ONE file that
-  quda_laph (commit 54bb727 or later) writes the eigenvalues of -Laplacian into, nev x T numbers
-  (job.laph_eigenvalues_file_name, always present in the resolved job: when the yaml leaves it out,
-  scripts/path_policy.py:resolve_job() fills in its production-layout default). The value is a
-  full file name, not a stub: quda_laph appends nothing. quda_laph writes the file only when it
-  runs the eigensolve (not when the eigenvector files exist already), and never overwrites it.
+  With write_eigenvalues true, the task also gets <LaphEigenvaluesFileName>: the HDF5 file that
+  quda_laph writes the eigenvalues of -Laplacian into, T x nev numbers (job.laph_eigenvalues_file_name,
+  always present in the resolved job: when the yaml leaves it out, scripts/path_policy.py:
+  resolve_job() fills in its production-layout default). quda_laph writes the file only when it
+  runs the eigensolve (not when the eigenvector file exists already), and never overwrites it.
   write_eigenvalues is generate_jobs.py's answer to whether the installed build reads the tag
   (scripts/repo_paths.py:supports_laph_eigenvalues()); older builds would ignore it silently, so
   it is left out for them. It does not depend on `variant`.

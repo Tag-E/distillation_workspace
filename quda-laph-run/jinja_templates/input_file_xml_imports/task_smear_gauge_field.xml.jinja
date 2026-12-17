@@ -3,10 +3,15 @@
   task_smear_gauge_field.xml.jinja - quda_laph task SMEAR_GAUGE_FIELD
   ==============================================================================================
   Macro only: importing this file writes nothing. First task of every perams and gen_perams
-  job: stout-smears the gauge configuration and stores the smeared field in
-  job.smeared_gauge_file_name (placeholders filled in). quda_laph skips the work when that
-  file already exists. Same layout on develop and ccmake_compat. Conventions: see the header
-  of ../input_file.xml.jinja.
+  job: stout-smears the gauge configuration and stores the smeared field in the HDF5 file
+  job.smeared_gauge_file_name (placeholders filled in; quda_laph appends .h5 unless the name ends
+  in .h5 or .hdf5). quda_laph skips the work when that file already exists. Conventions: see the
+  header of ../input_file.xml.jinja.
+
+  With the job's optional smear_gauge_field.remove_unsmeared_gauge_field true, the task also gets
+  the flag <RemoveUnsmearedGaugeField/>: the unsmeared gauge field is freed on the GPU and the host
+  after the smearing, to save memory, and read again from file by the later tasks that need it.
+  Every build the workspace accepts reads it (quda_laph commit 3710ed8 or later).
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 
@@ -16,5 +21,8 @@
   {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=false) }}
   {{ info.gluon_stout_smearing_info(ensemble) }}
   <SmearedGaugeFileName>{{ job.smeared_gauge_file_name }}</SmearedGaugeFileName>
+  {% if (job.get("smear_gauge_field") or {}).get("remove_unsmeared_gauge_field") %}
+  <RemoveUnsmearedGaugeField/>
+  {% endif %}
 </Task>
 {% endmacro %}

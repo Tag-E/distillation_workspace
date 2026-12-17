@@ -1,65 +1,68 @@
-"""The manifest of a job's HDF5 conversion: which binary files it converts, and into which HDF5 files.
+"""The manifest of a job's HDF5 files: which files quda_laph writes, and what the check at the end of the job expects.
 
-At the end of every perams and gen_perams job (with the yaml's h5_conversion on, the default), the job script runs
-quda-laph-run/convert_to_h5.py, which converts the binary files quda_laph just wrote into HDF5 files
-(scripts/h5_convert.py, wiki/H5-conversion.md). What to convert is decided HERE, at generation time, from the
-resolved job, and written into the job script as a small JSON document - the manifest - so that the converter needs
-neither the yaml nor pyyaml on the compute node, and a job always converts exactly what it was generated to compute.
+quda_laph (commit 3710ed8 or later of the fork) writes all its output in HDF5 (wiki/HDF5-files.md). At the end of
+every perams and gen_perams job, the job script runs quda-laph-run/check_h5_files.py (scripts/h5_check.py), which
+checks those files: that each exists, has the expected layout, and is complete. Which files a job writes is decided
+HERE, at generation time, from the resolved job, and written into the job script as a small JSON document - the
+manifest - so that the check needs neither the yaml nor pyyaml on the compute node, and a job is always checked
+against exactly what it was generated to compute. The perambulator analysis (analyze_perambulators.py) finds the
+job's perambulator files in the same manifest.
 
 A manifest is a JSON object:
 
-    manifest_version   MANIFEST_VERSION (the converter reads the versions of READABLE_MANIFEST_VERSIONS only)
+    manifest_version   MANIFEST_VERSION (readers accept the versions of READABLE_MANIFEST_VERSIONS)
     job_name           e.g. "perams_cfg2000"; job_type "perams" or "gen_perams"
     ensemble, cfg      ensemble.name and the config number
     lattice_extents    [X, Y, Z, T];  nev  the number of LapH eigenvectors
-    cpu_precision      ensemble.cpu_precision (the precision of the eigenvector files)
-    quda_laph_log      the job's quda_laph log (paths.quda_laph_log_file): the eigenvalues are read from it
-    run_dir            the job's run directory, against which relative stubs were made absolute
-    remove_gamma4      true: the HDF5 files hold tau and J themselves, not quda_laph's [tau gamma_4], [J gamma_4]
+    cpu_precision      ensemble.cpu_precision: the precision of the smeared gauge field and the eigenvectors
+    testing_mode       the yaml's testing_mode: only then may a (generalized) perambulator file be incomplete
+    quda_laph_log      the job's quda_laph log (paths.quda_laph_log_file)
+    run_dir            the job's run directory, against which relative paths were made absolute
     production_log     only in the manifest of a production job (paths.production true): the absolute path of
-                       quda-laph-run/production_data.csv, where the converter records the HDF5 files it wrote
-                       (scripts/production_data.py). Optional, so MANIFEST_VERSION did not change: a manifest without
-                       it - any other job, or one generated before the record existed - records nothing
-    units              the HDF5 files to write, one "unit" each (below)
+                       quda-laph-run/production_data.csv, where the check records the job's HDF5 files
+                       (scripts/production_data.py)
+    units              the HDF5 files, one "unit" each (below)
 
 and every unit is an object with
 
-    kind       "eigenvectors", "eigenvalues", "perambulators" or "gen_perambulators" (KINDS)
-    stub       the absolute file stub of the binary files (smeared_quark_file_stub, a file_list's file_name_stub);
-               for the eigenvalues the absolute path of their ONE file itself (laph_eigenvalues_file_name)
-    output     the absolute path of the HDF5 file ({tsrc}/{tsnk} filled in)
-    required   false for a unit whose input may legitimately be missing, which is then "absent", not an error:
-               a perambulator source time that a gen_perams job writes only if it inverts the sink leg (its
+    kind       "smeared_gauge_field", "eigenvectors", "eigenvalues", "perambulators" or "gen_perambulators" (KINDS)
+    output     the absolute path of the HDF5 file, as quda_laph names it (path_policy.h5_file_name(): {tsrc}/{tsnk}
+               replaced or "_tsrc<t>"... appended, ".h5" appended unless the name ends in .h5/.hdf5)
+    required   false for a file that may legitimately be missing, which is then "absent", not an error: a
+               perambulator source time that a gen_perams job writes only if it inverts the sink leg (its
                sink_time), and the eigenvalues (quda_laph writes them only when it runs the eigensolve, which it
-               skips when the eigenvector files exist already)
+               skips when the eigenvector file exists already)
     tsrc       perambulators and gen_perambulators: the source time
     tsnk       gen_perambulators: the sink time
-    ins_times  gen_perambulators: the insertion times, sorted - the third axis of the HDF5 data set (after the
-               Dirac matrices and the momenta)
-    gammas     gen_perambulators: the canonical names of the inserted Dirac matrices, in gamma-index order
+    ins_times  gen_perambulators: the insertion times, sorted - the dataset ins_times of the file
+    gammas     gen_perambulators: the canonical names of the inserted Dirac matrices, in gamma-index order (the
+               dataset gamma_names of the file)
     max_momentum_squared
-               gen_perambulators: q^2max, the task's insertion_momentum_squared_max (<InsertionMomentumSquaredMax>,
-               quda_laph commit 5bec64d; 0 when the yaml leaves it out). The momenta themselves are not listed: they
-               follow from it (insertion_momentum_list(), unit_momenta()) and would take one line each. A unit of a
-               version 1 or 2 manifest has no such key and counts as 0, i.e. zero momentum only - which is exactly
-               what quda_laph computed before the momenta existed
+               gen_perambulators: q^2max, the task's insertion_momentum_squared_max (<InsertionMomentumSquaredMax>;
+               0 when the yaml leaves it out). The momenta themselves are not listed: they follow from it
+               (insertion_momentum_list(), unit_momenta())
 
 The units of a job:
-  - eigenvectors: one, from the job's smeared_quark_file_stub (every perams/gen_perams job computes them, or finds
-    them on file);
-  - eigenvalues: one, from the job's laph_eigenvalues_file_name, not required (see `required`) - but only when the
-    installed quda_laph writes them (build_manifest()'s write_eigenvalues: quda_laph commit 54bb727 or later);
+  - smeared_gauge_field: one, the job's smeared_gauge_file_name;
+  - eigenvectors: one, the job's smeared_quark_file_stub (ONE file, holding their eigenvalues too);
+  - eigenvalues: one, the job's laph_eigenvalues_file_name, not required (see `required`) - but only when the
+    installed quda_laph writes them (build_manifest()'s write_eigenvalues);
   - perams: one perambulator unit per source_time of its computations, from the task's file_list;
   - gen_perams: per computation, one generalized-perambulator unit for (source_time, sink_time) from the task's
     file_list, and two perambulator units from its perambulator_file_list: source_time (required) and sink_time
     (optional, see `required`).
-Units that are listed more than once (two computations of the same pair, two tasks of the same source time) are
-merged: their insertion times are united, and a unit is required if any of its listings is. A generalized pair listed
-with two different lists of Dirac matrices or two different q^2max is an error: quda_laph writes both into the header
-of the files, so one file set cannot hold both.
+Units of the same file (two computations of the same pair, two tasks of the same source time) are merged: a unit is
+required if any of its listings is. A generalized pair listed with two different lists of Dirac matrices, two
+different q^2max or two different sets of insertion times is an error: quda_laph writes them into the file (its
+header and its datasets ins_times and gamma_names) and refuses to open a file that has others. So is one file
+named by units of two different kinds.
 
-This module needs no third-party package at import time (generate_jobs.py and the converter both import it); the
-helpers of scripts/schema.py it uses are imported inside build_manifest(), which only generate_jobs.py calls.
+The manifests of earlier versions (1 to 3) described the HDF5 conversion of quda_laph's earlier binary files
+(workspace commit 6816368 and before). Their units have an "output" and a "kind" too, so the perambulator analysis
+still finds the files of jobs of that time; the check reads version 4 only.
+
+This module needs no third-party package at import time (generate_jobs.py, the check and the analysis import it);
+the helpers of scripts/schema.py it uses are imported inside build_manifest(), which only generate_jobs.py calls.
 """
 
 import json
@@ -71,43 +74,39 @@ from typing import Optional
 
 from . import path_policy
 
-# The version of the manifest format that build_manifest() writes. scripts/h5_convert.py refuses a manifest of a
-# version it cannot read (READABLE_MANIFEST_VERSIONS) rather than misreading it.
-#   1  units of kind eigenvectors, perambulators and gen_perambulators
-#   2  also units of kind eigenvalues (the LapH eigenvalue file of quda_laph commit 54bb727 or later). A converter
-#      that only knows version 1 refuses such a manifest with a clear message instead of failing on the new kind.
-#   3  gen_perambulators units also have max_momentum_squared (the momenta of the current, quda_laph commit
-#      5bec64d). A converter that only knows version 2 would read such a unit as zero momentum and fail on the longer
-#      records of a q^2max > 0 file: it refuses the manifest instead, with a clear message.
-MANIFEST_VERSION = 3
+# The version of the manifest format that build_manifest() writes. Readers refuse a manifest of a version they
+# cannot read rather than misreading it.
+#   1  the HDF5 conversion of binary files: units of kind eigenvectors, perambulators and gen_perambulators
+#   2  also units of kind eigenvalues (the LapH eigenvalue file of quda_laph commit 54bb727 or later)
+#   3  gen_perambulators units also have max_momentum_squared (the momenta of the current, quda_laph commit 5bec64d)
+#   4  the HDF5 files that quda_laph writes itself (commit 3710ed8 or later): units name the expected files (no
+#      binary stub any more), the kind smeared_gauge_field is new, and the manifest has testing_mode. The check
+#      (scripts/h5_check.py) reads this version only: the files of an older manifest are those of the conversion.
+MANIFEST_VERSION = 4
 
-# The manifest versions the converter reads. Each version is a subset of the next: version 1 has no eigenvalue unit,
-# and the generalized-perambulator units of versions 1 and 2 have no max_momentum_squared, which then counts as 0
-# (unit_momenta()). So a job generated before an update and still waiting in the queue converts as it always did.
-READABLE_MANIFEST_VERSIONS = (1, 2, 3)
+# The manifest versions that the readers of the units' "kind" and "output" - the perambulator analysis - accept:
+# every version names its HDF5 files in the same keys, so the analysis also reads the manifest of a job of the time of
+# the conversion.
+READABLE_MANIFEST_VERSIONS = (1, 2, 3, 4)
 
-# The kinds of unit, in the order in which they are listed and converted.
+# The kinds of unit, in the order in which they are listed and checked.
+KIND_SMEARED_GAUGE_FIELD = "smeared_gauge_field"
 KIND_EIGENVECTORS = "eigenvectors"
 KIND_EIGENVALUES = "eigenvalues"
 KIND_PERAMBULATORS = "perambulators"
 KIND_GEN_PERAMBULATORS = "gen_perambulators"
-KINDS = (KIND_EIGENVECTORS, KIND_EIGENVALUES, KIND_PERAMBULATORS, KIND_GEN_PERAMBULATORS)
-
-# The key of `paths` whose (filled-in) value is the HDF5 path of each kind of unit (path_policy.H5_FIELDS).
-H5_PATH_KEY = {
-    KIND_EIGENVECTORS: "h5_eigenvectors_file",
-    KIND_EIGENVALUES: "h5_eigenvalues_file",
-    KIND_PERAMBULATORS: "h5_perambulators_file",
-    KIND_GEN_PERAMBULATORS: "h5_gen_perambulators_file",
-}
+KINDS = (KIND_SMEARED_GAUGE_FIELD, KIND_EIGENVECTORS, KIND_EIGENVALUES, KIND_PERAMBULATORS, KIND_GEN_PERAMBULATORS)
 
 # Spin components of the (generalized) perambulators: always 4 in this pipeline (the templates never ask quda_laph
 # for <UpperSpinComponentsOnly/>).
 NSPIN = 4
 
+# The number of directions mu of the gauge links (x, y, z, t): the first axis of the smeared gauge field.
+NDIM = 4
+
 
 class H5ManifestError(ValueError):
-    """The HDF5 conversion of a job (or of a batch of jobs) cannot be described consistently. One-line message."""
+    """The HDF5 files of a job cannot be described consistently. One-line message."""
 
 
 def unit_label(unit: dict) -> str:
@@ -119,9 +118,7 @@ def unit_label(unit: dict) -> str:
         return f"perambulators tsrc {unit['tsrc']}"
     if unit["kind"] == KIND_GEN_PERAMBULATORS:
         return f"gen_perambulators tsrc {unit['tsrc']} tsnk {unit['tsnk']}"
-    if unit["kind"] == KIND_EIGENVALUES:
-        return "eigenvalues"
-    return "eigenvectors"
+    return unit["kind"]
 
 
 def insertion_momentum_list(max_momentum_squared: int) -> list:
@@ -170,24 +167,27 @@ def unit_momenta(unit: dict) -> list:
 
 
 def output_shape(unit: dict, manifest: dict) -> tuple:
-    """Return the shape of the main data set of a unit's HDF5 file (see wiki/H5-conversion.md#the-hdf5-files).
+    """Return the shape of the main data set of a unit's HDF5 file (see wiki/HDF5-files.md#the-files).
 
+    smeared_gauge_field (4, T, Z, Y, X, 3, 3)                  [mu, t, z, y, x, row, col]
     eigenvectors       (T, Nev, Z, Y, X, 3)                    [t, n, z, y, x, color]
     eigenvalues        (T, Nev)                                [t, n]
     perambulators      (T, Nev, Nev, 4, 4)                     [t_snk, n_snk, k_src, s_snk, s_src]
     gen_perambulators  (n_gamma, N_q, n_t, Nev, Nev, 4, 4)     [g, i_q, i_t, n_snk, k_src, s_snk, s_src]
 
-    The eigenvalues have the two leading axes of the eigenvectors: eigenvalues[t, n] is the eigenvalue of the
-    eigenvector eigvecs[t, n] (quda_laph's binary file stores them the other way round, one record per n holding all
-    t; the converter transposes them). Both kinds of perambulator end in the same axes (times, Nev, Nev, 4, 4): the
-    Dirac matrix and the momentum of the current of a generalized perambulator come first, so that gen[g, i_q] has the
-    shape of a perambulator (with the n_t insertion times in place of the T sink times) - see
-    wiki/H5-conversion.md#paths-and-axes. The N_q momenta (unit_momenta()) are all in one file, not in its path: they
-    cost no inversion of their own (quda_laph applies the phase in the contraction and writes all of them into each
-    record), so by the rule of the production layout (scripts/path_policy.py) they are an axis of the file.
+    These are the shapes of LaphH5Layout in quda_laph's tier3_io/laph_h5_layout.h. The eigenvalues have the two leading
+    axes of the eigenvectors: eigenvalues[t, n] is the eigenvalue of the eigenvector eigvecs[t, n]. Both kinds of
+    perambulator end in the same axes (times, Nev, Nev, 4, 4): the Dirac matrix and the momentum of the current of a
+    generalized perambulator come first, so that gen[g, i_q] has the shape of a perambulator (with the n_t insertion
+    times in place of the T sink times) - see wiki/HDF5-files.md#paths-and-axes. The N_q momenta (unit_momenta()) are
+    all in one file, not in its path: they cost no inversion of their own (quda_laph applies the phase in the
+    contraction and writes all of them into each record), so by the rule of the production layout
+    (scripts/path_policy.py) they are an axis of the file.
     """
     nx, ny, nz, nt = manifest["lattice_extents"]
     nev = manifest["nev"]
+    if unit["kind"] == KIND_SMEARED_GAUGE_FIELD:
+        return (NDIM, nt, nz, ny, nx, 3, 3)
     if unit["kind"] == KIND_EIGENVECTORS:
         return (nt, nev, nz, ny, nx, 3)
     if unit["kind"] == KIND_EIGENVALUES:
@@ -198,15 +198,17 @@ def output_shape(unit: dict, manifest: dict) -> tuple:
 
 
 def output_bytes(unit: dict, manifest: dict) -> int:
-    """Return the size of a unit's main data set in bytes: complex128 (16 bytes per number), except for the
-    eigenvectors of a single-precision ensemble (complex64, 8 bytes), which quda_laph writes in single precision, and
-    for the eigenvalues, which are real: float64 (8 bytes), as quda_laph writes them, whatever the precision."""
+    """Return the size of a unit's main data set in bytes: complex128 (16 bytes per number), except for the smeared
+    gauge field and the eigenvectors of a single-precision ensemble (complex64, 8 bytes), which quda_laph writes in
+    the host precision of the run, and for the eigenvalues, which are real: float64 (8 bytes), whatever the
+    precision."""
     count = 1
     for extent in output_shape(unit, manifest):
         count *= extent
     if unit["kind"] == KIND_EIGENVALUES:
         return count * 8
-    single = unit["kind"] == KIND_EIGENVECTORS and manifest.get("cpu_precision") == "single"
+    lattice_field = unit["kind"] in (KIND_SMEARED_GAUGE_FIELD, KIND_EIGENVECTORS)
+    single = lattice_field and manifest.get("cpu_precision") == "single"
     return count * (8 if single else 16)
 
 
@@ -217,107 +219,88 @@ def _absolute(path: str, run_dir: str) -> str:
 
 def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = True,
                    production_log: Optional[str] = None) -> dict:  # fmt: skip
-    """Return the manifest of one job's HDF5 conversion, or None if the job converts nothing.
+    """Return the manifest of one job's HDF5 files, or None if the job is not checked.
 
     Args:
-        resolved: path_policy.resolve_job()'s result for the job: its filled-in config and job (stubs with every
-            placeholder filled in), its job files (for the quda_laph log) and its HDF5 paths (h5_paths, with {tsrc}
-            and {tsnk} still in them).
+        resolved: path_policy.resolve_job()'s result for the job: its filled-in config and job (paths with every
+            placeholder filled in, except {tsrc} and {tsnk}, which quda_laph fills in) and its job files (for the
+            quda_laph log).
         name: the job's resolved name, e.g. "perams_cfg2000".
-        run_dir: the job's run directory (its working directory): relative stubs are made absolute against it.
+        run_dir: the job's run directory (its working directory): relative paths are made absolute against it.
         write_eigenvalues: (keyword-only) whether the job's quda_laph writes the LapH eigenvalue file
             (laph_eigenvalues_file_name), i.e. whether its input XML has <LaphEigenvaluesFileName>: then the manifest
             gets an eigenvalue unit. generate_jobs.py passes the same value it renders the XML with
             (repo_paths.supports_laph_eigenvalues()); the default, True, is the current quda_laph.
         production_log: (keyword-only) the log of production files, quda-laph-run/production_data.csv
             (production_data.log_path()). It becomes the manifest's "production_log" only if the yaml's
-            paths.production is true: then the converter records the job's HDF5 files there. None: no record.
+            paths.production is true: then the check records the job's HDF5 files there. None: no record.
 
-    None is returned when h5_conversion is off or the job is not a perams or gen_perams job. Raises
-    H5ManifestError if two different binary file sets of the job would go to the same HDF5 file (e.g. an HDF5
-    path without {tsrc}, or two stubs computing the same source time), or if one generalized-perambulator pair is
-    listed with two different lists of Dirac matrices or two different q^2max. Only for a yaml that passed
-    schema.validate_config().
+    None is returned when the job is not a perams or gen_perams job (path_policy.H5_CHECKED_JOB_TYPES). Raises
+    H5ManifestError if one file would be written as two different kinds, or one generalized-perambulator pair is
+    listed with two different lists of Dirac matrices, q^2max or sets of insertion times (see merge()). Only for a
+    yaml that passed schema.validate_config().
     """
-    # Imported here, not at the top: scripts/schema.py needs pyyaml, which the converter on the compute nodes does
-    # not have (and does not need: it only uses the constants of this module).
+    # Imported here, not at the top: scripts/schema.py needs pyyaml, which the check on the compute nodes does not
+    # have (and does not need: it only uses the constants of this module).
     from . import schema
 
     config, job = resolved.config, resolved.job
-    if not path_policy.h5_conversion_on(config) or job["type"] not in path_policy.H5_CONVERTED_JOB_TYPES:
+    if job["type"] not in path_policy.H5_CHECKED_JOB_TYPES:
         return None
     run_dir = os.path.abspath(str(run_dir))
     ensemble = config["ensemble"]
 
-    def output_of(kind: str, **times) -> str:
-        """Return the absolute HDF5 path of a unit of `kind`, with its `times` ({tsrc}, {tsnk}) filled in.
+    def file_of(path: str, **times) -> str:
+        """Return the absolute HDF5 file that quda_laph writes for the yaml's (filled-in) file name or stub `path`,
+        with its `times` (tsrc, tsnk): path_policy.h5_file_name(), relative to the run directory if relative."""
+        return _absolute(path_policy.h5_file_name(path, **times), run_dir)
 
-        Format specs such as {tsrc:02d} are applied, as for {cfg}; a relative path is relative to the run directory.
-        """
-        return _absolute(path_policy.substitute(resolved.h5_paths[H5_PATH_KEY[kind]], times), run_dir)
-
-    units = {}  # (kind, stub, tsrc, tsnk) -> unit; dict keeps the first listing's order, sorted at the end
+    units = {}  # output -> unit; dict keeps the first listing's order, sorted at the end
 
     def add(unit: dict) -> None:
-        """Add `unit` to `units`, or merge it into the unit already listed for the same files and times.
+        """Add `unit` to `units`, or merge it into the unit already listed for the same file.
 
-        A unit is the same when its kind, stub, tsrc and tsnk are. Merged: required if either listing is, and, for
-        generalized perambulators, the union of the insertion times. Raises H5ManifestError if the two listings
-        of a generalized-perambulator pair differ in their Dirac matrices or their q^2max.
+        Merged: required if either listing is. Raises H5ManifestError if the two listings name the file as two
+        different kinds, or, for a generalized-perambulator pair, differ in their Dirac matrices, their q^2max or
+        their insertion times: quda_laph writes all three into the file, and refuses to open a file that has others
+        ("... cannot be used: ...") - so one file can never hold both.
         """
-        key = (unit["kind"], unit["stub"], unit.get("tsrc"), unit.get("tsnk"))
-        known = units.get(key)
+        known = units.get(unit["output"])
         if known is None:
-            units[key] = unit
+            units[unit["output"]] = unit
             return
-        # The same unit listed again: required if any listing requires it, the union of the insertion times.
+        if known["kind"] != unit["kind"]:
+            raise H5ManifestError(
+                f"{name}: the file {unit['output']} would be written both as {unit_label(known)} and as "
+                f"{unit_label(unit)} - give the two file lists different stubs"
+            )
         known["required"] = known["required"] or unit["required"]
         if unit["kind"] == KIND_GEN_PERAMBULATORS:
-            if known["gammas"] != unit["gammas"]:
-                raise H5ManifestError(
-                    f"{name}: the generalized perambulators {unit['tsrc']} -> {unit['tsnk']} of {unit['stub']} are "
-                    f"computed with two different lists of Dirac matrices ({known['gammas']} and {unit['gammas']}); "
-                    "quda_laph cannot write both into one file set"
-                )
-            # The momenta of the current are part of the file header too (quda_laph commit 5bec64d): one file set
-            # holds one q^2max. scripts/schema.py already refuses two values for one stub; this is the last guard.
-            if known["max_momentum_squared"] != unit["max_momentum_squared"]:
-                raise H5ManifestError(
-                    f"{name}: the generalized perambulators {unit['tsrc']} -> {unit['tsnk']} of {unit['stub']} are "
-                    "computed with two different insertion_momentum_squared_max "
-                    f"({known['max_momentum_squared']} and {unit['max_momentum_squared']}); quda_laph cannot write "
-                    "both into one file set"
-                )
-            known["ins_times"] = sorted(set(known["ins_times"]) | set(unit["ins_times"]))
+            for key, what in GEN_FILE_KEYS:
+                if known[key] != unit[key]:
+                    raise H5ManifestError(
+                        f"{name}: the generalized perambulators {unit['tsrc']} -> {unit['tsnk']} of the file "
+                        f"{unit['output']} are computed with two different {what} ({known[key]} and {unit[key]}); "
+                        "quda_laph cannot write both into one file - give the second computation its own stub"
+                    )
 
-    add({
-        "kind": KIND_EIGENVECTORS,
-        "stub": _absolute(job["smeared_quark_file_stub"], run_dir),
-        "output": output_of(KIND_EIGENVECTORS),
-        "required": True,
-    })  # fmt: skip
+    add({"kind": KIND_SMEARED_GAUGE_FIELD, "output": file_of(job["smeared_gauge_file_name"]), "required": True})
+    add({"kind": KIND_EIGENVECTORS, "output": file_of(job["smeared_quark_file_stub"]), "required": True})
     if write_eigenvalues:
-        # The LapH eigenvalues, in ONE binary file (its full path, not a stub; resolve_job() has filled in the default
-        # of a left-out key). Not required: quda_laph writes the file only when it runs the eigensolve, which it skips
-        # when the eigenvector files exist already (e.g. computed by an earlier job, or before quda_laph could write
-        # eigenvalues) - the conversion then reports the unit "absent" instead of failing the whole job.
-        add({
-            "kind": KIND_EIGENVALUES,
-            "stub": _absolute(job["laph_eigenvalues_file_name"], run_dir),
-            "output": output_of(KIND_EIGENVALUES),
-            "required": False,
-        })  # fmt: skip
+        # The LapH eigenvalues (resolve_job() has filled in the default of a left-out key). Not required: quda_laph
+        # writes the file only when it runs the eigensolve, which it skips when the eigenvector file exists already
+        # (e.g. computed by an earlier job) - the check then reports the unit "absent" instead of failing the job.
+        add({"kind": KIND_EIGENVALUES, "output": file_of(job["laph_eigenvalues_file_name"]), "required": False})
     if job["type"] == "perams":
         for task in job["perambulator_tasks"]:
-            stub = _absolute(task["file_list"]["file_name_stub"], run_dir)
+            stub = task["file_list"]["file_name_stub"]
             for computation in task["computation_set"]["computations"]:
                 tsrc = computation["source_time"]
-                add({"kind": KIND_PERAMBULATORS, "stub": stub, "tsrc": tsrc,
-                     "output": output_of(KIND_PERAMBULATORS, tsrc=tsrc), "required": True})  # fmt: skip
+                add({"kind": KIND_PERAMBULATORS, "tsrc": tsrc, "output": file_of(stub, tsrc=tsrc), "required": True})
     else:  # gen_perams
         for task in job["gen_perambulator_tasks"]:
-            gen_stub = _absolute(task["file_list"]["file_name_stub"], run_dir)
-            peram_stub = _absolute(task["perambulator_file_list"]["file_name_stub"], run_dir)
+            gen_stub = task["file_list"]["file_name_stub"]
+            peram_stub = task["perambulator_file_list"]["file_name_stub"]
             gammas = schema.insertion_gamma_names(task["computation_set"])
             # q^2max of the task (0 when the yaml leaves the key out, as quda_laph does): the momenta axis.
             max_momentum_squared = schema.insertion_momentum_squared_max(task["computation_set"])
@@ -325,24 +308,23 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
                 tsrc, tsnk = computation["source_time"], computation["sink_time"]
                 add({
                     "kind": KIND_GEN_PERAMBULATORS,
-                    "stub": gen_stub,
                     "tsrc": tsrc,
                     "tsnk": tsnk,
-                    "output": output_of(KIND_GEN_PERAMBULATORS, tsrc=tsrc, tsnk=tsnk),
+                    "output": file_of(gen_stub, tsrc=tsrc, tsnk=tsnk),
                     "required": True,
-                    "ins_times": schema.insertion_times_of(computation),
+                    "ins_times": sorted(schema.insertion_times_of(computation)),
                     "gammas": list(gammas),
                     "max_momentum_squared": max_momentum_squared,
                 })  # fmt: skip
                 # The ordinary perambulators the same inversions give: the source leg (always written) and the
                 # sink leg (written only if quda_laph inverts it - see wiki/Generalized-perambulators.md).
                 for time, required in ((tsrc, True), (tsnk, False)):
-                    add({"kind": KIND_PERAMBULATORS, "stub": peram_stub, "tsrc": time,
-                         "output": output_of(KIND_PERAMBULATORS, tsrc=time), "required": required})  # fmt: skip
+                    add({"kind": KIND_PERAMBULATORS, "tsrc": time, "output": file_of(peram_stub, tsrc=time),
+                         "required": required})  # fmt: skip
 
     ordered = sorted(
         units.values(), key=lambda unit: (KINDS.index(unit["kind"]), unit.get("tsrc", -1), unit.get("tsnk", -1),
-                                          unit["stub"])  # fmt: skip
+                                          unit["output"])  # fmt: skip
     )  # fmt: skip
     manifest = {
         "manifest_version": MANIFEST_VERSION,
@@ -353,43 +335,87 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
         "lattice_extents": list(ensemble["lattice_extents"]),
         "nev": ensemble["quark_laph_smearing"]["number_laph_eigvecs"],
         "cpu_precision": str(ensemble["cpu_precision"]),
+        "testing_mode": schema.testing_mode(config),
         "quda_laph_log": os.path.normpath(resolved.job_files["quda_laph_log_file"]),
         "run_dir": run_dir,
-        "remove_gamma4": True,
         "units": ordered,
     }
-    # A production job records the HDF5 files it writes (scripts/production_data.py); any other job records nothing.
+    # A production job records its HDF5 files (scripts/production_data.py); any other job records nothing.
     if production_log and config["paths"]["production"]:
         manifest["production_log"] = os.path.abspath(str(production_log))
-    collisions = colliding_outputs([manifest])
-    if collisions:
-        output, users = collisions[0]
-        raise H5ManifestError(
-            f"{name}: {len(users)} different binary file sets would be converted into the same HDF5 file {output} "
-            f"({'; '.join(users)}) - put the missing placeholder ({{tsrc}}, {{tsnk}} or {{job}}) into the HDF5 path "
-            "of `paths`, or use one file list"
-        )
     return manifest
 
 
-def colliding_outputs(manifests: list) -> list:
-    """Return the HDF5 files that two different binary file sets would be converted into.
+# The kinds of file that no two jobs of a batch should write: each perambulator and generalized-perambulator file is
+# computed by the job that writes it. The smeared gauge field, the eigenvectors and the eigenvalues of a config are
+# meant to be shared - the first job computes them, the others find them on disk and skip the work.
+COMPUTED_KINDS = (KIND_PERAMBULATORS, KIND_GEN_PERAMBULATORS)
 
-    Each entry is (output path, [description, ...]), sorted by path. Two units with the same output are fine when
-    they convert the same thing - the same kind, stub and times, e.g. the eigenvectors that the perams and the
-    gen_perams job of a config share (the second job finds the file up to date and skips it). They collide when
-    the source differs: then each conversion would overwrite the other's file. `manifests` are those of one job or
-    of a whole batch (None entries, for jobs that convert nothing, are skipped).
+
+def shared_outputs(manifests: list) -> list:
+    """Return the (generalized) perambulator files that two or more jobs of a batch write.
+
+    Each entry is (output path, [job name, ...]), sorted by path. quda_laph holds such a file in memory while it
+    computes it, and writes it whole at every checkpoint (after each source spin). Two jobs that compute the same file
+    at the same time therefore each write their own copy over the other's, and the last write wins: in the full
+    computation both copies end up complete (only the work is done twice), but in testing mode, where each job may
+    compute other records, the records of the other job can be lost (a rerun computes them again). generate_jobs.py
+    warns about these files, so that such jobs can be chained or given their own stubs. `manifests` are those of a
+    batch (None entries, for jobs without a manifest, are skipped).
     """
-    sources = {}  # output -> {(kind, stub, tsrc, tsnk): description}
+    writers = {}  # output -> [job name, ...]
     for manifest in manifests:
         if manifest is None:
             continue
         for unit in manifest["units"]:
-            source = (unit["kind"], unit["stub"], unit.get("tsrc"), unit.get("tsnk"))
-            description = f"{unit_label(unit)} of {unit['stub']} ({manifest['job_name']})"
-            sources.setdefault(unit["output"], {}).setdefault(source, description)
-    return [(output, list(users.values())) for output, users in sorted(sources.items()) if len(users) > 1]
+            if unit["kind"] in COMPUTED_KINDS:
+                jobs = writers.setdefault(unit["output"], [])
+                if manifest["job_name"] not in jobs:
+                    jobs.append(manifest["job_name"])
+    return [(output, jobs) for output, jobs in sorted(writers.items()) if len(jobs) > 1]
+
+
+# The keys of a generalized-perambulator unit that quda_laph writes into its file (header and datasets): units of one
+# file must agree on them.
+GEN_FILE_KEYS = (
+    ("gammas", "lists of Dirac matrices"),
+    ("max_momentum_squared", "insertion_momentum_squared_max"),
+    ("ins_times", "sets of insertion times"),
+)
+
+
+def conflicting_outputs(manifests: list) -> list:
+    """Return the HDF5 files that two jobs of a batch would write with contents that cannot share one file.
+
+    Each entry is (output path, message). A conflict is one file named by units of two different kinds, or a
+    generalized-perambulator file whose units differ in a key of GEN_FILE_KEYS: quda_laph writes those into the file
+    and refuses to open a file that has others, so the second job would stop after its queue wait. (Within one job,
+    build_manifest() refuses the same; this is the check across the jobs of a batch, which generate_jobs.py makes.)
+    `manifests` are those of a batch (None entries are skipped).
+    """
+    first = {}  # output -> (unit, job name) of its first listing
+    conflicts = {}
+    for manifest in manifests:
+        if manifest is None:
+            continue
+        for unit in manifest["units"]:
+            known = first.setdefault(unit["output"], (unit, manifest["job_name"]))
+            known_unit, known_job = known
+            if known_unit is unit or unit["output"] in conflicts:
+                continue
+            if known_unit["kind"] != unit["kind"]:
+                conflicts[unit["output"]] = (
+                    f"{unit_label(known_unit)} in {known_job}, {unit_label(unit)} in {manifest['job_name']}"
+                )
+            elif unit["kind"] == KIND_GEN_PERAMBULATORS:
+                for key, what in GEN_FILE_KEYS:
+                    if known_unit[key] != unit[key]:
+                        conflicts[unit["output"]] = (
+                            f"two different {what}: {known_unit[key]} in {known_job}, {unit[key]} in "
+                            f"{manifest['job_name']}"
+                        )
+                        break
+    return sorted(conflicts.items())
 
 
 def total_output_bytes(manifests: list) -> tuple:

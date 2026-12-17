@@ -24,7 +24,7 @@
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -39,13 +39,13 @@
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
-    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100</LaphEigenvaluesFileName>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -74,7 +74,7 @@
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -83,9 +83,7 @@
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>100</MaxFileNumber>
+        <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5</FileNameStub>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -161,7 +159,7 @@ srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/test
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_conversion/perams_cfg0100_timestamp20260101_123045
+H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/perams_cfg0100_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -172,47 +170,48 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg0100",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 16,
  "production_log": "/fake/repo/quda-laph-run/production_data.csv",
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log",
- "remove_gamma4": true,
  "run_dir": "/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100",
+ "testing_mode": false,
  "units": [
+  {
+   "kind": "smeared_gauge_field",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5",
+   "required": true
+  },
   {
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
-   "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100"
+   "required": true
   },
   {
    "kind": "eigenvalues",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
-   "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+   "required": false
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc0/perambulator_ud_tsrc0_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc24/perambulator_ud_tsrc24_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100",
    "tsrc": 24
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -326,20 +325,16 @@ SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_j
 SLURM output (slurm_out_file)      : /p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_perams_timestamp20260101_123045_slurm_out.out
 quda_laph log (quda_laph_log_file) : /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log
 Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_logs/A653/cfg100_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_conversion/perams_cfg0100_timestamp20260101_123045
+H5 check (work dir)                : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/perams_cfg0100_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                : /fake/cfgs/A653/A653_n100.lime
 paths.output_dir                                       : /p/scratch/testproj/doe1/production/run_folders/A653
-paths.h5_eigenvectors_file                             : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5
-paths.h5_eigenvalues_file                              : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5
-paths.h5_perambulators_file                            : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5
-paths.h5_gen_perambulators_file                        : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5
-jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100
-jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100
-jobs[0].laph_eigenvalues_file_name                     : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100
-jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100
+jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5
+jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5
+jobs[0].laph_eigenvalues_file_name                     : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5
+jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -399,7 +394,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -414,13 +409,13 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
-    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100</LaphEigenvaluesFileName>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -449,7 +444,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -458,15 +453,11 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>100</MaxFileNumber>
+        <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5</FileNameStub>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
-          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100</FileNameStub>
-          <MinFileNumber>0</MinFileNumber>
-          <MaxFileNumber>100</MaxFileNumber>
+          <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5</FileNameStub>
         </FileListInfo>
       </PerambulatorFileListInfo>
       <InverterInfo>
@@ -548,7 +539,7 @@ srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/test
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_conversion/gen_perams_cfg0100_timestamp20260101_123045
+H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/gen_perams_cfg0100_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -559,44 +550,44 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0100",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 16,
  "production_log": "/fake/repo/quda-laph-run/production_data.csv",
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_timestamp20260101_123045_quda_laph_log.log",
- "remove_gamma4": true,
  "run_dir": "/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100",
+ "testing_mode": false,
  "units": [
+  {
+   "kind": "smeared_gauge_field",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5",
+   "required": true
+  },
   {
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
-   "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100"
+   "required": true
   },
   {
    "kind": "eigenvalues",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
-   "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+   "required": false
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc0/perambulator_ud_tsrc0_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc12/perambulator_ud_tsrc12_ensA653_cfg100.h5",
    "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100",
    "tsrc": 12
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc20/perambulator_ud_tsrc20_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100",
    "tsrc": 20
   },
   {
@@ -606,7 +597,6 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100",
    "tsnk": 12,
    "tsrc": 0
   },
@@ -617,18 +607,17 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc20/tsnk12/gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg100.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100",
    "tsnk": 12,
    "tsrc": 20
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -742,21 +731,17 @@ SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_j
 SLURM output (slurm_out_file)      : /p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_gen_perams_timestamp20260101_123045_slurm_out.out
 quda_laph log (quda_laph_log_file) : /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_timestamp20260101_123045_quda_laph_log.log
 Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_logs/A653/cfg100_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_conversion/gen_perams_cfg0100_timestamp20260101_123045
+H5 check (work dir)                : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/gen_perams_cfg0100_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                                 : /fake/cfgs/A653/A653_n100.lime
 paths.output_dir                                                        : /p/scratch/testproj/doe1/production/run_folders/A653
-paths.h5_eigenvectors_file                                              : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5
-paths.h5_eigenvalues_file                                               : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5
-paths.h5_perambulators_file                                             : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5
-paths.h5_gen_perambulators_file                                         : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5
-jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100
-jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100
-jobs[1].laph_eigenvalues_file_name                                      : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100
-jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg100/gen_perambulator_ud_ensA653_cfg100
-jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg100/perambulator_ud_ensA653_cfg100
+jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg100/smeared_gauge_field_ensA653_cfg100.h5
+jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5
+jobs[1].laph_eigenvalues_file_name                                      : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5
+jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg100/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg100.h5
+jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg100/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg100.h5
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -816,7 +801,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -831,13 +816,13 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
-    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104</LaphEigenvaluesFileName>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -866,7 +851,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -875,9 +860,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>100</MaxFileNumber>
+        <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5</FileNameStub>
       </FileListInfo>
       <InverterInfo>
         <Name>GCR_MULTIGRID</Name>
@@ -953,7 +936,7 @@ srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/test
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_conversion/perams_cfg0104_timestamp20260101_123045
+H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/perams_cfg0104_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -964,47 +947,48 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "perams_cfg0104",
  "job_type": "perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 16,
  "production_log": "/fake/repo/quda-laph-run/production_data.csv",
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_timestamp20260101_123045_quda_laph_log.log",
- "remove_gamma4": true,
  "run_dir": "/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104",
+ "testing_mode": false,
  "units": [
+  {
+   "kind": "smeared_gauge_field",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5",
+   "required": true
+  },
   {
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5",
-   "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104"
+   "required": true
   },
   {
    "kind": "eigenvalues",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5",
-   "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104"
+   "required": false
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc0/perambulator_ud_tsrc0_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc24/perambulator_ud_tsrc24_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104",
    "tsrc": 24
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -1118,20 +1102,16 @@ SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_j
 SLURM output (slurm_out_file)      : /p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_perams_timestamp20260101_123045_slurm_out.out
 quda_laph log (quda_laph_log_file) : /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_timestamp20260101_123045_quda_laph_log.log
 Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_logs/A653/cfg104_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_conversion/perams_cfg0104_timestamp20260101_123045
+H5 check (work dir)                : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/perams_cfg0104_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                       : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                : /fake/cfgs/A653/A653_n104.lime
 paths.output_dir                                       : /p/scratch/testproj/doe1/production/run_folders/A653
-paths.h5_eigenvectors_file                             : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5
-paths.h5_eigenvalues_file                              : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5
-paths.h5_perambulators_file                            : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5
-paths.h5_gen_perambulators_file                        : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg104.h5
-jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104
-jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104
-jobs[0].laph_eigenvalues_file_name                     : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104
-jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104
+jobs[0].smeared_gauge_file_name                        : /p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5
+jobs[0].smeared_quark_file_stub                        : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5
+jobs[0].laph_eigenvalues_file_name                     : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5
+jobs[0].perambulator_tasks[0].file_list.file_name_stub : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1
@@ -1191,7 +1171,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5</SmearedGaugeFileName>
   </Task>
   <Task>
     <Name>SMEAR_QUARK_FIELD</Name>
@@ -1206,13 +1186,13 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <LinkIterations>36</LinkIterations>
       <LinkStapleWeight>0.1</LinkStapleWeight>
     </GluonStoutSmearingInfo>
-    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104</SmearedGaugeFileName>
+    <SmearedGaugeFileName>/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5</SmearedGaugeFileName>
     <QuarkLaphSmearingInfo>
       <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
-    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
-    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104</LaphEigenvaluesFileName>
+    <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -1241,7 +1221,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
         <NumberLaphEigvecs>16</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104</SmearedQuarkFileStub>
+      <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
       <QuarkActionInfo>
         <Name>WILSON_CLOVER</Name>
         <Flavor>ud</Flavor>
@@ -1250,15 +1230,11 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
         <TimeBC>antiperiodic</TimeBC>
       </QuarkActionInfo>
       <FileListInfo>
-        <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104</FileNameStub>
-        <MinFileNumber>0</MinFileNumber>
-        <MaxFileNumber>100</MaxFileNumber>
+        <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg104.h5</FileNameStub>
       </FileListInfo>
       <PerambulatorFileListInfo>
         <FileListInfo>
-          <FileNameStub>/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104</FileNameStub>
-          <MinFileNumber>0</MinFileNumber>
-          <MaxFileNumber>100</MaxFileNumber>
+          <FileNameStub>/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5</FileNameStub>
         </FileListInfo>
       </PerambulatorFileListInfo>
       <InverterInfo>
@@ -1340,7 +1316,7 @@ srun -n 4 "$EXEC" -i "$INPUT_XML" -npartitions ${NPARTITIONS} >& /p/scratch/test
 SRUN_EXIT=$?
 QUDA_LAPH_SECONDS=$(( $(date +%s) - QUDA_LAPH_START_EPOCH ))
 echo "FINISH JOB "$(date "+%Y-%m-%dT%H:%M")
-H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_conversion/gen_perams_cfg0104_timestamp20260101_123045
+H5_WORK_DIR=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/gen_perams_cfg0104_timestamp20260101_123045
 H5_MODULES=(Python SciPy-bundle h5py)
 mkdir -p "$H5_WORK_DIR"
 cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
@@ -1351,44 +1327,44 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
  "job_name": "gen_perams_cfg0104",
  "job_type": "gen_perams",
  "lattice_extents": [24, 24, 24, 48],
- "manifest_version": 3,
+ "manifest_version": 4,
  "nev": 16,
  "production_log": "/fake/repo/quda-laph-run/production_data.csv",
  "quda_laph_log": "/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_timestamp20260101_123045_quda_laph_log.log",
- "remove_gamma4": true,
  "run_dir": "/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104",
+ "testing_mode": false,
  "units": [
+  {
+   "kind": "smeared_gauge_field",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5",
+   "required": true
+  },
   {
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5",
-   "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104"
+   "required": true
   },
   {
    "kind": "eigenvalues",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5",
-   "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104"
+   "required": false
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc0/perambulator_ud_tsrc0_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104",
    "tsrc": 0
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc12/perambulator_ud_tsrc12_ensA653_cfg104.h5",
    "required": false,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104",
    "tsrc": 12
   },
   {
    "kind": "perambulators",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc20/perambulator_ud_tsrc20_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104",
    "tsrc": 20
   },
   {
@@ -1398,7 +1374,6 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104",
    "tsnk": 12,
    "tsrc": 0
   },
@@ -1409,18 +1384,17 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "max_momentum_squared": 6,
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc20/tsnk12/gen_perambulator_ud_tsrc20_tsnk12_ensA653_cfg104.h5",
    "required": true,
-   "stub": "/p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104",
    "tsnk": 12,
    "tsrc": 20
   }
  ]
 }
 END_OF_H5_MANIFEST
-source /fake/repo/quda-laph-run/scripts/h5_conversion.sh
+source /fake/repo/quda-laph-run/scripts/h5_check.sh
 if [[ $SRUN_EXIT -eq 0 ]]; then
-    run_h5_conversion /fake/repo/quda-laph-run/convert_to_h5.py "$H5_WORK_DIR/manifest.json" 16 "${H5_MODULES[@]}"
+    run_h5_check /fake/repo/quda-laph-run/check_h5_files.py "$H5_WORK_DIR/manifest.json" "${H5_MODULES[@]}"
 else
-    skip_h5_conversion "$SRUN_EXIT"
+    skip_h5_check "$SRUN_EXIT"
 fi
 ANALYSIS_MODULES=(matplotlib)
 source /fake/repo/quda-laph-run/scripts/peram_analysis.sh
@@ -1534,21 +1508,17 @@ SLURM job script (slurm_job_file)  : /p/scratch/testproj/doe1/production/slurm_j
 SLURM output (slurm_out_file)      : /p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_gen_perams_timestamp20260101_123045_slurm_out.out
 quda_laph log (quda_laph_log_file) : /p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_timestamp20260101_123045_quda_laph_log.log
 Run logs (run_log_stub)            : /p/scratch/testproj/doe1/production/run_logs/A653/cfg104_time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log
-H5 conversion (work dir)           : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_conversion/gen_perams_cfg0104_timestamp20260101_123045
+H5 check (work dir)                : /p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/gen_perams_cfg0104_timestamp20260101_123045
 
 --- Other paths of the yaml, filled in for this job (shown absolute) ---
 paths.homefolder                                                        : /p/scratch/testproj/doe1/production
 paths.gauge_config_file                                                 : /fake/cfgs/A653/A653_n104.lime
 paths.output_dir                                                        : /p/scratch/testproj/doe1/production/run_folders/A653
-paths.h5_eigenvectors_file                                              : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5
-paths.h5_eigenvalues_file                                               : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5
-paths.h5_perambulators_file                                             : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5
-paths.h5_gen_perambulators_file                                         : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg104.h5
-jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104
-jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104
-jobs[1].laph_eigenvalues_file_name                                      : /p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104
-jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/binary_data/A653/gen_perambulators/cfg104/gen_perambulator_ud_ensA653_cfg104
-jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/binary_data/A653/perambulators/cfg104/perambulator_ud_ensA653_cfg104
+jobs[1].smeared_gauge_file_name                                         : /p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg104/smeared_gauge_field_ensA653_cfg104.h5
+jobs[1].smeared_quark_file_stub                                         : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5
+jobs[1].laph_eigenvalues_file_name                                      : /p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5
+jobs[1].gen_perambulator_tasks[0].file_list.file_name_stub              : /p/scratch/testproj/doe1/production/h5_data/A653/gen_perambulators/cfg104/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_ud_tsrc{tsrc}_tsnk{tsnk}_ensA653_cfg104.h5
+jobs[1].gen_perambulator_tasks[0].perambulator_file_list.file_name_stub : /p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg104/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg104.h5
 ======================================================================
 END_OF_RUN_LOG_INFO
     } >> "$run_log" || return 1

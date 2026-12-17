@@ -11,7 +11,7 @@ quda_laph's distillation (LapH) workflow there. From one yaml file, the tools of
 
 - write every job's input XML and SLURM script, and submit the jobs;
 - keep a run log of each job;
-- convert quda_laph's binary output to HDF5;
+- check the HDF5 files quda_laph writes, at the end of each job, and record those of production runs;
 - plot a quick-look pion correlator.
 
 It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
@@ -19,8 +19,9 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 - quda_laph is not part of this repository. The build fetches it, or copies a local checkout (`--repo-path`). It is
   never vendored (rule 8).
 - The quda_laph that matters is the user's fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), branch
-  `gen-peramb`: generalized perambulators, saved LapH eigenvalues, momenta of the current. It is built from a local
-  checkout, usually a sibling folder of this one:
+  `gen-peramb`: generalized perambulators, saved LapH eigenvalues, momenta of the current, and all output in HDF5
+  (since quda_laph 3710ed8; 5deb7e3 for the generalized perambulators). `generate_jobs.py` refuses every other build.
+  It is built from a local checkout, usually a sibling folder of this one:
 
   ```bash
   ./quda-laph-build/build-quda-laph.sh --repo-path <quda_laph checkout> --genperamb-contract HOST
@@ -29,10 +30,11 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
   Without `--genperamb-contract`, the default of `quda-laph-build/aux_scripts/setup_env.sh` applies: CUBLAS, which
   contracts the generalized perambulators on the GPU. The fork has its own CLAUDE.md, whose rules apply when working
   there.
-- The upstream branches `develop` and `ccmake_compat` of cosmon-collaboration/quda_laph are still supported. That
-  support is the allow-list in `quda-laph-build/aux_scripts/versions.sh`, the two build layouts and the variant
-  detection. Dropping it is planned (only the fork will stay), and the commit that drops it must name the last
-  commit that still has it.
+- The upstream branches `develop` and `ccmake_compat` of cosmon-collaboration/quda_laph can still be built, but no
+  longer run jobs: they write binary IOMap files, which the workspace converted to HDF5 until workspace commit 6816368
+  (the last commit with `convert_to_h5.py`). What is left of their support is the allow-list in
+  `quda-laph-build/aux_scripts/versions.sh`, the two build layouts and the variant detection. Dropping it is planned
+  (only the fork will stay), and the commit that drops it must name the last commit that still has it.
 
 ## Layout
 
@@ -40,7 +42,7 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 | --- | --- |
 | `common/lib.sh` | the helpers shared by the build scripts: fetch (`clone_ref`), copy (`copy_local_repo`), the guard against an earlier build (`guard_existing_build`), the build configuration log (`init_compile_log`, `run_logged`, …) |
 | `quda-build/`, `quda-laph-build/` | one package each: `build-*.sh`, `clean-*.sh`, and `aux_scripts/` with `config.sh` (directory layout), `setup_env.sh` (modules, compilers, CMake flags) and `versions.sh` (allow-listed remotes, branches, known-good commits) |
-| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `convert_to_h5.py`, `analyze_perambulators.py` and `clean_devel_data.py`; their modules in `scripts/`; the templates of every generated file in `jinja_templates/`; `run_details/example.yaml` |
+| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `check_h5_files.py`, `analyze_perambulators.py` and `clean_devel_data.py`; their modules in `scripts/`; the templates of every generated file in `jinja_templates/`; `run_details/example.yaml` |
 | `wiki/` | the documentation: the pages of the GitHub wiki |
 | `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`; `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/`; `tests/quda_build/` and `tests/quda_laph_build/` for the options of the clean scripts (the build scripts themselves are not tested) |
 | root | `run_checks.sh`, `setup_test_venv.sh`, `requirements-dev.txt`, `pytest.ini`, `ruff.toml`, `CITATION.cff`, and `.github/` (workflows, contributing guide, security policy, templates) |
@@ -62,13 +64,14 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 
 `generate_jobs.py`, then `run_jobs.py`, then the job on the cluster:
 
-1. `scripts/repo_paths.py` finds the installed binary (`require_quda_laph_built`) and probes it: which variant it is
-   (`detect_schema_variant`), and which tasks and tags it knows.
+1. `scripts/repo_paths.py` finds the installed binary (`require_quda_laph_built`) and probes it: whether it writes
+   HDF5 (`writes_hdf5`), which variant it is (`detect_schema_variant`), and which tasks and tags it knows.
 2. `scripts/schema.py` loads and validates the yaml (`validate_config`), checking every rule quda_laph would
    enforce before anything is written.
 3. `scripts/path_policy.py` fills in the placeholders of every path (`resolve_job`, `PLACEHOLDERS`,
-   `PRODUCTION_LAYOUT`).
-4. `scripts/h5_manifest.py` lists what the job's HDF5 conversion will convert (`build_manifest`).
+   `PRODUCTION_LAYOUT`), except `{tsrc}`/`{tsnk}`, which quda_laph fills in (`UNIT_PLACEHOLDERS`).
+4. `scripts/h5_manifest.py` lists the HDF5 files each job writes, named as quda_laph names them (`build_manifest`,
+   `path_policy.h5_file_name`).
 5. `scripts/render.py` renders the input XML, the SLURM script and the submit script of every job in memory, from
    `jinja_templates/`. `--dry-run` stops here.
 6. The files are written where the yaml says (by default under `paths.homefolder`), and linked from
@@ -76,10 +79,10 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
    for `clean_devel_data.py`.
 7. `run_jobs.py` runs each job's submit script, which submits the job and starts its run log. `scripts/run_log.sh`
    continues the log on the compute node.
-8. At the end of a `perams` or `gen_perams` job (unless the yaml turns `h5_conversion` off),
-   `scripts/h5_conversion.sh` runs `convert_to_h5.py`. That is `scripts/h5_convert.py`, which reads quda_laph's
-   binary IOMap files with `scripts/iomap.py`. A production job then records its files in `production_data.csv`
-   (`scripts/production_data.py`).
+8. At the end of a `perams` or `gen_perams` job, `scripts/h5_check.sh` runs `check_h5_files.py`
+   (`scripts/h5_check.py`), which checks every file of the manifest (exists, layout, complete). A production job then
+   records its files in `production_data.csv` (`scripts/production_data.py`). Jobs generated by workspace commit
+   6816368 or earlier call `scripts/h5_conversion.sh`, now a compatibility layer that only reports.
 9. With `run_jobs.py --analyze`, `scripts/peram_analysis.sh` runs `analyze_perambulators.py` at the end.
 
 ## Where the workspace mirrors quda_laph
@@ -90,9 +93,9 @@ workspace re-implements these in bash and Python, from reading the C++:
 | What | Where |
 | --- | --- |
 | the build: the CMake layout (chosen by the branch name, `develop` or `ccmake_compat`), the patch of `set(CMAKE_CXX_STANDARD 17)` to 20 (upstream only: `gen-peramb` sets 20 itself since quda_laph 5abd064), the `GENPERAMB_CONTRACT` option (found with grep), `HAVE_CLOVER_EXPONENTIAL` read from `CMakeCache.txt` into the build log, the manual install of `ccmake_compat` | `quda-laph-build/build-quda-laph.sh` |
-| the binary: its variant, tasks and tags, recognised by the first 16 bytes of literal strings (`LAPH_CHECK_PERAMBULATORS`, `PrintCoefficients`, `LaphEigenvaluesFileName`, `InsertionMomentumSquaredMax`, …), and a build without the exponentiated clover term by a piece of its error message (`needs a QUDA with the exponentiated clover term`) | `scripts/repo_paths.py` |
+| the binary: its HDF5 output (`n_missing_records`, `default_ins_times`), its variant, tasks and tags, recognised by the first 16 bytes of literal strings (`LAPH_CHECK_PERAMBULATORS`, `PrintCoefficients`, `LaphEigenvaluesFileName`, `InsertionMomentumSquaredMax`, …), and a build without the exponentiated clover term by a piece of its error message (`needs a QUDA with the exponentiated clover term`) | `scripts/repo_paths.py` |
 | the input: the tasks and tags of each job type, defaults and range checks, the Dirac-matrix indices (`DEFAULT_INSERTION_GAMMAS`), the momenta of the current, floats with 12 significant digits like quda_laph's `precision(12)` | `scripts/schema.py`, `jinja_templates/`, `scripts/render.py`, `scripts/h5_manifest.py` |
-| the output: the IOMap container, file IDs and record keys; the HDF5 conventions (quda_laph's trailing γ₄ removed, the eigenvalues also parsed from quda_laph's log) | `scripts/iomap.py`, `scripts/h5_convert.py` |
+| the output: the names of the HDF5 files (`LaphH5Layout::fileName`: `{tsrc}`/`{tsnk}` replaced or `_tsrc<t>` appended, `.h5` appended), which files each job writes, their data sets, shapes, attributes and layout versions (`LaphH5Layout::layoutVersion`), which jobs may share a file (one set of insertion times and Dirac matrices per generalized pair) | `scripts/path_policy.py`, `scripts/h5_manifest.py`, `scripts/h5_check.py`, `scripts/schema.py` |
 
 - A quda_laph change to any of these needs the matching change here. **The two sides are pushed together.**
 - A session in the quda_laph checkout leaves an untracked note `NOTE_quda_laph_<topic>.txt` at this root, saying
@@ -108,26 +111,28 @@ workspace re-implements these in bash and Python, from reading the C++:
 
 - **Jobs already in the queue run today's code.** When they start, generated jobs source
   `quda-laph-build/aux_scripts/config.sh`, which makes `setup_env.sh` the job's runtime environment. They also
-  source the helpers in `quda-laph-run/scripts/`, and their conversion reads manifests of older versions
-  (`READABLE_MANIFEST_VERSIONS`). Keep old submit scripts and old manifests working.
+  source the helpers in `quda-laph-run/scripts/` (old jobs `scripts/h5_conversion.sh`, kept as a compatibility
+  layer), and the analysis reads manifests of older versions (`READABLE_MANIFEST_VERSIONS`). Keep old submit scripts
+  and old manifests working.
 - **The run log is parsed.**
   - Other code reads its labels, such as `This file   :`, `Manifest   :` and `SLURM_SCRIPT_LABELS` in
     `scripts/devel_data.py`.
   - `copy_run_log()` in `jinja_templates/submit_job.sh.jinja` and `_run_log_copy()` in `scripts/run_log.sh` are the
     same function: keep them alike.
 - **Version numbers.**
-  - `LAYOUT_VERSION` in `scripts/h5_convert.py` is kept per kind of file. Raise only the kind whose layout changed:
-    a raise reconverts every existing file of that kind.
-  - `MANIFEST_VERSION` in `scripts/h5_manifest.py` goes up when the manifest gains a field, and the old versions
-    stay readable.
+  - `EXPECTED_LAYOUT_VERSION` in `scripts/h5_check.py` mirrors quda_laph's `LaphH5Layout::layoutVersion`, per kind
+    of file: a change there needs the same change here.
+  - `MANIFEST_VERSION` (4) in `scripts/h5_manifest.py` goes up when the manifest gains a field; the check reads the
+    current version only, the analysis every version of `READABLE_MANIFEST_VERSIONS`.
+  - `FORMAT_VERSION` (2) of `scripts/production_data.py` goes up when the columns of the record change; a log of
+    another format is never appended to.
 - **Duplicated on purpose, kept equal by tests.**
-  - `h5_convert.default_gamma_names()` and `DEFAULT_INSERTION_GAMMAS` of `scripts/schema.py`.
   - `PRODUCTION_LAYOUT` of `scripts/path_policy.py`, the top comment of `run_details/example.yaml`, and
     `wiki/The-run_details-yaml.md`.
 - **Imports.**
   - `path_policy`, `repo_paths`, `devel_data`, `production_data` and `h5_manifest` import only the standard library.
-    This lets `clean_devel_data.py`, and the converter on the compute nodes, run without pyyaml or jinja2.
-  - h5py is imported lazily (`_import_h5py`), and never in the fill workers of the conversion.
+    This lets `clean_devel_data.py`, and the HDF5 check on the compute nodes, run without pyyaml or jinja2.
+  - h5py is imported lazily (`h5_check._import_h5py`).
 - **The build log.** In `common/lib.sh`, the build log's EXIT trap (`finalize_compile_log`) must never call `exit`.
   The order of the calls from a build script is written in the file's header.
 - **The templates.** They get their paths already filled in, and a test refuses `.format(` in them. The golden files
@@ -144,8 +149,8 @@ workspace re-implements these in bash and Python, from reading the C++:
 
   Name some of them to run only those, e.g. `./run_checks.sh tests`. The tools are pinned in
   `requirements-dev.txt`, and CI runs the same script on Python 3.9 and 3.12 (`.github/workflows/checks.yml`).
-- **It passes on `main`, locally and in CI, so any failure is caused by the change at hand.** The only expected
-  skips are the real-data tests of `tests/quda_laph_run/test_h5_convert.py`, which need `QUDA_LAPH_CONVERSION_DIR`.
+- **It passes on `main`, locally and in CI, so any failure is caused by the change at hand.** Nothing is skipped in
+  the test venv (the tests that need numpy, h5py or matplotlib are skipped only without them).
 - One file or test: `.venv/bin/python -m pytest tests/quda_laph_run/test_schema.py -k <name>`.
 - **Golden files.** `tests/quda_laph_run/test_render.py` compares every generated file, byte for byte, with
   `tests/quda_laph_run/golden/`. After an *intended* change of a template, or of what `generate_jobs.py` writes,
@@ -161,7 +166,7 @@ workspace re-implements these in bash and Python, from reading the C++:
   - the build scripts. They load modules (from `config.sh`) before parsing their options, so even `--help` needs
     JURECA. Locally, `bash -n <script>` and shellcheck are the checks;
   - anything that needs the installed quda_laph, SLURM or the GPUs: `generate_jobs.py` (it refuses to run without
-    the binary; the tests use a fake install), the jobs, and the conversion of real output.
+    the binary; the tests use a fake install), the jobs, and the check of real HDF5 output.
 
   Say which runs a change needs: e.g. a build in HOST and CUBLAS mode, `generate_jobs.py --dry-run` on a yaml, or
   one small job compared with an earlier one.
@@ -181,7 +186,7 @@ files of `wiki/`, which `.github/workflows/wiki.yml` publishes at every push to 
 | every key of the yaml, the placeholders, production and testing mode | `wiki/The-run_details-yaml.md` |
 | the job types, and the generalized perambulators | `wiki/Job-types.md`, `wiki/Generalized-perambulators.md` |
 | generating and submitting jobs, the run logs | `wiki/Generating-jobs.md`, `wiki/Submitting-jobs.md`, `wiki/Run-logs.md` |
-| the HDF5 files and their conventions | `wiki/H5-conversion.md` |
+| the HDF5 files quda_laph writes, their names and conventions, the check at the end of a job, the production record | `wiki/HDF5-files.md` |
 | the probes of the installed binary | `wiki/Build-variant-detection.md` |
 | the templates; the tests, the golden files and the linters | `wiki/Templates.md`, `wiki/Testing.md` |
 | quda_laph's branches and their layouts | `wiki/quda_laph-branches.md` |
@@ -239,9 +244,9 @@ this file too:
      - `typing.Optional`, not `X | None`, which needs Python 3.10;
      - plain `print`, with warnings as `Warning: …` on stderr;
      - yaml errors through the `_fail()` of `scripts/schema.py`;
-     - one exception class per module, such as `PathPolicyError` or `ConversionError`.
-   - In tests: `unittest`, with the fakes that already exist (`tests/quda_laph_run/fake_iomap.py`, fake binaries,
-     and fake `sbatch`, `srun` and `sacct`).
+     - one exception class per module, such as `PathPolicyError` or `CheckError`.
+   - In tests: `unittest`, with the fakes that already exist (the HDF5 files of `write_unit()` in
+     `tests/quda_laph_run/test_h5_check.py`, fake binaries, and fake `sbatch`, `srun` and `sacct`).
 6. **Git.**
    - Never commit, push, tag, open pull requests or issues, or create repositories, unless the user explicitly asks
      for it. Instead, prepare the change and give the user a commit message: a short title line, an empty line,

@@ -10,9 +10,10 @@
 #   - {ensemble_name} in the gauge configuration path, the only path production leaves free;
 #   - the job files of the production layout: three left out (their defaults are used), one spelled out
 #     in full, one with a doubled "/", one written exactly as the layout (all must be accepted);
-#   - the HDF5 conversion, on as production requires: the perams and the gen_perams job share the eigenvector
-#     file set, the eigenvalue file and source time 0 of the perambulators (one HDF5 file each, converted by
-#     whichever job runs first), and the gen_perams job's sink times (12) are optional perambulator source times;
+#   - the HDF5 files of the jobs (their manifests): the perams and the gen_perams job share the smeared gauge
+#     field, the eigenvector file, the eigenvalue file and source time 0 of the perambulators (one HDF5 file each,
+#     computed by whichever job runs first), and the gen_perams job's sink times (12) are optional perambulator
+#     source times;
 #   - the LapH eigenvalue file (laph_eigenvalues_file_name): left out in the perams job (its production-layout
 #     default is used), spelled out in full in the gen_perams job (both must be accepted);
 #   - the momenta of the current (insertion_momentum_squared_max, required in production): 6, i.e. 81 momenta,
@@ -46,10 +47,6 @@ paths:
   input_xml_file: "/p/scratch/{account}/{userid}/production/input_xml/A653/cfg{cfg}_{job}_timestamp{timestamp}_input_xml.xml"
   slurm_out_file: "{homefolder}//slurm_out/{ensemble_name}/cfg{cfg}_{job}_timestamp{timestamp}_slurm_out.out"
   run_log_stub: "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}"
-  # The HDF5 output paths (no h5_conversion key: it is on, as production requires): three left out (defaults), one
-  # spelled out in full (also the ensemble A653 and the flavor ud) - accepted, since it is the production layout's
-  # path.
-  h5_perambulators_file: "/p/scratch/testproj/doe1/production/h5_data/A653/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
 
 ensemble:
   name: A653
@@ -85,13 +82,11 @@ jobs:
       nodes: 1
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
-    smeared_gauge_file_name: "{homefolder}/binary_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}"
-    smeared_quark_file_stub: "{homefolder}/binary_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}"
+    smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/perambulators/cfg{cfg}/perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 100
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
         inverter:
           name: GCR_MULTIGRID
         computation_set:
@@ -108,18 +103,14 @@ jobs:
       gpus_per_node: 4
       npartitions: [1, 1, 2, 2]
     # The production paths spelled out in full instead of through {homefolder}/{ensemble_name}: also accepted.
-    smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/binary_data/A653/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ensA653_cfg{cfg}"
-    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg{cfg}"
-    laph_eigenvalues_file_name: "/p/scratch/testproj/doe1/production/binary_data/A653/eigenvalues/cfg{cfg}/eigenvalue_ensA653_cfg{cfg}"
+    smeared_gauge_file_name: "/p/scratch/testproj/doe1/production/h5_data/A653/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ensA653_cfg{cfg}.h5"
+    smeared_quark_file_stub: "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg{cfg}/eigenvector_ensA653_cfg{cfg}.h5"
+    laph_eigenvalues_file_name: "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg{cfg}/eigenvalue_ensA653_cfg{cfg}.h5"
     gen_perambulator_tasks:
       - file_list:
-          file_name_stub: "{homefolder}/binary_data/{ensemble_name}/gen_perambulators/cfg{cfg}/gen_perambulator_{flavor}_ens{ensemble_name}_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 100
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
         perambulator_file_list:
-          file_name_stub: "/p/scratch/{account}/{userid}/production/binary_data/A653/perambulators/cfg{cfg}/perambulator_ud_ensA653_cfg{cfg}"
-          min_file_number: 0
-          max_file_number: 100
+          file_name_stub: "/p/scratch/{account}/{userid}/production/h5_data/A653/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_ud_tsrc{tsrc}_ensA653_cfg{cfg}.h5"
         inverter:
           name: GCR_MULTIGRID
         computation_set:

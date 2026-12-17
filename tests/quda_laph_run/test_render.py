@@ -138,7 +138,7 @@ def render_case(fixture: str, variant: str, backend) -> str:
             run_dir_abs = run_dir.resolve()
             name = schema.resolve_job_dir_name(job, cfg)
             # The job's folder in jobs/ for this generation, <name>_timestamp<{timestamp}>, as generate_jobs.py names
-            # it; it also names the work directory of the job's HDF5 conversion in the SLURM script.
+            # it; it also names the work directory of the job's HDF5 check in the SLURM script.
             job_folder = schema.job_folder_name(name, path_policy.clock_values(GENERATED_AT)["timestamp"])
             # The run-log header of the OLD layout (below) belongs to submit scripts of the time before the job
             # folders got the timestamp: run_jobs.py finds those in jobs/<name>/.
@@ -161,8 +161,8 @@ def render_case(fixture: str, variant: str, backend) -> str:
                     resolved.config, resolved.job, cfg, variant, write_eigenvalues=write_eigenvalues
                 )
 
-            # The job's HDF5 conversion manifest (None for checks/merge jobs), built as generate_jobs.py does - with the
-            # log of production files, which only the production fixture's manifests get; it ends up in the SLURM
+            # The manifest of the job's HDF5 files (None for checks/merge jobs), built as generate_jobs.py does - with
+            # the log of production files, which only the production fixture's manifests get; it ends up in the SLURM
             # script, so the golden files pin it too.
             manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs, write_eigenvalues=write_eigenvalues,
                                                   production_log=str(production_data.log_path(run_package_dir)))  # fmt: skip
@@ -283,8 +283,9 @@ class ExampleYamlTest(unittest.TestCase):
                     with contextlib.redirect_stderr(io.StringIO()):
                         xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000, variant)
                     self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
-                    # Every placeholder was filled in: no "{" can be left in the XML.
-                    self.assertNotIn("{", xml_text)
+                    # Every placeholder was filled in, except {tsrc} and {tsnk}, which quda_laph fills in itself (in
+                    # the stubs of the (generalized) perambulators): no other "{" can be left in the XML.
+                    self.assertNotIn("{", xml_text.replace("{tsrc}", "").replace("{tsnk}", ""))
 
 
 class EigenvalueXmlTest(unittest.TestCase):
@@ -311,7 +312,7 @@ class EigenvalueXmlTest(unittest.TestCase):
 
     def test_tag_after_the_eigenvector_stub(self):
         home = "/p/scratch/testproj/doe1/production"
-        expected = f"{home}/binary_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100"
+        expected = f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"
         for variant in VARIANTS:
             for job, tasks in self.smear_quark_tasks(True, variant):
                 with self.subTest(variant=variant, job=job["type"]):
@@ -523,8 +524,8 @@ class SlurmScriptPathsTest(unittest.TestCase):
         job_files["input_xml_file"] = job_files["input_xml_file"].replace("/files/", "/files//")
         run_dir = resolved.output_dir / schema.run_dir_name(2000)  # link/runs/cfg2000, not resolved yet
         repo_root = self.link / "repo"
-        # With a manifest, the script also gets the HDF5 conversion and the analysis, whose paths are built from
-        # run_dir (the work directory) and from repo_root (the converter, the analysis and their helpers). The
+        # With a manifest, the script also gets the HDF5 check and the analysis, whose paths are built from
+        # run_dir (the work directory) and from repo_root (the check, the analysis and their helpers). The
         # manifest is built from the resolved run directory, as generate_jobs.py does.
         manifest = h5_manifest.build_manifest(resolved, "perams_cfg2000", run_dir.resolve())
         return render.render_slurm_script(
@@ -560,7 +561,7 @@ class SlurmScriptPathsTest(unittest.TestCase):
         self.assert_line(script, f"RUN_LOG_YAML_PATH={q(str(self.real / 'run.yaml'))}")
         # The work directory is one per job AND generation: the job's name followed by the {timestamp} of
         # GENERATED_AT (2026-01-01 12:30:45), as the job's folder in jobs/ is named.
-        work_dir = real_run_dir / "h5_conversion" / "perams_cfg2000_timestamp20260101_123045"
+        work_dir = real_run_dir / "h5_check" / "perams_cfg2000_timestamp20260101_123045"
         self.assert_line(script, f"H5_WORK_DIR={q(str(work_dir))}")
         self.assertNotIn(str(self.link / "runs"), script)
         self.assertNotIn(str(self.link / "run.yaml"), script)
@@ -578,7 +579,7 @@ class SlurmScriptPathsTest(unittest.TestCase):
         self.assert_line(script, f"source {q(str(repo))}/quda-laph-build/aux_scripts/config.sh")
         self.assert_line(script, f"EXEC={q(str(repo_paths.quda_laph_exec_path(repo)))}")
         self.assert_line(script, f"RUN_LOGS_DIR={q(str(repo / 'quda-laph-run' / 'run_logs'))}")
-        self.assertIn(q(str(repo / "quda-laph-run" / "convert_to_h5.py")), script)
+        self.assertIn(q(str(repo / "quda-laph-run" / "check_h5_files.py")), script)
         self.assertIn(q(str(repo / "quda-laph-run" / "analyze_perambulators.py")), script)
         self.assertNotIn(str(self.real / "repo"), script)
 

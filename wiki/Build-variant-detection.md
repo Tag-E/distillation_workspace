@@ -17,8 +17,9 @@ Besides that, a build can register extra tasks that neither upstream branch has.
 `LAPH_GENER_PERAMBULATORS`, for [`gen_perams` jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). And a build can read extra tags:
 the ones these tools know are `<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`, which saves the LapH eigenvalues
 ([below](#the-eigenvalue-probe)), and `<InsertionMomentumSquaredMax>` of `LAPH_GENER_PERAMBULATORS`, which selects the
-momenta of the inserted current ([below](#the-momentum-probe)). Finally, a build can lack the exponentiated clover term
-of the yaml's `exponential_clover`, when QUDA lacks it ([below](#the-exponential-clover-probe)).
+momenta of the inserted current ([below](#the-momentum-probe)). A build can lack the exponentiated clover term
+of the yaml's `exponential_clover`, when QUDA lacks it ([below](#the-exponential-clover-probe)). And, first of all, the
+build must write its output in HDF5 ([below](#hdf5-output)): every other build is refused for every job type.
 
 ## Probing the binary
 
@@ -49,7 +50,35 @@ string literal longer than 16 bytes as one 16-byte chunk plus a few separately s
 `unknown`. The first 16 bytes stay together: this was checked with `strings` on the GCC 14 build these scripts
 produce. Neither prefix appears anywhere in `ccmake_compat`'s source.
 
+## HDF5 output
+
+The workspace generates jobs only for a quda_laph that writes all its output in HDF5: the fork's branch `gen-peramb`
+at commit `3710ed8` or later (`5deb7e3` or later for `gen_perams` jobs, whose generalized perambulators were still
+binary at `3710ed8`; `73138ba` or later is recommended, for the synchronisation of the ranks of a parallel write). The
+input XML names HDF5 files, and the job's [HDF5 check](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job) reads them. So
+`generate_jobs.py` probes the binary first, whatever the job type and the variant, for `n_missing_record`, the first
+16 bytes of the attribute name `n_missing_records` that every HDF5 file of quda_laph has. They occur in no earlier
+version (checked with `git grep` on the commit before `3710ed8`, upstream's `develop`, `ccmake_compat` and
+`sparse_grid`, and the private branches). Without them, every job type is refused:
+
+```text
+This quda_laph build does not write HDF5 files ('n_missing_records' is not in …/quda_laph): it writes
+binary IOMap files, which the workspace no longer handles. Jobs need a quda_laph that writes HDF5:
+the fork's branch gen-peramb, commit 3710ed8 or later (5deb7e3 or later for gen_perams jobs). Rebuild with:
+  ./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph-checkout
+Binary data already on disk can be converted with convert_to_h5.py of workspace commit 6816368
+(see wiki/Build-variant-detection.md#hdf5-output).
+```
+
+This ends, in practice, the use of upstream's `develop` and `ccmake_compat` for jobs: they can still be built (see
+[quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches)), but they write binary files, which the workspace converted to HDF5
+until commit `6816368` (see [Files of the earlier conversion](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#files-of-the-earlier-conversion)).
+The removal of their support from the build scripts and the variant detection is planned. Every build that passes
+this probe is newer than the eigenvalue and momentum commits below, so those probes always succeed on it.
+
 ## Which job types each build can run
+
+The table assumes a build that writes HDF5 ([above](#hdf5-output)); any other is refused for every job type.
 
 | Job type | `develop` | `ccmake_compat` | `unknown` |
 | --- | --- | --- | --- |
@@ -61,7 +90,7 @@ A job type the build cannot run is refused before anything is written, with a me
 
 ### The `gen_perams` probes
 
-For `gen_perams` jobs, `generate_jobs.py` probes the binary three times more, whatever the variant, and refuses the
+For `gen_perams` jobs, `generate_jobs.py` probes the binary four times more, whatever the variant, and refuses the
 jobs at the first probe that fails:
 
 1. for `LAPH_GENER_PERAM`, the first 16 bytes of the task name: without it, the build does not have the task;
@@ -72,7 +101,9 @@ jobs at the first probe that fails:
    default and allows subsets only in [testing mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#testing-mode): without it, the build
    requires `<InsertionGammas>` and the insertion times, which the generated XML leaves out unless the yaml selects
    them. The name is shorter than 16 bytes, so it is searched for whole; it also occurs inside long error messages
-   of that version, which the compiler keeps in one piece.
+   of that version, which the compiler keeps in one piece;
+4. for `default_ins_time`, the first 16 bytes of the attribute `default_ins_times` of the HDF5 files of generalized
+   perambulators, from quda_laph commit `5deb7e3` on: without it, the task still writes binary files.
 
 `perams` jobs need no such probe: every build computes all source eigenvectors when no index is given, and a build
 without testing mode ignores the `<TestingMode>` tag.
@@ -85,15 +116,15 @@ Since quda_laph commit `54bb727` (branch `gen-peramb` of the fork
 [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph)), `SMEAR_QUARK_FIELD` saves the LapH eigenvalues
 into the file named by `<LaphEigenvaluesFileName>` (the job's `laph_eigenvalues_file_name`, see
 [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file)). Every other build ignores that tag without a word, since
-quda_laph only reads the tags it knows: it would never write the file, and the HDF5 conversion would look for it
+quda_laph only reads the tags it knows: it would never write the file, and the job's HDF5 check would look for it
 in vain. So when the yaml has a `perams` or `gen_perams` job, `generate_jobs.py` probes the binary, whatever the
 variant, for `LaphEigenvaluesF`, the first 16 bytes of the tag. They occur in no other version of quda_laph
 (checked with `git grep` on every branch of the quda_laph repository and on the commit before `54bb727`).
 
 | Found | `generate_jobs.py` |
 | --- | --- |
-| yes | prints `LapH eigenvalues: saved by the perams/gen_perams jobs (…)`, writes the tag into every `SMEAR_QUARK_FIELD` task and converts the eigenvalue file to HDF5 |
-| no, `paths.production: false` | warns (`Warning: this quda_laph build cannot save the LapH eigenvalues …`) and generates the jobs without the tag and without the eigenvalue HDF5 file; everything else is as before |
+| yes | prints `LapH eigenvalues: saved by the perams/gen_perams jobs (…)`, writes the tag into every `SMEAR_QUARK_FIELD` task and lists the eigenvalue file in the job's manifest |
+| no, `paths.production: false` | warns (`Warning: this quda_laph build cannot save the LapH eigenvalues …`) and generates the jobs without the tag and without the eigenvalue file in the manifest; everything else is as before |
 | no, `paths.production: true` | refuses, before anything is written: production data sets must have their eigenvalues |
 
 ### The momentum probe
@@ -153,11 +184,10 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml --variant develop      #
 ```
 
 It prints `Using quda_laph schema variant override: develop (--variant, auto-detection skipped)`. This skips only
-the variant probe: the binary must still exist, and the `gen_perams` probes, the eigenvalue probe and the momentum
-probe still run,
-because `--variant` says which XML layout the build follows, not which tasks and tags it has. It also bypasses the safety check that the probe
-exists to provide: confirm yourself that your build's task registration and tag placement match the layout you
-assert.
+the variant probe: the binary must still exist, and the HDF5 probe, the `gen_perams` probes, the eigenvalue probe,
+the momentum probe and the exponential clover probe still run, because `--variant` says which XML layout the build
+follows, not which output format, tasks and tags it has. It also bypasses the safety check that the probe exists to
+provide: confirm yourself that your build's task registration and tag placement match the layout you assert.
 
 `run_jobs.py` has no `--variant` and does not probe the binary: the variant is fixed in the files when they are
 generated. The [run log](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs#stage-2-job-start-compute-node) of each job records it.

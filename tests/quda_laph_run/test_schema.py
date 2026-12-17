@@ -93,9 +93,9 @@ def render_every_file(config: dict) -> None:
             # The XML renderer may print ccmake_compat warnings; they don't matter here.
             with contextlib.redirect_stderr(io.StringIO()):
                 render.render_input_xml(resolved.config, resolved.job, cfg, variant)
-            # The HDF5 conversion manifest is built from the yaml too (h5_manifest.build_manifest()), so an accepted
+            # The manifest of the HDF5 files is built from the yaml too (h5_manifest.build_manifest()), so an accepted
             # yaml must also give a manifest without error.
-            # The job's folder in jobs/ for this generation (it also names the HDF5 conversion's work directory).
+            # The job's folder in jobs/ for this generation (it also names the HDF5 check's work directory).
             job_folder = schema.job_folder_name(name, path_policy.clock_values(datetime(2026, 1, 1))["timestamp"])
             render.render_slurm_script(
                 resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake,
@@ -739,8 +739,9 @@ class EigenvalueFileTest(unittest.TestCase):
     """The LapH eigenvalue file of perams and gen_perams jobs (laph_eigenvalues_file_name, quda_laph commit 54bb727).
 
     The key is optional (its default is the production layout's path), and schema._check_eigenvalue_files() refuses
-    what quda_laph would refuse only after the queue wait (a clash with the smeared gauge file or an eigenvector
-    file), and two eigenvalue files for one eigenvector stub (the second would never be written).
+    what quda_laph would refuse only after the queue wait (a clash with the smeared gauge file or the eigenvector
+    file, compared as the HDF5 files quda_laph writes, with ".h5" appended where it appends it), and two eigenvalue
+    files for one eigenvector file (the second would never be written).
     full.yaml's perams job is jobs[1] and its gen_perams job jobs[3]; they share the eigenvector stub
     smeared_quark_field_{cfg} and the eigenvalue file laph_eigenvalues_{cfg}, and have 32 LapH eigenvectors.
     """
@@ -783,23 +784,26 @@ class EigenvalueFileTest(unittest.TestCase):
             config, "jobs[1].laph_eigenvalues_file_name ('smeared_gauge_field_{cfg}') is the same file as "
             "jobs[1].smeared_gauge_file_name", "quda_laph aborts"
         )  # fmt: skip
-        # Spelled differently but the same file (path_policy.comparable() normalizes "./"): refused too.
-        config = self.set_eigenvalue_files(load_fixture("full"), "./smeared_gauge_field_{cfg}")
-        self.assert_refused(config, "is the same file as jobs[1].smeared_gauge_file_name")
+        # Spelled differently but the same file (path_policy.comparable() normalizes "./", and quda_laph appends
+        # ".h5" to both names): refused too.
+        for value in ("./smeared_gauge_field_{cfg}", "smeared_gauge_field_{cfg}.h5"):
+            with self.subTest(value=value):
+                config = self.set_eigenvalue_files(load_fixture("full"), value)
+                self.assert_refused(config, "is the same file as jobs[1].smeared_gauge_file_name")
 
-    def test_may_not_be_an_eigenvector_file(self):
-        # <stub>_level.<k> for 0 <= k < nev (32) is an eigenvector file: refused, for the first and the last level.
-        for level in (0, 31):
-            with self.subTest(level=level):
-                config = self.set_eigenvalue_files(load_fixture("full"), f"smeared_quark_field_{{cfg}}_level.{level}")
+    def test_may_not_be_the_eigenvector_file(self):
+        # The eigenvector file is smeared_quark_field_<cfg>.h5 (ONE file, quda_laph appends ".h5"): an eigenvalue file
+        # of that name, with or without ".h5", is refused.
+        for value in ("smeared_quark_field_{cfg}", "smeared_quark_field_{cfg}.h5"):
+            with self.subTest(value=value):
+                config = self.set_eigenvalue_files(load_fixture("full"), value)
                 self.assert_refused(
-                    config, f"is the eigenvector file of level {level} of jobs[1].smeared_quark_file_stub",
+                    config, "is the same file as the eigenvector file of jobs[1].smeared_quark_file_stub",
                     "quda_laph aborts"
                 )  # fmt: skip
-        # Names quda_laph accepts next to them (it compares the spelled names): no level k < nev, or another
-        # spelling of the number, or another suffix.
-        for value in ("smeared_quark_field_{cfg}_level.32", "smeared_quark_field_{cfg}_level.05",
-                      "smeared_quark_field_{cfg}_level.eigvals", "smeared_quark_field_{cfg}"):  # fmt: skip
+        # Names next to it are fine (".hdf5" is a name of its own: quda_laph appends nothing to it, nor ".h5" to it).
+        for value in ("smeared_quark_field_{cfg}_eigvals", "smeared_quark_field_{cfg}.hdf5",
+                      "smeared_quark_field_{cfg}_level.0"):  # fmt: skip
             with self.subTest(value=value):
                 self.assert_valid(self.set_eigenvalue_files(load_fixture("full"), value))
 
@@ -809,12 +813,12 @@ class EigenvalueFileTest(unittest.TestCase):
         config["jobs"][self.GEN]["laph_eigenvalues_file_name"] = "other_eigenvalues_{cfg}"
         self.assert_refused(
             config, "jobs[3].laph_eigenvalues_file_name ('other_eigenvalues_{cfg}') differs from "
-            "jobs[1].laph_eigenvalues_file_name", "share the eigenvector stub"
+            "jobs[1].laph_eigenvalues_file_name", "share the eigenvector file"
         )  # fmt: skip
         # One of them left out: its default differs from the other's written path - refused just the same.
         config = load_fixture("full")
         del config["jobs"][self.GEN]["laph_eigenvalues_file_name"]
-        self.assert_refused(config, "jobs[3].laph_eigenvalues_file_name (its default)", "share the eigenvector stub")
+        self.assert_refused(config, "jobs[3].laph_eigenvalues_file_name (its default)", "share the eigenvector file")
         # With different eigenvector stubs, the jobs may have different eigenvalue files ...
         config["jobs"][self.GEN]["smeared_quark_file_stub"] = "other_eigenvectors_{cfg}"
         self.assert_valid(config)
@@ -833,6 +837,46 @@ class EigenvalueFileTest(unittest.TestCase):
         config = load_fixture("full")
         config["jobs"][0]["laph_eigenvalues_file_name"] = "{no_such_placeholder}"
         self.assert_valid(config)
+
+
+class GenPairsPerFileTest(unittest.TestCase):
+    """One generalized-perambulator file per pair of a stub: every computation of a pair selects the same insertion
+    times and Dirac matrices (schema._check_gen_pairs_per_file()). quda_laph writes them into the file and refuses a
+    second set. full.yaml (testing mode) has a gen_perams job jobs[3] with the pairs (0, 12) and (0, 14)."""
+
+    def test_the_fixtures_are_accepted(self):
+        for fixture in ("full", "edge", "production"):
+            with self.subTest(fixture=fixture):
+                self.assertIsNone(validation_error(load_fixture(fixture)))
+
+    def test_one_pair_with_two_sets_of_insertion_times_is_refused(self):
+        config = load_fixture("full")
+        computations = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
+        computations[1]["sink_time"] = 12  # the pair of computations[0], with other insertion times
+        message = validation_error(config)
+        self.assertIsNotNone(message)
+        computations_of = "jobs[3].gen_perambulator_tasks[0].computation_set.computations"
+        self.assertIn(f"{computations_of}[1] computes the pair 0 -> 12 of the generalized-perambulator stub "
+                      "'quark_gen_perambs_{cfg}' with the insertion times [2, 4, 6, 8, 10], but "
+                      f"{computations_of}[0] computes it with [2, 3, 4, 5, 6, 7, 8, 9, 10]", message)  # fmt: skip
+        # The same insertion times (as a list instead of the range): one file, accepted.
+        computations[1]["insertion_times"] = list(range(2, 11))
+        self.assertIsNone(validation_error(config))
+
+    def test_one_pair_with_two_lists_of_dirac_matrices_is_refused_across_jobs(self):
+        config = load_fixture("full")
+        other = copy.deepcopy(config["jobs"][3])
+        other["name"] = "other"
+        other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
+        config["jobs"].append(other)
+        message = validation_error(config)
+        self.assertIsNotNone(message)
+        self.assertIn("jobs[4].gen_perambulator_tasks[0].computation_set.computations[0] computes the pair 0 -> 12",
+                      message)  # fmt: skip
+        self.assertIn("with the Dirac matrices ['gamma5']", message)
+        # With its own stub, the second job writes other files: accepted.
+        other["gen_perambulator_tasks"][0]["file_list"]["file_name_stub"] = "other_gen_{cfg}"
+        self.assertIsNone(validation_error(config))
 
 
 class JobFolderNameTest(unittest.TestCase):
