@@ -139,12 +139,19 @@ from typing import Optional
 import h5py
 import numpy as np
 
-# quda-laph-run/, so that `from scripts import ...` works however this file is started. The two modules used here
-# only need Python's standard library (no pyyaml), so they also import on the compute nodes.
+# quda-laph-run/, so that `from scripts import ...` works however this file is started. h5_manifest, job_lookup and
+# repo_paths only need Python's standard library (no pyyaml), and perambulator_math numpy, so they also import on the
+# compute nodes.
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from scripts import h5_manifest, repo_paths  # noqa: E402  (import after the sys.path change above)
+
+# The job lookup (run log -> manifest) and the gamma_5 arithmetic, shared with compare_jobs.py.
+from scripts.job_lookup import JOBID_RE, JobLookupError, find_run_log, manifest_of_run_log  # noqa: E402
+
+# GAMMA5 is not used here any more, but stays importable as analyze_perambulators.GAMMA5 (its tests use it).
+from scripts.perambulator_math import GAMMA5, effective_mass, gamma5_conjugate, relative_deviation  # noqa: E402, F401
 
 # Where the PDFs go by default: quda-laph-run/run_analysis/ (git-ignored, like run_logs/).
 DEFAULT_OUTPUT_DIR = HERE / "run_analysis"
@@ -163,31 +170,6 @@ DEFAULT_TOLERANCE = 1e-4
 # same layout, see wiki/HDF5-files.md).
 PERAMBULATOR_DATASET = "peram"
 
-# gamma_5 in the Dirac-Pauli basis of quda_laph: gamma_5 = gamma_4 gamma_1 gamma_2 gamma_3, computed from the
-# matrices quda_laph writes into its generalized-perambulator files (/gamma_matrices: gamma_4 = diag(1, 1, -1, -1)
-# and gamma_k off-diagonal). In 2x2 blocks it is [[0, 1], [1, 0]]: it swaps the upper and lower spin pairs
-# (0 <-> 2, 1 <-> 3). It is Hermitian and squares to 1. Its overall sign never matters here: it always appears twice.
-GAMMA5 = np.array(
-    [
-        [0, 0, 1, 0],
-        [0, 0, 0, 1],
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-    ],
-    dtype=complex,
-)
-
-# The line of a run log that names the manifest of the job's HDF5 files, written by scripts/h5_check.py into the
-# summary block of the job's HDF5 check, e.g. "Manifest   : /p/scratch/.../h5_check/perams_cfg2000_.../manifest.json"
-# (and by the earlier HDF5 conversion, with .../h5_conversion/...).
-# ^ and $ match at line starts and ends because of re.MULTILINE; \s* allows any padding before the colon.
-MANIFEST_LINE_RE = re.compile(r"^Manifest\s*:\s*(.+?)\s*$", re.MULTILINE)
-
-# The line of a run log that names the run log's own path, e.g. "This file   : /p/home/.../cfg2000_time_..._jobid_1.log",
-# written into its header by the submit script or by scripts/run_log.sh (wiki/Run-logs.md). The copies of a run log in
-# quda-laph-run/run_logs/ hold it too, which leads from a copy back to the run log itself.
-THIS_FILE_PREFIX = "This file   : "
-
 # The fermion boundary condition in time, from the XML header that quda_laph writes into every file (attribute
 # header_xml), e.g. <FermionTimeBC>antiperiodic</FermionTimeBC>. Periodic and antiperiodic quarks both make the
 # meson correlator periodic in time (the two minus signs of a quark-antiquark pair cancel).
@@ -199,10 +181,6 @@ FLAVOR_RE = re.compile(r"<Flavor>\s*([^<\s]+)\s*</Flavor>")
 # (and, in files of the earlier conversion, the source spin of the binary file the header was taken from). Removed to
 # compare headers (see group_key()). re.DOTALL lets "." match newlines too.
 FILE_KEY_RE = re.compile(r"<FileKey>.*?</FileKey>", re.DOTALL)
-
-# A job id as it may appear in a file name: digits, and for array jobs "_" (e.g. 1234_5); also letters, "." and "-"
-# for whatever --jobid is given by hand. Nothing a shell or a glob pattern would interpret.
-JOBID_RE = re.compile(r"[A-Za-z0-9_.-]+")
 
 
 # ---------------------------------------------------------------------------
@@ -227,62 +205,6 @@ class Candidate:
     path: Path
     prefix: Optional[str]
     required: bool = True
-
-
-def find_run_log(jobid: str, run_logs_dir: Path) -> Path:
-    """Return the run log of a job, found through <run_logs_dir>/*_jobid_<jobid>.log (the newest if there are several).
-
-    run_logs_dir is quda-laph-run/run_logs/, where the submit script writes a copy of every run log
-    (wiki/Run-logs.md). If several match (SLURM's job-id counter wrapped around, with old logs still there), the newest
-    one is the job's, as scripts/run_log.sh decides too. A symbolic link whose target is gone (run_logs/ held links to
-    the run logs before it held copies; e.g. purged from scratch) is skipped.
-
-    The match is a copy, so the run log it names (original_run_log()) is returned if it still exists: the job brings
-    its copies up to date only when it starts and when it ends, and a job that was killed outright may have appended
-    the summary of its HDF5 check (and with it the "Manifest   :" line) to the run log but not to the copy.
-    """
-    # glob() lists the names matching the pattern; is_file() follows a symbolic link and is False when the link
-    # points nowhere, so dangling links are dropped here.
-    matches = [path for path in run_logs_dir.glob(f"*_jobid_{jobid}.log") if path.is_file()]
-    if not matches:
-        raise AnalysisError(
-            f"no run log of job {jobid} in {run_logs_dir} (expected a file *_jobid_{jobid}.log): pass the "
-            "job's manifest with --manifest, or its HDF5 folder with --h5-dir"
-        )
-    # stat().st_mtime: the time of the last change of the file (of the link's target), in seconds since 1970.
-    return original_run_log(max(matches, key=lambda path: path.stat().st_mtime))
-
-
-def original_run_log(run_log: Path) -> Path:
-    """Return the run log that `run_log` is a copy of, if it still exists, else `run_log` itself.
-
-    A run log names its own path on its first "This file   : " line (THIS_FILE_PREFIX), and so does every copy of it.
-    A run log written before that line existed (jobs generated by older code, whose run log is a plain file in
-    run_logs/) has no such line: it is the run log itself. If the file named there is gone (e.g. purged from
-    scratch), the copy is all that is left, and is used.
-    """
-    # errors="replace": a byte that is not valid text becomes a placeholder character instead of an error.
-    for line in run_log.read_text(errors="replace").splitlines():
-        if line.startswith(THIS_FILE_PREFIX):
-            original = Path(line[len(THIS_FILE_PREFIX) :])
-            return original if original.is_file() else run_log
-    return run_log
-
-
-def manifest_of_run_log(run_log: Path) -> Path:
-    """Return the manifest named in a run log: the path of its last "Manifest   :" line.
-
-    The line is written by the HDF5 check at the end of the job (scripts/h5_check.py), so a job that has not reached
-    its check yet (still queued or running), or that has none (checks, merge), has none.
-    """
-    found = MANIFEST_LINE_RE.findall(run_log.read_text(errors="replace"))
-    if not found:
-        raise AnalysisError(
-            f"the run log {run_log} names no manifest (no 'Manifest   :' line of an HDF5 check): the job has not "
-            "reached its end yet, or it is not a perams or gen_perams job. Use --h5-dir with the folder of its HDF5 "
-            "files instead"
-        )
-    return Path(found[-1])
 
 
 def candidates_from_manifest(manifest_path: Path, prefix: Optional[str]) -> list:
@@ -326,8 +248,17 @@ def resolve_candidates(args, run_logs_dir: Path) -> tuple:
         return candidates_from_manifest(Path(args.manifest), args.jobid), f"manifest {args.manifest}"
     if args.h5_dir:
         return candidates_from_folder(Path(args.h5_dir), args.jobid), f"folder {args.h5_dir}"
-    run_log = find_run_log(args.jobid, run_logs_dir)
-    manifest = manifest_of_run_log(run_log)
+    # The job lookup's messages say what is missing; what to do instead depends on the tool, and is added here.
+    try:
+        run_log = find_run_log(args.jobid, run_logs_dir)
+    except JobLookupError as err:
+        raise AnalysisError(
+            f"{err}: pass the job's manifest with --manifest, or its HDF5 folder with --h5-dir"
+        ) from None
+    try:
+        manifest = manifest_of_run_log(run_log)
+    except JobLookupError as err:
+        raise AnalysisError(f"{err}. Use --h5-dir with the folder of its HDF5 files instead") from None
     print(f"Run log    : {run_log}")
     print(f"Manifest   : {manifest}")
     return candidates_from_manifest(manifest, args.jobid), f"job {args.jobid} (manifest {manifest})"
@@ -462,66 +393,6 @@ def pion_correlator(peram: PerambulatorFile, keep_times) -> None:
                 peram.slices[t] = tau_t
     peram.correlator = correlator
     peram.nan_entries = nan_entries
-
-
-def gamma5_conjugate(tau_t: np.ndarray) -> np.ndarray:
-    """Return gamma_5 tau^dag gamma_5 of one time slice, in the same layout [n, k, a, b] as tau.
-
-    tau^dag is the Hermitian conjugate in the combined (eigenvector, spin) index: (tau^dag)^{nk}_{ab} =
-    conj(tau^{kn}_{ba}), so the eigenvector axes (0, 1) and the spin axes (2, 3) are both swapped (transpose) and
-    the numbers conjugated. Then gamma_5 multiplies the spin index from the left and from the right. np.einsum()
-    writes that sum over the repeated spin indices c, d explicitly: X_{nk,ab} = sum_{c,d} g5_{ac} D_{nk,cd} g5_{db}.
-    """
-    dagger = np.conj(tau_t.transpose(1, 0, 3, 2))
-    return np.einsum("ac,nkcd,db->nkab", GAMMA5, dagger, GAMMA5)
-
-
-def relative_deviation(actual: np.ndarray, expected: np.ndarray) -> Optional[float]:
-    """Return |actual - expected| / |expected| (Frobenius norms: square root of the sum of |entry|^2).
-
-    None if either holds a NaN (a record not on file: nothing to compare) or `expected` is zero.
-    """
-    if np.isnan(actual).any() or np.isnan(expected).any():
-        return None
-    scale = np.linalg.norm(expected)  # np.linalg.norm of any array: the Frobenius norm over all its entries
-    if scale == 0:
-        return None
-    return float(np.linalg.norm(actual - expected) / scale)
-
-
-def effective_mass(correlator: np.ndarray, tsrc: int, periodic: bool) -> tuple:
-    """Return (dt, forward, backward): the effective mass ln[C(t)/C(t+1)] as a function of the separation dt.
-
-    forward[i]  = ln[ C(tsrc + dt) / C(tsrc + dt + 1) ]    (sink after the source)
-    backward[i] = ln[ C(tsrc - dt) / C(tsrc - dt - 1) ]    (sink before the source)
-    for dt = 0, 1, ... With a periodic correlator, times wrap around modulo T and dt runs up to T/2 - 1, where the two
-    halves meet; otherwise only times inside 0 .. T-1 are used (NaN elsewhere) and dt runs up to T - 2. A ratio of
-    a zero or NaN C gives NaN (matplotlib leaves such points out).
-    """
-    nt = len(correlator)
-    n_dt = nt // 2 if periodic else nt - 1
-    dt = np.arange(n_dt)
-
-    def log_ratio(first: np.ndarray, second: np.ndarray) -> np.ndarray:
-        """Return ln[C(first) / C(second)] entry by entry, for the arrays of sink times `first` and `second`.
-
-        NaN where a time is outside the lattice (open boundaries; with a periodic correlator the times wrap around
-        instead) or where the ratio is not a finite number (C zero, negative or NaN).
-        """
-        # np.where(cond, a, b) picks a where cond holds, else b.
-        inside = (first >= 0) & (first < nt) & (second >= 0) & (second < nt)
-        if periodic:
-            first, second, inside = first % nt, second % nt, np.ones(n_dt, dtype=bool)  # % nt: wrap around
-        c_first = np.where(inside, correlator[np.clip(first, 0, nt - 1)], np.nan)
-        c_second = np.where(inside, correlator[np.clip(second, 0, nt - 1)], np.nan)
-        # errstate silences numpy's warnings for log(0) and 0/0: those give -inf/NaN, which are dropped below.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.log(c_first / c_second)
-        return np.where(np.isfinite(ratio), ratio, np.nan)
-
-    forward = log_ratio(tsrc + dt, tsrc + dt + 1)
-    backward = log_ratio(tsrc - dt, tsrc - dt - 1)
-    return dt, forward, backward
 
 
 def pair_files(files: list) -> list:

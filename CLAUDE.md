@@ -130,8 +130,11 @@ workspace re-implements these in bash and Python, from reading the C++:
   - `PRODUCTION_LAYOUT` of `scripts/path_policy.py`, the top comment of `run_details/example.yaml`, and
     `wiki/The-run_details-yaml.md`.
 - **Imports.**
-  - `path_policy`, `repo_paths`, `devel_data`, `production_data` and `h5_manifest` import only the standard library.
-    This lets `clean_devel_data.py`, and the HDF5 check on the compute nodes, run without pyyaml or jinja2.
+  - `path_policy`, `repo_paths`, `devel_data`, `production_data`, `h5_manifest` and `job_lookup` import only the
+    standard library. This lets `clean_devel_data.py`, and the HDF5 check on the compute nodes, run without pyyaml or
+    jinja2.
+  - The job lookup (`scripts/job_lookup.py`) and the γ5 arithmetic (`scripts/perambulator_math.py`) are shared by the
+    analysis tools: change them there, not in a copy.
   - h5py is imported lazily (`h5_check._import_h5py`).
 - **The build log.** In `common/lib.sh`, the build log's EXIT trap (`finalize_compile_log`) must never call `exit`.
   The order of the calls from a build script is written in the file's header.
