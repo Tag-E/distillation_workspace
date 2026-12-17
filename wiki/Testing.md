@@ -124,14 +124,16 @@ They are in `tests/quda_laph_run/`, with their fixture yamls (`fixtures/`), the 
 tests of the [HDF5 check](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job), `test_h5_check.py`, also need numpy and h5py
 (like the check itself); without them they are skipped. The tests of the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis),
 `test_analyze_perambulators.py`, need numpy and h5py too, and matplotlib for the plots; without them they are
-skipped, except those of its bash helper. The test venv has all five.
+skipped, except those of its bash helper. So do the tests of the [comparison of two jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs),
+`test_compare_jobs.py`. The test venv has all five.
 
 Run them after any change to a template, to `scripts/render.py`, `scripts/schema.py`, `scripts/path_policy.py`,
 `scripts/repo_paths.py`, `scripts/run_log.sh`, `scripts/run_log.py`, or to the check: `check_h5_files.py`,
 `scripts/h5_check.py`, `scripts/h5_manifest.py`, `scripts/h5_check.sh`, `scripts/h5_conversion.sh` or
 `scripts/production_data.py`, or to the
-analysis: `analyze_perambulators.py` or `scripts/peram_analysis.sh`, or to the record of development runs:
-`clean_devel_data.py` or `scripts/devel_data.py` (all of them in `quda-laph-run/`).
+analysis: `analyze_perambulators.py`, `scripts/peram_analysis.sh`, `scripts/perambulator_math.py` or
+`scripts/job_lookup.py`, or to the comparison: `compare_jobs.py` or `scripts/comparison/`, or to the record of
+development runs: `clean_devel_data.py` or `scripts/devel_data.py` (all of them in `quda-laph-run/`).
 
 ### `test_render.py`
 
@@ -322,6 +324,26 @@ that obeys $`{\gamma_5}`$-hermiticity exactly and has a known correlator (a cosh
   names of the PDFs, the summary in the run log, the exit statuses;
 - `scripts/peram_analysis.sh` with a fake `module` and `python3`: not requested, ok, problems, failures, skipped
   after a failed quda_laph, never a change of the job's exit status; and once end to end, with the real analysis.
+
+### `test_compare_jobs.py`
+
+The [comparison of two jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs) (`compare_jobs.py`,
+`scripts/comparison/`, and the job list of `scripts/job_lookup.py`). The tests write synthetic jobs on a
+$`{4^3 \times 6}`$ lattice whose answers are known exactly:
+- random SU(3) links, with the plaquettes in the quda_laph log computed site by site;
+- the eigenvectors of the Laplacian matrix, built in the test;
+- perambulators that obey $`{\gamma_5}`$-hermiticity exactly;
+- generalized perambulators with a known three-point ratio.
+
+They test:
+- the default pair (the newest finished job, and the newest earlier job of the same ensemble, configuration and job
+  type), `--jobids`, `--manifests`, `--list` and `--skip`;
+- the statistics and the verdict thresholds;
+- two identical jobs (every comparison IDENTICAL), and noise of $`{10^{-13}}`$ (NOISE everywhere);
+- injected bugs, each caught by the checks it should fail: a $`{\gamma_4}`$ left in the perambulators, transposed
+  links, two Dirac matrices swapped, a NaN, and another κ in the input (SUSPECT);
+- a job of the time of the binary output (no smeared gauge field, eigenvalues rounded by the log);
+- the outputs: `report.md` with its sections and figures, `summary.txt` and `results.json`.
 
 ### `test_devel_data.py`
 

@@ -43,6 +43,16 @@ layout, so a copy or archive of the home folder holds them. Deleting a run log l
 Jobs generated before the run logs had their own path (their SLURM script sets no `RUN_LOG_STUB`) still have their
 run log as a plain file in `quda-laph-run/run_logs/`, as before, and no copies.
 
+The tools that find a job by its job id read the copies in `quda-laph-run/run_logs/`, and through their `This file`
+line the run log itself (`quda-laph-run/scripts/job_lookup.py`):
+- `analyze_perambulators.py --jobid` reads the `Manifest   :` line of the HDF5 check
+  ([Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis#by-hand-later));
+- `compare_jobs.py` also reads the first line (`Run log: <name>  (job id <id>)`), the `Input XML (input_xml_file)`
+  line and the `Status    :` line of the Result block, and sorts the jobs by the submission time in the names of the
+  copies ([Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs#choosing-the-two-jobs)).
+
+A change of these labels needs the same change in `scripts/job_lookup.py`.
+
 ### Links made before the copies
 
 Before the copies, `quda-laph-run/run_logs/` and `most_recent_run_log.log` held symbolic links to the run logs. A job

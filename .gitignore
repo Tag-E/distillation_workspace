@@ -93,11 +93,16 @@
 !/quda-laph-run/run_jobs.py
 !/quda-laph-run/check_h5_files.py
 !/quda-laph-run/analyze_perambulators.py
+!/quda-laph-run/compare_jobs.py
 !/quda-laph-run/clean_devel_data.py
 !/quda-laph-run/scripts/
 /quda-laph-run/scripts/*
 !/quda-laph-run/scripts/*.py
 !/quda-laph-run/scripts/*.sh
+# scripts/comparison/: the package of compare_jobs.py (its python files only, like scripts/ itself).
+!/quda-laph-run/scripts/comparison/
+/quda-laph-run/scripts/comparison/*
+!/quda-laph-run/scripts/comparison/*.py
 !/quda-laph-run/jinja_templates/
 !/quda-laph-run/run_details/
 /quda-laph-run/run_details/*

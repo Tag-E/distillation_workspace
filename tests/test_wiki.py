@@ -90,6 +90,7 @@ SCRIPTS = {
     "run_jobs.py": ROOT / "quda-laph-run" / "run_jobs.py",
     "check_h5_files.py": ROOT / "quda-laph-run" / "check_h5_files.py",
     "analyze_perambulators.py": ROOT / "quda-laph-run" / "analyze_perambulators.py",
+    "compare_jobs.py": ROOT / "quda-laph-run" / "compare_jobs.py",
     "clean_devel_data.py": ROOT / "quda-laph-run" / "clean_devel_data.py",
     "test_render.py": ROOT / "tests" / "quda_laph_run" / "test_render.py",
     # the development tooling at the root (see wiki/Testing.md)

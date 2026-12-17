@@ -8,13 +8,30 @@ lines; this module reads two of them:
     Manifest   : <the manifest of the HDF5 files>   (written by the HDF5 check at the end of the job, h5_check.py)
 
 The manifest (h5_manifest.py) lists the job's HDF5 files. The tools that read a job's files by its job id
-(analyze_perambulators.py --jobid) find them this way.
+(analyze_perambulators.py --jobid, compare_jobs.py --jobids) find them this way.
+
+compare_jobs.py also lists the jobs of run_logs/ (list_jobs()) and picks the pair it compares by default
+(default_pair()). For that it reads three more labels (RUN_LOG_TITLE_RE, INPUT_XML_LINE_RE, RESULT_STATUS_PREFIX):
+
+    Run log: <job name>  (job id <id>)           (the first line of the header)
+    Input XML (input_xml_file)         : <path>  (the files of the job, in the header)
+    Status    : success (exit code 0)            (the Result block, once the job has ended)
+
+These labels are written by jinja_templates/submit_job.sh.jinja and run_log_header.log.jinja (the title),
+scripts/render.py (the files of the job) and scripts/run_log.sh (the Result block): a change of them there needs the
+same change here (wiki/Run-logs.md).
 
 Only Python's standard library is used, so that the module also imports where neither pyyaml nor numpy is installed.
 """
 
+import json
 import re
+import sys
+from dataclasses import dataclass
 from pathlib import Path
+
+# Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
 
 # The line of a run log that names the manifest of the job's HDF5 files, written by scripts/h5_check.py into the
 # summary block of the job's HDF5 check, e.g. "Manifest   : /p/scratch/.../h5_check/perams_cfg2000_.../manifest.json"
@@ -30,6 +47,22 @@ THIS_FILE_PREFIX = "This file   : "
 # A job id as it may appear in a file name: digits, and for array jobs "_" (e.g. 1234_5); also letters, "." and "-"
 # for whatever --jobid is given by hand. Nothing a shell or a glob pattern would interpret.
 JOBID_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+# The first line of a run log's header, e.g. "Run log: gen_perams_cfg1000  (job id 16018561)": the job's name.
+RUN_LOG_TITLE_RE = re.compile(r"^Run log: (\S+)\s+\(job id ([^)]*)\)", re.MULTILINE)
+
+# The line of the header that names the job's input XML, e.g. "Input XML (input_xml_file)         : /p/.../x.xml".
+INPUT_XML_LINE_RE = re.compile(r"^Input XML \(input_xml_file\)\s*:\s*(.+?)\s*$", re.MULTILINE)
+
+# The status line of the Result block that scripts/run_log.sh appends when the job ends, e.g.
+# "Status    : success (exit code 0)". Four spaces before the colon: the summary of the HDF5 check has a "Status     :"
+# line with five, which is not the job's status.
+RESULT_STATUS_PREFIX = "Status    : "
+
+# The name of a copy in run_logs/, time_<YYYYmmdd_HHMMSS>_jobid_<jobid>.log (scripts/run_log.py, run_log_filename()):
+# the time the job was submitted, and its job id. $ anchors the match at the end of the name.
+COPY_NAME_RE = re.compile(r"time_(\d{8}_\d{6})_jobid_([A-Za-z0-9_.-]+)\.log$")
 
 
 class JobLookupError(Exception):
@@ -86,3 +119,131 @@ def manifest_of_run_log(run_log: Path) -> Path:
             "reached its end yet, or it is not a perams or gen_perams job"
         )
     return Path(found[-1])
+
+
+# ---------------------------------------------------------------------------
+# The jobs of run_logs/ (compare_jobs.py)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class JobRecord:
+    """What the run log of one job says about it.
+
+    jobid       the SLURM job id
+    submitted   when it was submitted, "YYYYmmdd_HHMMSS" from the name of its copy in run_logs/ ("" if the name
+                does not say); the jobs are sorted by it
+    run_log     the run log itself (original_run_log() of the copy)
+    name        the job's name, e.g. "gen_perams_cfg1000" (None if the header has no "Run log:" line)
+    manifest    the manifest of its HDF5 files (None: the job has no HDF5 check yet, or is a checks or merge job)
+    input_xml   its input XML (None if the header does not name it)
+    status      the status of its Result block, e.g. "success (exit code 0)" (None while the job has not ended)
+    """
+
+    jobid: str
+    submitted: str
+    run_log: Path
+    name: Optional[str]
+    manifest: Optional[Path]
+    input_xml: Optional[Path]
+    status: Optional[str]
+
+    @property
+    def finished(self) -> bool:
+        """Whether the job has written HDF5 files that can be compared: its run log names a manifest that exists."""
+        return self.manifest is not None and self.manifest.is_file()
+
+
+def read_job_record(copy: Path) -> JobRecord:
+    """Return the JobRecord of the run log `copy` (a copy in run_logs/, or a run log itself)."""
+    match = COPY_NAME_RE.search(copy.name)
+    run_log = original_run_log(copy)
+    text = run_log.read_text(errors="replace")
+    title = RUN_LOG_TITLE_RE.search(text)
+    manifests = MANIFEST_LINE_RE.findall(text)
+    xml = INPUT_XML_LINE_RE.search(text)
+    # The last status line: a job that was requeued has one Result block per attempt.
+    statuses = [line[len(RESULT_STATUS_PREFIX) :].strip() for line in text.splitlines()
+                if line.startswith(RESULT_STATUS_PREFIX)]  # fmt: skip
+    if match:
+        jobid = match.group(2)
+    elif title:
+        jobid = title.group(2)
+    else:
+        jobid = copy.stem
+    return JobRecord(
+        jobid=jobid,
+        submitted=match.group(1) if match else "",
+        run_log=run_log,
+        name=title.group(1) if title else None,
+        manifest=Path(manifests[-1]) if manifests else None,
+        input_xml=Path(xml.group(1)) if xml else None,
+        status=statuses[-1] if statuses else None,
+    )
+
+
+def job_record(jobid: str, run_logs_dir: Path) -> JobRecord:
+    """Return the JobRecord of job `jobid`, found in run_logs_dir like find_run_log() finds its run log."""
+    matches = [path for path in run_logs_dir.glob(f"*_jobid_{jobid}.log") if path.is_file()]
+    if not matches:
+        raise JobLookupError(f"no run log of job {jobid} in {run_logs_dir} (expected a file *_jobid_{jobid}.log)")
+    return read_job_record(max(matches, key=lambda path: path.stat().st_mtime))
+
+
+def list_jobs(run_logs_dir: Path) -> list:
+    """Return the JobRecords of every run log in run_logs_dir, the most recently submitted first.
+
+    Sorted by the submission time in the name of the copy, then by the time the copy last changed (for names without
+    it). Unreadable run logs are skipped with a warning on stderr.
+    """
+    records = []
+    for copy in run_logs_dir.glob("*_jobid_*.log"):
+        if not copy.is_file():  # a dangling symbolic link: the run log it pointed to is gone
+            continue
+        try:
+            records.append((copy.stat().st_mtime, read_job_record(copy)))
+        except OSError as err:
+            print(f"Warning: cannot read the run log {copy}: {err}", file=sys.stderr)
+    records.sort(key=lambda item: (item[1].submitted, item[0]), reverse=True)
+    return [record for _, record in records]
+
+
+def manifest_identity(manifest: Path) -> Optional[tuple]:
+    """Return (ensemble, cfg, job type, lattice extents) from a manifest, or None if it cannot be read.
+
+    Two jobs with the same identity computed the same data, if their inputs are the same (compare_jobs.py checks the
+    inputs separately). Every manifest version (h5_manifest.READABLE_MANIFEST_VERSIONS) has these keys.
+    """
+    try:
+        data = json.loads(manifest.read_text())
+        return (str(data["ensemble"]), int(data["cfg"]), str(data["job_type"]), tuple(data["lattice_extents"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def default_pair(records: list, run_logs_dir: Path) -> tuple:
+    """Return (reference, newer): the two jobs that compare_jobs.py compares when none is named.
+
+    `newer` is the most recently submitted finished job (one whose run log names an existing manifest: a perams or
+    gen_perams job that has reached its HDF5 check). `reference` is the most recent finished job submitted before it
+    with the same ensemble, config, job type and lattice (manifest_identity()). With one job per run, these are the
+    two most recent jobs; with several, a job is never paired with another config or job type of the same run.
+    `records` is list_jobs(run_logs_dir); run_logs_dir is only named in the messages.
+    """
+    finished = [record for record in records if record.finished]
+    if not finished:
+        raise JobLookupError(
+            f"no finished perams or gen_perams job in {run_logs_dir} (no run log names an existing manifest)"
+        )
+    newer = finished[0]
+    identity = manifest_identity(newer.manifest)
+    if identity is None:
+        raise JobLookupError(f"cannot read the manifest {newer.manifest} of job {newer.jobid}")
+    for record in finished[1:]:
+        if manifest_identity(record.manifest) == identity:
+            return record, newer
+    ensemble, cfg, job_type, _ = identity
+    raise JobLookupError(
+        f"job {newer.jobid} ({job_type}, ensemble {ensemble}, cfg {cfg}) is the only finished job of its kind in "
+        f"{run_logs_dir}: there is no earlier run of it to compare with"
+    )

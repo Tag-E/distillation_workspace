@@ -26,6 +26,7 @@
 - [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs)
 - [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files)
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis)
+- [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs)
 - [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data)
 - [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)
 - [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates)

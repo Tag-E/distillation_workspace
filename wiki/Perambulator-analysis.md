@@ -4,7 +4,8 @@ perambulator HDF5 file of a job (see [HDF5 files](https://github.com/Tag-E/disti
 the data based on $`{\gamma_5}`$-hermiticity. It runs by itself at the end of every `perams` and `gen_perams` job
 submitted with `run_jobs.py --analyze`, or by hand at any time later, for a job id or for a folder of HDF5 files.
 
-It is a look at one configuration, not a measurement: there are no error bars and no fits.
+It is a look at one configuration, not a measurement: there are no error bars and no fits. To check that two runs of the same job
+agree, e.g. before and after an update of quda_laph, see [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs).
 
 ## Running it
 

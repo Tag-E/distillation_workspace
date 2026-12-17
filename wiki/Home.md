@@ -14,6 +14,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | compute generalized perambulators | [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators) |
 | read the results in Python: the HDF5 files quda_laph writes | [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files) |
 | check quickly that a run's perambulators are sane (pion correlator plots) | [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis) |
+| check that two runs of the same job agree, e.g. before and after an update of quda_laph | [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs) |
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#several-jobs-for-the-same-config) and [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs) |
 | delete the files of old development runs (`production: false`) | [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) |
 | list the HDF5 files that production runs wrote | [The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files) |
@@ -58,6 +59,8 @@ These pages give the details: every option, every yaml key, what each script doe
   production files
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): a quick look at a run's perambulators, the pion correlator of
   each file with checks of the data, at the end of the job (`run_jobs.py --analyze`) or by hand
+- [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs): `compare_jobs.py`, which compares two runs of the same job (gauge field,
+  eigenvectors, perambulators, generalized perambulators, logs) and writes a report of where they differ
 - [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data): the record of what development runs (`production: false`) produce, and
   `clean_devel_data.py`, which shows that data and deletes it
 - [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection): how the tools find out which quda_laph is installed
