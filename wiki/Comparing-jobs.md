@@ -48,8 +48,8 @@ Its time grows with the size of the files: run it where the files are.
 | `--skip SECTION` | Leave a section out (repeatable): `inputs`, `logs`, `gauge`, `eigen`, `perambulators`, `gen_perambulators`. |
 
 **The default pair.**
-- Job B is the most recently submitted *finished* job: a `perams` or `gen_perams` job whose run log names the
-  manifest of its HDF5 files, i.e. one that has reached its HDF5 check.
+- Job B is the most recently submitted *finished* job: a job, of any type, whose run log names the manifest of its
+  HDF5 files, i.e. one that has reached its HDF5 check.
 - Job A is the most recent finished job submitted before it with the same ensemble, configuration, job type and
   lattice.
 

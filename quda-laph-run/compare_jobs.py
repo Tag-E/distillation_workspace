@@ -19,8 +19,8 @@ update of quda_laph, QUDA or the build, on two machines, in two contraction mode
 
 Which jobs (exactly one of these, or none):
     (none)                     the most recently submitted finished job, and the most recent finished job submitted
-                               before it with the same ensemble, config, job type and lattice (a finished job is a
-                               perams or gen_perams job whose run log names the manifest of its HDF5 files)
+                               before it with the same ensemble, config, job type and lattice (a finished job is one
+                               whose run log names the manifest of its HDF5 files: it has reached its HDF5 check)
     --jobids OLD NEW           the jobs with these SLURM job ids: OLD is the reference (job A), NEW is checked against
                                it (job B)
     --manifests OLD NEW        the jobs with these manifests (<run dir>/h5_check/<job folder>/manifest.json), for jobs
@@ -129,7 +129,8 @@ def resolve_records(args, run_logs_dir: Path) -> tuple:
         if not record.finished:
             raise job_lookup.JobLookupError(
                 f"the run log {record.run_log} of job {record.jobid} names no existing manifest: the job has not "
-                "reached its end yet, or it is not a perams or gen_perams job"
+                "reached its HDF5 check yet, the check did not run (see the Result block of the run log, e.g. "
+                "quda_laph failed), or the manifest was deleted since"
             )
     return records[0], records[1]
 

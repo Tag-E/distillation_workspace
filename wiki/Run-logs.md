@@ -172,9 +172,8 @@ started, and the path of the run log is printed into the job's `.out` file.
 
 ## How the exit status is recorded
 
-The SLURM script stores the exit status of `srun` and ends with `exit $SRUN_EXIT`. A `perams` or `gen_perams` job,
-which checks its HDF5 files, ends with `exit $JOB_EXIT` instead: quda_laph's exit status if it failed, else the
-check's (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)). This must stay the last statement of the script:
+The SLURM script stores the exit status of `srun`. Every job checks its HDF5 files, and ends with `exit $JOB_EXIT`:
+quda_laph's exit status if it failed, else the check's (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)). This must stay the last statement of the script:
 the trap records whatever exit status the script ends with.
 
 When a job reaches its time limit or is cancelled, SLURM sends it `SIGTERM`, and a `SIGKILL` some time later. A

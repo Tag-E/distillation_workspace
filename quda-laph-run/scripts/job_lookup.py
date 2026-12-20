@@ -117,7 +117,8 @@ def manifest_of_run_log(run_log: Path) -> Path:
     if not found:
         raise JobLookupError(
             f"the run log {run_log} names no manifest (no 'Manifest   :' line of an HDF5 check): the job has not "
-            "reached its end yet, or it is not a perams or gen_perams job"
+            "reached its HDF5 check yet, or the check did not run (see the Result block of the run log, e.g. quda_laph "
+            "failed)"
         )
     return Path(found[-1])
 
@@ -226,8 +227,8 @@ def manifest_identity(manifest: Path) -> Optional[tuple]:
 def default_pair(records: list, run_logs_dir: Path) -> tuple:
     """Return (reference, newer): the two jobs that compare_jobs.py compares when none is named.
 
-    `newer` is the most recently submitted finished job (one whose run log names an existing manifest: a perams or
-    gen_perams job that has reached its HDF5 check). `reference` is the most recent finished job submitted before it
+    `newer` is the most recently submitted finished job (one whose run log names an existing manifest: a job of any
+    type that has reached its HDF5 check). `reference` is the most recent finished job submitted before it
     with the same ensemble, config, job type and lattice (manifest_identity()). With one job per run, these are the
     two most recent jobs; with several, a job is never paired with another config or job type of the same run.
     `records` is list_jobs(run_logs_dir); run_logs_dir is only named in the messages.
@@ -235,7 +236,8 @@ def default_pair(records: list, run_logs_dir: Path) -> tuple:
     finished = [record for record in records if record.finished]
     if not finished:
         raise JobLookupError(
-            f"no finished perams or gen_perams job in {run_logs_dir} (no run log names an existing manifest)"
+            f"no finished job in {run_logs_dir} (no run log names an existing manifest: no job has reached its HDF5 "
+            "check yet)"
         )
     newer = finished[0]
     identity = manifest_identity(newer.manifest)

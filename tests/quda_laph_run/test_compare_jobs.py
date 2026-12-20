@@ -559,6 +559,7 @@ class CommandLineTest(ComparisonTestCase):
         status, _, stderr = self.main("--jobids", "31", "33")
         self.assertEqual(status, compare_jobs.EXIT_ERROR)
         self.assertIn("names no existing manifest", stderr)
+        self.assertIn("the check did not run", stderr)  # every job type has an HDF5 check: no hint about the type
         status, _, stderr = self.main("--jobids", "31", "34")
         self.assertEqual(status, compare_jobs.EXIT_ERROR)
         self.assertIn("no run log of job 34", stderr)

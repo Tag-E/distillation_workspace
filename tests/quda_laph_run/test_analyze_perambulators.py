@@ -488,6 +488,8 @@ class CommandLineTest(TempFolderTest):
         status, _, stderr = self.main("--jobid", "124")
         self.assertEqual(status, ap.EXIT_ERROR)
         self.assertIn("names no manifest", stderr)
+        # Every job type has an HDF5 check (eigvecs too): the hint is about the check, not about the job type.
+        self.assertIn("the job has not reached its HDF5 check yet, or the check did not run", stderr)
 
     def test_a_failed_check_is_exit_status_1(self):
         wrong = SyntheticLattice().perambulator(3)
