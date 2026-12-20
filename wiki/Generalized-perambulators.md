@@ -115,35 +115,14 @@ $`{N_q}`$ is:
 
 ## Which quda_laph builds can run them
 
-**The task exists only on quda_laph branches that add it**: it is not on upstream `develop` or `ccmake_compat`. It
-is on the branch `gen-peramb` of the fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph).
-[Building a private branch that adds tasks](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#building-a-private-branch-that-adds-tasks)
-shows how to build it.
-
-`generate_jobs.py` always checks the installed binary for the task, even when `--variant` is given (which only
-says which XML layout the build uses, not which tasks it has), and refuses `gen_perams` jobs with a rebuild hint
-if the task is not there. It looks for `LAPH_GENER_PERAM`, the first 16 bytes of the task name (see
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#why-only-16-bytes)). The task name is stored in the same way
-as the `LAPH_CHECK_PERAMBULATORS` name that the variant probe finds, so a refusal means the task really is
-missing.
-
-The generated XML has the layout of quda_laph commit `beacecc` and later, where the task also writes the ordinary
-perambulators. An earlier build of the task (commit `49eb768`) aborts on that XML, because of the second
-`<FileListInfo>`. So `generate_jobs.py` also checks for `PerambulatorFile`, the first 16 bytes of the
-`PerambulatorFileListInfo` tag, which only the newer version contains. If that check fails, it refuses with a
-hint to update the checkout and rebuild.
-
-The [momenta of the current](#momenta-of-the-current) need commit `5bec64d` or later. Earlier builds of the task
-ignore `<InsertionMomentumSquaredMax>` and compute zero momentum only, so `generate_jobs.py` also checks for
-`InsertionMomentu`, the first 16 bytes of the tag. Without it, it refuses a task that asks for
-`insertion_momentum_squared_max` > 0, and every `gen_perams` job in production; otherwise it warns and generates the
-jobs (see [the momentum probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-momentum-probe)).
-
-The generated XML also relies on the defaults of commit `5a27c74` (the [full set](#the-full-set-by-default)): it
-has no `<InsertionGammas>` and no insertion times unless the yaml selects them, which earlier builds of the task
-reject. So `generate_jobs.py` checks for `TestingMode` as well, the tag that commit introduced, and refuses a build
-without it in the same way. A build that fails this check has the earlier form of the task, which needs explicit
-lists: rebuild it from the current checkout of the branch.
+**The task exists only on the fork**: the branch `gen-peramb` of
+[Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), the only quda_laph the workspace builds (see
+[Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph)). Every build that
+`generate_jobs.py` accepts, commit `5deb7e3` or later (see
+[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)),
+has everything the generated XML relies on: the ordinary perambulators written by the same task (commit `beacecc`),
+the [full set](#the-full-set-by-default) by default (`5a27c74`), the [momenta of the current](#momenta-of-the-current)
+(`5bec64d`) and the files in HDF5 (`5deb7e3`).
 
 Since commit `305cc6c`, a build of the task contracts the sink and source legs either on the CPU or on the GPU
 (with cuBLAS), as chosen when quda_laph is built: on the GPU by default here, see
@@ -212,8 +191,6 @@ With [`testing_mode: true`](https://github.com/Tag-E/distillation_workspace/wiki
 | `computation_set.insertion_momentum_squared_max` | in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) | `<InsertionMomentumSquaredMax>` | $`{q^2_\mathrm{max}}`$: the [momenta of the current](#momenta-of-the-current), all integer $`{\vec n}`$ with $`{\vec n^2 \le q^2_\mathrm{max}}`$. An integer ≥ 0, allowed in every mode. Left out (only outside production), no tag is written and quda_laph uses 0: zero momentum only. |
 | `computation_set.insertion_gammas` | no | `<InsertionGammas>`, one `<Gamma>` each | The inserted matrices $`{\Gamma}`$ (below). Left out (the default), the 16 matrices of [the full set](#the-full-set-by-default) are used and no tag is written. Other lists need [testing mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#testing-mode). |
 | `computation_set.computations` | yes | one `<Computation>` each | Source and sink times, and optionally insertion times and source eigenvectors (below). |
-
-The options are the same for every build, since the task exists only on branches based on `develop`.
 
 ## Rules
 

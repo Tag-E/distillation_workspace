@@ -84,16 +84,14 @@ def validation_error(config: dict):
     return None
 
 
-def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, write_eigenvalues: bool = True,
-                 production_log=None):  # fmt: skip
-    """The manifest of jobs[index] for config number cfg (the yaml must be valid). `write_eigenvalues`: whether
-    the quda_laph build saves the LapH eigenvalues; `production_log`: the log of production files (build_manifest()'s
-    keywords of the same names)."""
+def manifest_for(config: dict, index: int, cfg: int, run_dir: Path = RUN_DIR, production_log=None):
+    """The manifest of jobs[index] for config number cfg (the yaml must be valid). `production_log`: the log of
+    production files (build_manifest()'s keyword of the same name)."""
     assert validation_error(config) is None, validation_error(config)
     job = config["jobs"][index]
     resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
     return h5_manifest.build_manifest(resolved, schema.resolve_job_dir_name(job, cfg), run_dir,
-                                      write_eigenvalues=write_eigenvalues, production_log=production_log)  # fmt: skip
+                                      production_log=production_log)  # fmt: skip
 
 
 def unchecked_manifest(config: dict, index: int, cfg: int) -> dict:
@@ -203,14 +201,6 @@ class ManifestTest(unittest.TestCase):
         config = load_fixture("full")
         self.assertIsNone(manifest_for(config, 0, 2000))  # checks
         self.assertIsNone(manifest_for(config, 2, 2000))  # merge
-
-    def test_no_eigenvalue_unit_when_the_build_does_not_save_them(self):
-        # generate_jobs.py passes write_eigenvalues=False for a quda_laph build without <LaphEigenvaluesFileName>:
-        # its jobs never write the file, so the manifest must not look for it. Everything else is unchanged.
-        config = load_fixture("production")
-        with_them, without = manifest_for(config, 0, 100), manifest_for(config, 0, 100, write_eigenvalues=False)
-        self.assertNotIn("eigenvalues", [unit["kind"] for unit in without["units"]])
-        self.assertEqual(without["units"], [unit for unit in with_them["units"] if unit["kind"] != "eigenvalues"])
 
     def test_the_production_log_is_named_by_production_manifests_only(self):
         # The check records the HDF5 files of a production job in the log its manifest names (made absolute); every
@@ -511,7 +501,7 @@ class RenderedScriptTest(unittest.TestCase):
                     manifest = h5_manifest.build_manifest(resolved, name, RUN_DIR)
                     job_folder = schema.job_folder_name(name, path_policy.clock_values(GENERATED_AT)["timestamp"])
                     script = render.render_slurm_script(
-                        resolved.job, config["cluster"], name, cfg, "develop", fake,
+                        resolved.job, config["cluster"], name, cfg, fake,
                         repo_paths.quda_laph_exec_path(fake), RUN_DIR, Path("/fake/run.yaml"),
                         job_files=resolved.job_files, run_package_dir=fake / "quda-laph-run", h5_manifest=manifest,
                         job_folder=job_folder,

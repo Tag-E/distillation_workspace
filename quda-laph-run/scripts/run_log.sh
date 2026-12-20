@@ -202,8 +202,12 @@ init_run_log() {
         echo "Dispatched      : $(date -d "@$RUN_LOG_START_EPOCH" '+%Y-%m-%d %H:%M:%S %Z')"
         echo "Node(s)         : ${SLURM_JOB_NODELIST:-$(hostname -f 2>/dev/null || hostname)}"
         echo "Running as      : $(id -un)"
-        echo "quda_laph build : ${RUN_LOG_QUDA_LAPH_VARIANT:-<unset>} (schema variant detected at generation"
-        echo "                  time - perams/gen_perams jobs' input XML depends on this, see repo_paths.py)"
+        # Only the job scripts of workspace commit 5f70b9d and earlier set RUN_LOG_QUDA_LAPH_VARIANT: the schema
+        # variant (develop or ccmake_compat) that their input XML was written for. Jobs still waiting in the queue
+        # keep that line; newer jobs have a single input layout and no such variable.
+        if [[ -n "${RUN_LOG_QUDA_LAPH_VARIANT:-}" ]]; then
+            echo "quda_laph build : $RUN_LOG_QUDA_LAPH_VARIANT (schema variant detected at generation time)"
+        fi
     } >> "$RUN_LOG_FILE"
 
     trap 'finalize_run_log $?' EXIT

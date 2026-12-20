@@ -535,8 +535,7 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
       - a range, clamped as check_srcev_index_range() in perambulator_handler.cc does it: index_min < 0 becomes 0,
         index_max >= n_eigs becomes n_eigs-1 (example.yaml's `index_max: 32` with 32 eigenvectors relies on this),
         and index_max < index_min selects index_min alone. Only index_min >= n_eigs is an error: there is no such
-        eigenvector, and quda_laph aborts ("SourceLaphEigvecIndexMin = ... is not a valid index") - on develop
-        builds, which lack that check, it would read an index that does not exist.
+        eigenvector, and quda_laph aborts ("SourceLaphEigvecIndexMin = ... is not a valid index").
 
     Args:
         entry: the yaml mapping of the computation/check.
@@ -604,7 +603,7 @@ def validate_source_eigvec_entry(
       - checks (selection_required True): one of the two forms is required, as always. The check
         task only reads files, so a subset needs no testing mode.
       - perams (selection_required False): the selection is optional. Without it quda_laph
-        computes all eigenvectors (on every build: develop and ccmake_compat do the same). Whether
+        computes all eigenvectors. Whether
         a given subset is allowed depends on testing mode, which the caller decides from the
         returned set.
 
@@ -1440,7 +1439,7 @@ def _validate_smear_gauge_field(job: dict, where: str, yaml_path: Path) -> None:
     When true, the SMEAR_GAUGE_FIELD task gets the flag <RemoveUnsmearedGaugeField/> (quda_laph commit 3710ed8, ported
     from upstream cd1b5e7), which frees the unsmeared gauge field on the GPU and the host after the smearing; later
     tasks that need it read it again from the gauge configuration. Every quda_laph build the workspace accepts has
-    the flag (scripts/repo_paths.py:writes_hdf5()), so no build is probed for it.
+    the flag (scripts/repo_paths.py:require_supported_build()), so no build is probed for it.
     """
     block = job.get("smear_gauge_field")
     if block is None:

@@ -18,10 +18,13 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 
 - quda_laph is not part of this repository. The build fetches it, or copies a local checkout (`--repo-path`). It is
   never vendored (rule 8).
-- The quda_laph that matters is the user's fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), branch
-  `gen-peramb`: generalized perambulators, saved LapH eigenvalues, momenta of the current, and all output in HDF5
-  (since quda_laph 3710ed8; 5deb7e3 for the generalized perambulators). `generate_jobs.py` refuses every other build.
-  It is built from a local checkout, usually a sibling folder of this one:
+- The only supported quda_laph is the user's fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), branch
+  `gen-peramb`: generalized perambulators, saved LapH eigenvalues, momenta of the current, and all output in HDF5.
+  `quda-laph-build/aux_scripts/versions.sh` pins it: the repository, the branch, the known-good commit (2dee0d7, the
+  default of `--commit`) and the oldest accepted commit, 5deb7e3. `build-quda-laph.sh` refuses an older source and
+  `generate_jobs.py` an older binary, both by the literal `default_ins_times` (`QUDA_LAPH_MIN_VERSION_LITERAL`,
+  `repo_paths.MIN_VERSION_LITERAL`; a test keeps the two equal). During development it is built from a local
+  checkout, usually a sibling folder of this one:
 
   ```bash
   ./quda-laph-build/build-quda-laph.sh --repo-path <quda_laph checkout> --genperamb-contract HOST
@@ -29,12 +32,11 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 
   Without `--genperamb-contract`, the default of `quda-laph-build/aux_scripts/setup_env.sh` applies: CUBLAS, which
   contracts the generalized perambulators on the GPU. The fork has its own CLAUDE.md, whose rules apply when working
-  there.
-- The upstream branches `develop` and `ccmake_compat` of cosmon-collaboration/quda_laph can still be built, but no
-  longer run jobs: they write binary IOMap files, which the workspace converted to HDF5 until workspace commit 6816368
-  (the last commit with `convert_to_h5.py`). What is left of their support is the allow-list in
-  `quda-laph-build/aux_scripts/versions.sh`, the two build layouts and the variant detection. Dropping it is planned
-  (only the fork will stay), and the commit that drops it must name the last commit that still has it.
+  there. A new known-good commit must be pushed to the fork before `--commit known-good` can fetch it.
+- The upstream branches `develop` and `ccmake_compat` of cosmon-collaboration/quda_laph are no longer supported:
+  workspace commit 5f70b9d is the last one with their build layouts, the branch and fork options of the quda_laph
+  build, and the schema-variant detection with its override option; commit 6816368 the last one with `convert_to_h5.py`, which converts
+  their binary IOMap output.
 
 ## Layout
 
@@ -64,8 +66,9 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 
 `generate_jobs.py`, then `run_jobs.py`, then the job on the cluster:
 
-1. `scripts/repo_paths.py` finds the installed binary (`require_quda_laph_built`) and probes it: whether it writes
-   HDF5 (`writes_hdf5`), which variant it is (`detect_schema_variant`), and which tasks and tags it knows.
+1. `scripts/repo_paths.py` finds the installed binary (`require_quda_laph_built`) and probes it: whether it is
+   quda_laph 5deb7e3 or later (`require_supported_build`), and whether its QUDA lacks the exponentiated clover term
+   (`refuses_exponential_clover`).
 2. `scripts/schema.py` loads and validates the yaml (`validate_config`), checking every rule quda_laph would
    enforce before anything is written.
 3. `scripts/path_policy.py` fills in the placeholders of every path (`resolve_job`, `PLACEHOLDERS`,
@@ -94,8 +97,8 @@ workspace re-implements these in bash and Python, from reading the C++:
 
 | What | Where |
 | --- | --- |
-| the build: the CMake layout (chosen by the branch name, `develop` or `ccmake_compat`), the patch of `set(CMAKE_CXX_STANDARD 17)` to 20 (upstream only: `gen-peramb` sets 20 itself since quda_laph 5abd064), the `GENPERAMB_CONTRACT` option (found with grep), `HAVE_CLOVER_EXPONENTIAL` read from `CMakeCache.txt` into the build log, the manual install of `ccmake_compat` | `quda-laph-build/build-quda-laph.sh` |
-| the binary: its HDF5 output (`n_missing_records`, `default_ins_times`), its variant, tasks and tags, recognised by the first 16 bytes of literal strings (`LAPH_CHECK_PERAMBULATORS`, `PrintCoefficients`, `LaphEigenvaluesFileName`, `InsertionMomentumSquaredMax`, …), and a build without the exponentiated clover term by a piece of its error message (`needs a QUDA with the exponentiated clover term`) | `scripts/repo_paths.py` |
+| the build: the CMake project `source/CMakeLists.txt`, which must contain `set(CMAKE_CXX_STANDARD 20)` (since quda_laph 5abd064) and the `GENPERAMB_CONTRACT` option (since 305cc6c), both found with grep; the minimum version, the literal `default_ins_times` (5deb7e3) somewhere in `source/`; `HAVE_CLOVER_EXPONENTIAL` read from `CMakeCache.txt` into the build log | `quda-laph-build/build-quda-laph.sh`, `quda-laph-build/aux_scripts/versions.sh` |
+| the binary: the minimum version, recognised by the first 16 bytes of the literal `default_ins_times`, and a build without the exponentiated clover term by a piece of its error message (`needs a QUDA with the exponentiated clover term`) | `scripts/repo_paths.py` |
 | the input: the tasks and tags of each job type, defaults and range checks, the Dirac-matrix indices (`DEFAULT_INSERTION_GAMMAS`), the momenta of the current, floats with 12 significant digits like quda_laph's `precision(12)` | `scripts/schema.py`, `jinja_templates/`, `scripts/render.py`, `scripts/h5_manifest.py` |
 | the log: the lines of quda_laph and QUDA that the comparison reads (the printed eigenvalues, `GCR: Convergence`, `TRLM`, the mean plaquettes, the task times, the tune-cache saves) | `scripts/comparison/logs.py` |
 | the output: the names of the HDF5 files (`LaphH5Layout::fileName`: `{tsrc}`/`{tsnk}` replaced or `_tsrc<t>` appended, `.h5` appended), which files each job writes, their data sets, shapes, attributes and layout versions (`LaphH5Layout::layoutVersion`), which jobs may share a file (one set of insertion times and Dirac matrices per generalized pair) | `scripts/path_policy.py`, `scripts/h5_manifest.py`, `scripts/h5_check.py`, `scripts/schema.py` |
@@ -284,11 +287,11 @@ this file too:
    - Leave internal review or ticket IDs out of code and messages: describe the change instead.
    - Grep the diff for all of the above before handing a change over.
 8. **Things not to do** (decisions of the user):
-   - adding support for new upstream quda_laph branches or variants;
+   - adding support for upstream quda_laph branches or other forks: only `gen-peramb` of Tag-E/quda_laph is built;
    - removing the `checks` and `merge` job types;
    - vendoring quda_laph as a submodule, a subtree or a copy: it is fetched at build time;
-   - deleting the code of the upstream variants without naming, in the commit message and on the wiki, the last
-     commit that has it;
+   - deleting the support of a feature, a job type or a build without naming, in the commit message and on the
+     wiki, the last commit that has it;
    - proposing versions, tags or releases, unless asked: they are deferred.
 9. **Keep everything in step, in the same commit**:
    - the wiki pages and the README;

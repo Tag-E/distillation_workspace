@@ -45,6 +45,7 @@
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -134,7 +135,6 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_p
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -185,6 +185,11 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
    "required": true
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
+   "required": false
   },
   {
    "kind": "perambulators",
@@ -409,6 +414,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0100/submit_job.sh
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -508,7 +514,6 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -559,6 +564,11 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5",
    "required": true
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5",
+   "required": false
   },
   {
    "kind": "perambulators",
@@ -810,6 +820,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/gen_perams_cfg0100/submit_job.sh
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -899,7 +910,6 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_p
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -950,6 +960,11 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5",
    "required": true
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5",
+   "required": false
   },
   {
    "kind": "perambulators",
@@ -1174,6 +1189,7 @@ Submitted via : /fake/repo/quda-laph-run/jobs/perams_cfg0104/submit_job.sh
       <NumberLaphEigvecs>16</NumberLaphEigvecs>
     </QuarkLaphSmearingInfo>
     <SmearedQuarkFileStub>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5</SmearedQuarkFileStub>
+    <LaphEigenvaluesFileName>/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5</LaphEigenvaluesFileName>
     <LaphEigenSolverInfo>
       <ResidualTolerance>1.0e-12</ResidualTolerance>
       <MaxIterations>200</MaxIterations>
@@ -1273,7 +1289,6 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="ccmake_compat"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1324,6 +1339,11 @@ cat > "$H5_WORK_DIR/manifest.json" <<'END_OF_H5_MANIFEST'
    "kind": "eigenvectors",
    "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvectors/cfg104/eigenvector_ensA653_cfg104.h5",
    "required": true
+  },
+  {
+   "kind": "eigenvalues",
+   "output": "/p/scratch/testproj/doe1/production/h5_data/A653/eigenvalues/cfg104/eigenvalue_ensA653_cfg104.h5",
+   "required": false
   },
   {
    "kind": "perambulators",

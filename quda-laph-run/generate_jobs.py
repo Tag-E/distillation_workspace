@@ -13,12 +13,10 @@ pyyaml and jinja2 into a cached, isolated environment for you, so no venv/pip st
 install fyn itself once with `python3 -m pip install --user fyn`):
     fyn run generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                               [--cfg N | --cfg-range MIN MAX STEP]
-                              [--variant develop|ccmake_compat]
 
 Usage (plain python3, if pyyaml and jinja2 are already importable):
     ./generate_jobs.py [--yaml run_details/my_run.yaml] [--overwrite] [--dry-run]
                         [--cfg N | --cfg-range MIN MAX STEP]
-                        [--variant develop|ccmake_compat]
 
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
@@ -27,9 +25,9 @@ template) pair it writes 3 files, each rendered from a Jinja template in jinja_t
 scripts/render.py): the quda_laph input XML, the SLURM job script, and a submit script that makes
 the shared run directory (paths.output_dir/cfg<NNNN>), submits the job script from there and
 starts the job's run log. The jobs are automatically pointed at this repo's own quda-laph-build
-install and adapted to whichever quda_laph branch is built (detected by probing the installed
-binary; pass --variant to assert it yourself if a private fork's binary doesn't match either
-known signature - see wiki/Build-variant-detection.md). Use run_jobs.py to submit an entire batch
+install, which must be quda_laph commit 5deb7e3 or later of the fork https://github.com/Tag-E/quda_laph
+(probed from the installed binary; an older build is refused - see
+wiki/Build-variant-detection.md#the-minimum-version). Use run_jobs.py to submit an entire batch
 at once.
 
 Each file is written ONCE, where the yaml's paths.input_xml_file, paths.slurm_job_file and
@@ -59,24 +57,17 @@ The perambulator tasks compute the full set unless the yaml's top-level testing_
 wiki/The-run_details-yaml.md#testing-mode.
 
 The SMEAR_QUARK_FIELD task of every perams and gen_perams job also saves the LapH eigenvalues into the job's
-laph_eigenvalues_file_name (by default the production-layout path), if the installed quda_laph can (commit 54bb727 or
-later, probed from the binary). An older build gets a warning and jobs without it; in production it is refused - see
-wiki/Build-variant-detection.md#the-eigenvalue-probe.
+laph_eigenvalues_file_name (by default the production-layout path).
 
 The gen_perams tasks project the generalized perambulators onto the momenta of the inserted current, all n with
-n^2 <= insertion_momentum_squared_max (required in production), if the installed quda_laph can (commit 5bec64d or
-later, probed from the binary). The script prints q^2max and the number of momenta; an older build is refused for a
-task with q^2max > 0 and in production, and otherwise gets a warning - see
-wiki/Build-variant-detection.md#the-momentum-probe.
+n^2 <= insertion_momentum_squared_max (required in production); the script prints q^2max and the number of momenta.
 
 An action with exponential_clover: true needs a quda_laph built against a QUDA with the exponentiated clover term.
 A build against one without it (quda_laph commit 94c6c4f or later, e.g. with upstream QUDA, probed from the binary)
 would stop every perams and gen_perams job at the start of its perambulator task, so such jobs are refused - see
 wiki/Build-variant-detection.md#the-exponential-clover-probe.
 
-Jobs need a quda_laph that writes its output in HDF5 (commit 3710ed8 or later of the fork, 5deb7e3 or later for
-gen_perams jobs, probed from the binary); a build that writes binary files is refused - see
-wiki/Build-variant-detection.md#hdf5-output. quda_laph writes the HDF5 files where the yaml says: the smeared gauge
+quda_laph writes the HDF5 files where the yaml says: the smeared gauge
 field, the eigenvectors, the eigenvalues, one perambulator file per source time and one generalized-perambulator file
 per (source, sink) pair, named after the stubs of the yaml (scripts/path_policy.py:h5_file_name()). The SLURM script
 of every perams and gen_perams job ends by checking those files (that each exists, has the expected layout, and is
@@ -114,9 +105,8 @@ HERE = Path(__file__).resolve().parent
 def parse_args():
     """Return the options of the command line (sys.argv[1:]) as an argparse.Namespace.
 
-    Each option has its default when not given: args.yaml, args.cfg, args.cfg_range and args.variant are None
-    (main() then uses the only yaml of run_details/, the yaml's own config numbers, and the schema variant detected
-    from the installed quda_laph), args.overwrite and args.dry_run False. A bad option makes argparse print the
+    Each option has its default when not given: args.yaml, args.cfg and args.cfg_range are None (main() then uses
+    the only yaml of run_details/ and the yaml's own config numbers), args.overwrite and args.dry_run False. A bad option makes argparse print the
     usage and exit with status 2.
     """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -142,19 +132,6 @@ def parse_args():
         default=None,
         metavar=("MIN", "MAX", "STEP"),
         help="override paths.cfg/cfg_range with range(MIN, MAX, STEP) - MAX is exclusive",
-    )
-    p.add_argument(
-        "--variant",
-        choices=["develop", "ccmake_compat"],
-        default=None,
-        help=(
-            "assert the quda_laph schema variant instead of auto-detecting it from the "
-            "installed binary - use this if a private fork's binary doesn't match either "
-            "known signature exactly (e.g. local patches that touch one of the probed tags "
-            "without changing which tasks are registered). Bypasses the safety check the "
-            "auto-detection provides, so you're responsible for confirming this matches your "
-            "build's actual task registration and XML tag placement."
-        ),
     )
     return p.parse_args()
 
@@ -228,109 +205,26 @@ def warn_if_other_user(config: dict) -> None:
         )
 
 
-def eigenvalue_support(config: dict, yaml_path: Path, quda_exec: Path) -> bool:
-    """Decide whether the jobs write the LapH eigenvalues (<LaphEigenvaluesFileName>); return True if they do.
+def print_momenta(config: dict) -> None:
+    """Print the momenta of the current that the gen_perams tasks ask for, if the yaml has any gen_perams job.
 
-    Since quda_laph commit 54bb727, the SMEAR_QUARK_FIELD task of perams and gen_perams jobs writes the eigenvalues of
-    the Laplacian into one file, the job's laph_eigenvalues_file_name (its production-layout default when the key is
-    left out), which the job's HDF5 check then looks at too. Older builds - and both upstream branches - ignore the
-    tag without a word and never write the file. (Every build that require_task_supported() accepts writes HDF5, and
-    is newer than 54bb727, so the refusal and the warning below only concern builds that are refused anyway; they go
-    with the support of the upstream branches.) So the installed binary is probed (repo_paths.
-    supports_laph_eigenvalues(), whatever --variant says), and:
-      - no perams or gen_perams job in the yaml: nothing writes eigenvalues; False, without a message;
-      - the build reads the tag: a line saying so; True (the tag goes into the XML, a unit into the manifest);
-      - it does not, with paths.production true: refused (exit), since every production data set must have its
-        eigenvalues, just as it must have its HDF5 files;
-      - it does not, otherwise: a warning on stderr; False, so the tag and the eigenvalue HDF5 unit are left out and
-        everything else works as with that build before.
+    LAPH_GENER_PERAMBULATORS projects the generalized perambulators onto the momenta of the inserted current: all
+    integer n with n^2 <= q^2max, the task's insertion_momentum_squared_max (<InsertionMomentumSquaredMax>, 0 when
+    left out; quda_laph commit 5bec64d, older than every accepted build). One line with q^2max and the number of
+    momenta N_q of each distinct value: the files of the generalized perambulators grow by N_q.
     """
-    if not any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
-        return False
-    if repo_paths.supports_laph_eigenvalues(quda_exec):
-        print("LapH eigenvalues: saved by the perams/gen_perams jobs (this quda_laph build reads "
-              "<LaphEigenvaluesFileName>)")  # fmt: skip
-        return True
-    if config["paths"]["production"]:
-        schema._fail(
-            yaml_path,
-            "paths.production is true, but this quda_laph build cannot save the LapH eigenvalues "
-            f"(<LaphEigenvaluesFileName> is not in {quda_exec}): production jobs must save them. Rebuild quda_laph "
-            "from commit 54bb727 or later of the gen-peramb branch of https://github.com/Tag-E/quda_laph - see "
-            "wiki/Build-variant-detection.md#the-eigenvalue-probe",
-        )
-    print(
-        "Warning: this quda_laph build cannot save the LapH eigenvalues (no <LaphEigenvaluesFileName>; quda_laph "
-        "commit 54bb727 or later needed) - the jobs are generated without it, and their HDF5 check expects no "
-        "eigenvalue file.",
-        file=sys.stderr,
-    )
-    return False
-
-
-def momentum_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
-    """Check that the installed quda_laph computes the momenta the gen_perams tasks ask for; print them.
-
-    Since quda_laph commit 5bec64d, LAPH_GENER_PERAMBULATORS projects the generalized perambulators onto the momenta
-    of the inserted current: all integer n with n^2 <= q^2max, the task's insertion_momentum_squared_max
-    (<InsertionMomentumSquaredMax>, 0 when left out). Older builds of the task ignore the tag without a word and
-    compute zero momentum only. So the installed binary is probed (repo_paths.supports_insertion_momenta(), whatever
-    --variant says), and:
-      - no gen_perams job in the yaml: nothing to check, no message;
-      - the build reads the tag: one line with q^2max and the number of momenta N_q of the tasks (the files grow by
-        N_q);
-      - it does not, with paths.production true: refused (exit) - production requires the key (scripts/schema.py),
-        and its files must carry the momenta in their header;
-      - it does not, and a task asks for q^2max > 0: refused, since the build would silently write zero momentum only
-        (and the job's HDF5 check would then find files with other shapes);
-      - it does not, otherwise: a warning on stderr; the jobs compute zero momentum only, as asked (a tag with 0 is
-        ignored by such a build, with the same result).
-    Called after repo_paths.require_task_supported(), so a build without the task at all is refused by that first,
-    with the clearer message.
-    """
-    gen_tasks = [
-        (f"jobs[{index}].gen_perambulator_tasks[{j}]", task)
-        for index, job in enumerate(config["jobs"])
+    values = sorted({
+        schema.insertion_momentum_squared_max(task["computation_set"])
+        for job in config["jobs"]
         if job["type"] == "gen_perams"
-        for j, task in enumerate(job["gen_perambulator_tasks"])
-    ]
-    if not gen_tasks:
+        for task in job["gen_perambulator_tasks"]
+    })  # fmt: skip
+    if not values:
         return
-    # q^2max of each task (0 when left out, see schema.insertion_momentum_squared_max()).
-    values = [(where, schema.insertion_momentum_squared_max(task["computation_set"])) for where, task in gen_tasks]
-    if repo_paths.supports_insertion_momenta(quda_exec):
-        # One entry per distinct value, e.g. "q^2max = 6 (81 momenta)": the files grow by the number of momenta.
-        summary = ", ".join(
-            f"q^2max = {value} ({len(h5_manifest.insertion_momentum_list(value))} momenta)"
-            for value in sorted({value for _, value in values})
-        )
-        print(f"Momenta of the current (gen_perams): {summary} (this quda_laph build reads "
-              "<InsertionMomentumSquaredMax>)")  # fmt: skip
-        return
-    hint = (
-        f"(<InsertionMomentumSquaredMax> is not in {quda_exec}). Rebuild quda_laph from commit 5bec64d or later of "
-        "the gen-peramb branch of https://github.com/Tag-E/quda_laph - see "
-        "wiki/Build-variant-detection.md#the-momentum-probe"
-    )
-    if config["paths"]["production"]:
-        schema._fail(
-            yaml_path,
-            "paths.production is true, but this quda_laph build cannot project the generalized perambulators onto "
-            f"the momenta of the current {hint}",
-        )
-    for where, value in values:
-        if value > 0:
-            schema._fail(
-                yaml_path,
-                f"{where}.computation_set.insertion_momentum_squared_max is {value}, but this quda_laph build ignores "
-                f"it and would compute zero momentum only {hint}",
-            )
-    print(
-        "Warning: this quda_laph build cannot project the generalized perambulators onto momenta (no "
-        "<InsertionMomentumSquaredMax>; quda_laph commit 5bec64d or later needed) - the gen_perams jobs compute zero "
-        "momentum only, as their yaml asks.",
-        file=sys.stderr,
-    )
+    # One entry per distinct value, e.g. "q^2max = 6 (81 momenta)".
+    summary = ", ".join(f"q^2max = {value} ({len(h5_manifest.insertion_momentum_list(value))} momenta)"
+                        for value in values)  # fmt: skip
+    print(f"Momenta of the current (gen_perams): {summary}")
 
 
 def exponential_clover_support(config: dict, yaml_path: Path, quda_exec: Path) -> None:
@@ -341,8 +235,7 @@ def exponential_clover_support(config: dict, yaml_path: Path, quda_exec: Path) -
     the term has that field, and upstream QUDA - what build-quda.sh builds by default - does not. Since quda_laph commit
     94c6c4f, quda_laph builds against such a QUDA too, and then stops every perambulator task (perams, gen_perams)
     whose action asks for the term, when the task sets up its solver: after the job's wait in the queue and its
-    smearing tasks. So the installed binary is probed (repo_paths.refuses_exponential_clover(), whatever --variant
-    says), and:
+    smearing tasks. So the installed binary is probed (repo_paths.refuses_exponential_clover()), and:
       - exponential_clover false or left out, or no perams or gen_perams job in the yaml: nothing to check, no
         message (checks and merge jobs only read the headers of existing files, which such a build still can);
       - the build has the term (or is older than 94c6c4f, see repo_paths.EXPONENTIAL_CLOVER_REFUSAL): one line
@@ -400,8 +293,8 @@ class GeneratedFile:
     link_name: str
 
 
-def render_job_files(resolved, name, job_folder, variant, repo_root, quda_exec, run_dir, yaml_path, generated_at,
-                     manifest, write_eigenvalues) -> list:  # fmt: skip
+def render_job_files(resolved, name, job_folder, repo_root, quda_exec, run_dir, yaml_path, generated_at,
+                     manifest) -> list:  # fmt: skip
     """Render the 3 files of one job and return them as GeneratedFile objects, without writing anything.
 
     `resolved` is path_policy.resolve_job()'s result for this job: every file is rendered from its filled-in config
@@ -411,18 +304,16 @@ def render_job_files(resolved, name, job_folder, variant, repo_root, quda_exec, 
     header and in the work directory of its HDF5 check. The submit script creates the relative folders inside
     the run directory `run_dir`. `generated_at` is recorded in the run log. `manifest` is the manifest of the job's
     HDF5 files (h5_manifest.build_manifest()), or None: with one, the SLURM script checks those files after
-    quda_laph. `write_eigenvalues` is eigenvalue_support()'s answer: whether the input XML asks quda_laph to
-    save the LapH eigenvalues (the manifest was built with the same value).
+    quda_laph.
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
     job_files = resolved.job_files
     return [
         # The quda_laph input XML (jinja_templates/input_file.xml.jinja). The template picks the tasks from the
-        # job's type and adapts tag placement to the build's variant; render_input_xml() also prints any warning
-        # about options this build ignores.
+        # job's type.
         GeneratedFile(
             path=Path(job_files["input_xml_file"]),
-            text=render.render_input_xml(config, job, cfg, variant, write_eigenvalues=write_eigenvalues),
+            text=render.render_input_xml(config, job, cfg),
             executable=False,
             link_name=schema.xml_filename(job, cfg),
         ),
@@ -435,7 +326,6 @@ def render_job_files(resolved, name, job_folder, variant, repo_root, quda_exec, 
                 config["cluster"],
                 name,
                 cfg,
-                variant,
                 repo_root,
                 quda_exec,
                 run_dir,
@@ -569,7 +459,7 @@ def complete_devel_data(plan) -> None:
 def main():
     """Generate the input XML, the SLURM job script and the submit script of every job of the yaml, for every config.
 
-    In order: find the installed quda_laph and its schema variant; load and validate the yaml; fill in the paths of
+    In order: find the installed quda_laph and check its version; load and validate the yaml; fill in the paths of
     every (config number, job) pair, with one generation time for the whole batch; build the HDF5 manifests; check
     everything that can be checked before writing (the build supports each job type, no two jobs share a job file,
     the gauge configurations exist, existing files may be overwritten; a warning for HDF5 files that two jobs
@@ -587,14 +477,10 @@ def main():
 
     repo_root = repo_paths.find_repo_root()
     quda_exec = repo_paths.require_quda_laph_built(repo_root)
-    if args.variant:
-        variant = args.variant
-        print(f"Using quda_laph schema variant override: {variant} (--variant, auto-detection skipped)")
-    else:
-        variant = repo_paths.detect_schema_variant(quda_exec)
-        note = "" if variant == "develop" else " (checks/merge jobs not available on this build)"
-        print(f"Detected quda_laph build: {variant}{note}")
-    print(f"Using quda_laph executable: {quda_exec}")
+    # Every job needs quda_laph commit 5deb7e3 or later of the fork: an older build (or an upstream one) is refused
+    # here, before the yaml is even read, since it could run none of the jobs.
+    repo_paths.require_supported_build(quda_exec)
+    print(f"Using quda_laph executable: {quda_exec} ({repo_paths.MIN_QUDA_LAPH_COMMIT} or later)")
 
     yaml_path = schema.resolve_yaml_path(args.yaml, HERE / "run_details")
     config = schema.load_yaml(yaml_path)
@@ -614,17 +500,11 @@ def main():
     print(f"Testing mode: {'on' if testing else 'off'}")
     if testing:
         warn_testing_mode()
-    # Whether the build supports a job depends only on the job's type, not on the config number, so each distinct
-    # type is checked once, in template order (dict.fromkeys de-duplicates while keeping the order). It comes first
-    # among the probes, so that a build that writes binary files, which can run none of the jobs, gets that message
-    # (repo_paths.writes_hdf5()) rather than one of the probes below.
-    for job_type in dict.fromkeys(job["type"] for job in config["jobs"]):
-        repo_paths.require_task_supported(variant, job_type, quda_exec)
     # Whether some job's HDF5 files are checked at its end (perams and gen_perams jobs).
     checking = any(job["type"] in path_policy.H5_CHECKED_JOB_TYPES for job in config["jobs"])
-    # Whether the jobs save the LapH eigenvalues: only with a quda_laph build that reads <LaphEigenvaluesFileName>
-    # (refused in production without one). The same answer goes into every input XML and every manifest below.
-    write_eigenvalues = eigenvalue_support(config, yaml_path, quda_exec)
+    if any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
+        print("LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task (<LaphEigenvaluesFileName>)")
+    print_momenta(config)
     warn_if_other_user(config)
 
     job_templates = config["jobs"]
@@ -657,8 +537,7 @@ def main():
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
         try:
             manifests[name] = h5_manifest.build_manifest(
-                resolved_job, name, run_dir.resolve(), write_eigenvalues=write_eigenvalues,
-                production_log=str(production_log),
+                resolved_job, name, run_dir.resolve(), production_log=str(production_log)
             )  # fmt: skip
         except h5_manifest.H5ManifestError as err:
             schema._fail(yaml_path, f"{err} - see wiki/HDF5-files.md")
@@ -669,12 +548,8 @@ def main():
         if config["paths"]["production"]:
             print(f"Production record: every job whose HDF5 files are in order records them in {production_log}")
 
-    # Pre-flight: capability checks, inputs, overwrite confirmations - before writing anything. (The build's support
-    # of each job type was checked above, before the eigenvalue probe.)
-    # The momenta of the generalized perambulators (quda_laph commit 5bec64d): refused if the build cannot compute
-    # what the yaml asks for, and in production without such a build. After the task checks above, so that a build
-    # without LAPH_GENER_PERAMBULATORS at all gets that message instead.
-    momentum_support(config, yaml_path, quda_exec)
+    # Pre-flight: capability checks, inputs, overwrite confirmations - before writing anything. (The build's version
+    # was checked above, before the yaml was read.)
     # The exponentiated clover term (quda_laph commit 94c6c4f): refused for a build against a QUDA without it, whose
     # perambulator tasks would stop at their start.
     exponential_clover_support(config, yaml_path, quda_exec)
@@ -751,8 +626,8 @@ def main():
         # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
         # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
-        files = render_job_files(resolved_job, name, job_folders[name], variant, repo_root, quda_exec, run_dir,
-                                 yaml_path, generated_at, manifests[name], write_eigenvalues)  # fmt: skip
+        files = render_job_files(resolved_job, name, job_folders[name], repo_root, quda_exec, run_dir, yaml_path,
+                                 generated_at, manifests[name])  # fmt: skip
         rendered.append((name, jobs_root / job_folders[name], files))
 
     # The folders the jobs write into: paths.output_dir, the folders of the job files, and those of the absolute

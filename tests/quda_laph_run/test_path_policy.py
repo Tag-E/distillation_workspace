@@ -79,6 +79,14 @@ YAML_PATH = Path("test.yaml")
 # The fixed moment of "generation": {date} = 20260101, {timestamp} = 20260101_123045.
 GENERATED_AT = datetime(2026, 1, 1, 12, 30, 45)
 
+# The byte strings of the fake quda_laph binary of the end-to-end tests, as an optimized build holds them (see
+# tests/quda_laph_run/test_repo_paths.py): a current build has the task of gen_perams jobs, the attribute of its HDF5
+# files (n_missing_records) and the literal of the minimum version 5deb7e3 (default_ins_times, 16 bytes of it).
+FAKE_CURRENT_BUILD = (b"LAPH_GENER_PERAM", b"n_missing_record", b"default_ins_time")
+# The piece of the error message that only a build against a QUDA without the exponentiated clover term holds
+# (repo_paths.EXPONENTIAL_CLOVER_REFUSAL).
+FAKE_EXPONENTIAL_CLOVER_REFUSAL = b"<ExponentialClover> needs a QUDA with the exponentiated clover term (the field"
+
 # The yaml locations of some paths of the fixtures, used by several tests.
 # full.yaml's jobs: [0] checks, [1] perams, [2] merge, [3] gen_perams.
 FULL_PERAMS_EIGVECS = ("jobs", 1, "smeared_quark_file_stub")
@@ -983,19 +991,23 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         return config
 
     def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: Optional[str] = None,
-                 eigenvalues: bool = True, momenta: bool = True, exp_clover_refused: bool = False,
+                 build: tuple = FAKE_CURRENT_BUILD, exp_clover_refused: bool = False,
                  generated_at: datetime = GENERATED_AT):  # fmt: skip
         """Run generate_jobs.main(); return (stdout, stderr, exit status or None).
 
         `answer` is what the overwrite question gets typed in (None: the question must not be asked).
-        `eigenvalues` and `momenta` are what the probes of the (mocked) quda_laph build answer: whether it reads
-        <LaphEigenvaluesFileName> (repo_paths.supports_laph_eigenvalues()) and <InsertionMomentumSquaredMax>
-        (repo_paths.supports_insertion_momenta()); `exp_clover_refused` whether it was built against a QUDA without the
-        exponentiated clover term (repo_paths.refuses_exponential_clover()). `generated_at` is the moment the script
-        believes it was started (datetime.now() is mocked): it fills {date} and {timestamp}, and so names the job files
-        and folders.
+        The installed quda_laph is a fake binary in the temporary folder, holding the byte strings `build` (by default
+        those of a current build, see FAKE_CURRENT_BUILD), so that the real probes of scripts/repo_paths.py run on it:
+        require_supported_build() and refuses_exponential_clover(). With `exp_clover_refused` it also holds the error
+        message of a build against a QUDA without the exponentiated clover term. `generated_at` is the moment the
+        script believes it was started (datetime.now() is mocked): it fills {date} and {timestamp}, and so names the
+        job files and folders.
         """
-        quda_exec = Path("/fake/repo/quda-laph-build/install/quda_laph/bin/quda_laph")
+        quda_exec = self.tmp / "install" / "quda_laph"
+        quda_exec.parent.mkdir(exist_ok=True)
+        pieces = list(build) + ([FAKE_EXPONENTIAL_CLOVER_REFUSAL] if exp_clover_refused else [])
+        # NUL bytes between the pieces, like the separators between string literals in a real binary.
+        quda_exec.write_bytes(b"\x7fELF\x00" + b"\x00".join(pieces) + b"\x00")
         argv = ["generate_jobs.py", "--yaml", str(yaml_path), *options]
         stdout, stderr = io.StringIO(), io.StringIO()
         status = None
@@ -1009,12 +1021,6 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         with mock.patch.object(generate_jobs, "HERE", self.tmp), \
                 mock.patch.object(generate_jobs.repo_paths, "find_repo_root", return_value=Path("/fake/repo")), \
                 mock.patch.object(generate_jobs.repo_paths, "require_quda_laph_built", return_value=quda_exec), \
-                mock.patch.object(generate_jobs.repo_paths, "detect_schema_variant", return_value="develop"), \
-                mock.patch.object(generate_jobs.repo_paths, "require_task_supported", return_value=None), \
-                mock.patch.object(generate_jobs.repo_paths, "supports_laph_eigenvalues", return_value=eigenvalues), \
-                mock.patch.object(generate_jobs.repo_paths, "supports_insertion_momenta", return_value=momenta), \
-                mock.patch.object(generate_jobs.repo_paths, "refuses_exponential_clover",
-                                  return_value=exp_clover_refused), \
                 mock.patch.object(generate_jobs, "datetime") as fake_datetime, \
                 mock.patch("getpass.getuser", return_value=login), \
                 mock.patch("builtins.input", side_effect=fake_input), \
@@ -1108,7 +1114,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # The build reads <LaphEigenvaluesFileName> (the probe is mocked to say so): the tag is there.
         self.assertIn(f"<LaphEigenvaluesFileName>{self.home}/eigvals/2000/eigenvalues</LaphEigenvaluesFileName>",
                       xml_text)  # fmt: skip
-        self.assertIn("LapH eigenvalues: saved by the perams/gen_perams jobs", stdout)
+        self.assertIn("LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task", stdout)
         self.assertIn(f"<FileNameStub>{self.home}/perambs/2000/perambs_20260101_123045</FileNameStub>", xml_text)
         self.assertNotIn("{", xml_text)
         # quda_laph names its HDF5 files after the stub alone: no file numbers (full.yaml has none anyway).
@@ -1520,31 +1526,20 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"homefolder": layout_home}):
             return self.run_main(self.write_yaml(config), **probes)
 
-    def test_production_refuses_a_build_without_eigenvalues(self):
-        # A quda_laph build that cannot write the LapH eigenvalues: refused before anything is written.
-        stdout, stderr, status = self.run_production(eigenvalues=False)
-        self.assertEqual(status, 1)
-        self.assertIn("paths.production is true, but this quda_laph build cannot save the LapH eigenvalues", stderr)
-        self.assertIn("commit 54bb727", stderr)
-        self.assertFalse((self.tmp / "scratch").exists())  # nothing was created
-        self.assertFalse((self.tmp / "jobs").exists())
-
-    def test_production_refuses_a_build_without_momenta(self):
-        # A quda_laph build from before commit 5bec64d cannot project the generalized perambulators onto the momenta
-        # of the current, which production requires (insertion_momentum_squared_max): refused before anything is
-        # written - even for a value of 0, so that production files always carry the momenta in their header.
-        stdout, stderr, status = self.run_production(momenta=False)
-        self.assertEqual(status, 1)
-        self.assertIn("paths.production is true, but this quda_laph build cannot project the generalized "
-                      "perambulators onto the momenta of the current", stderr)  # fmt: skip
-        self.assertIn("commit 5bec64d", stderr)
-        self.assertIn("wiki/Build-variant-detection.md#the-momentum-probe", stderr)
-        self.assertFalse((self.tmp / "scratch").exists())
-        self.assertFalse((self.tmp / "jobs").exists())
+    def test_an_older_build_is_refused_before_anything(self):
+        # quda_laph 3710ed8 (HDF5 output, but binary generalized perambulators) and an upstream develop build: refused
+        # before the yaml is read further, for every job (scripts/repo_paths.py:require_supported_build()).
+        for build in ((b"LAPH_GENER_PERAM", b"n_missing_record"), (b"LAPH_CHECK_PERAM", b"PrintCoefficient")):
+            with self.subTest(build=build):
+                stdout, stderr, status = self.run_main(self.write_yaml(self.config()), build=build)
+                self.assertEqual(status, 1)
+                self.assertIn("This quda_laph build is older than commit 5deb7e3", stderr)
+                self.assertFalse((self.tmp / "jobs").exists())
+                self.assertFalse(self.home.exists())
 
     def test_momenta_are_printed_and_written(self):
-        # A build that reads <InsertionMomentumSquaredMax>: one line with q^2max and the number of momenta, and the
-        # tag in the input XML of the gen_perams job (full.yaml asks for q^2max 3: 27 momenta).
+        # One line with q^2max and the number of momenta, and the tag in the input XML of the gen_perams job (full.yaml
+        # asks for q^2max 3: 27 momenta).
         stdout, stderr, status = self.run_main(self.write_yaml(self.config()))
         self.assertIsNone(status, stderr)
         self.assertIn("Momenta of the current (gen_perams): q^2max = 3 (27 momenta)", stdout)
@@ -1553,49 +1548,17 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         script = default_job_file(self.home, "slurm_job", 2000, "gen_perams").read_text()
         self.assertIn('"max_momentum_squared": 3', script)  # in the manifest of the HDF5 conversion
 
-    def test_a_build_without_momenta_is_refused_for_momenta(self):
-        # Outside production, a build from before 5bec64d would silently compute zero momentum only, although the
-        # yaml asks for q^2max 3: refused, before anything is written.
-        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), momenta=False)
-        self.assertEqual(status, 1)
-        self.assertIn("jobs[3].gen_perambulator_tasks[0].computation_set.insertion_momentum_squared_max is 3, but "
-                      "this quda_laph build ignores it and would compute zero momentum only", stderr)  # fmt: skip
-        self.assertIn("commit 5bec64d", stderr)
-        self.assertFalse((self.tmp / "jobs").exists())
-        self.assertFalse((self.home / "input_xml").exists())
-
-    def test_a_build_without_momenta_gets_zero_momentum_jobs(self):
-        # ... but at zero momentum (the key 0, or left out) such a build computes what the yaml asks for: a warning,
-        # and the jobs. A tag with 0 is harmless for it (it ignores the tag, and 0 is the default anyway).
-        for value in (0, None):
-            with self.subTest(value=value):
-                config = self.config()
-                computation_set = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]
-                if value is None:
-                    del computation_set["insertion_momentum_squared_max"]
-                else:
-                    computation_set["insertion_momentum_squared_max"] = value
-                stdout, stderr, status = self.run_main(self.write_yaml(config), "--overwrite", momenta=False)
-                self.assertIsNone(status, stderr)
-                self.assertIn("Warning: this quda_laph build cannot project the generalized perambulators onto "
-                              "momenta", stderr)  # fmt: skip
-                self.assertNotIn("Momenta of the current", stdout)
-
-    def test_a_build_without_eigenvalues_gets_jobs_without_them(self):
-        # Outside production, a quda_laph build that cannot write the LapH eigenvalues (one before commit 54bb727,
-        # or an upstream branch) still gets its jobs: with a warning, without <LaphEigenvaluesFileName> (the build
-        # would ignore it) and without an eigenvalue unit in the HDF5 conversion (it would never find the file).
-        stdout, stderr, status = self.run_main(self.write_yaml(self.config()), eigenvalues=False)
+    def test_every_job_saves_the_eigenvalues(self):
+        # Every accepted build reads <LaphEigenvaluesFileName>: the tag is in the input XML of the perams and gen_perams
+        # jobs, and the eigenvalue file is a unit of their manifests.
+        stdout, stderr, status = self.run_main(self.write_yaml(self.config()))
         self.assertIsNone(status, stderr)
-        self.assertIn("Warning: this quda_laph build cannot save the LapH eigenvalues", stderr)
-        self.assertNotIn("LapH eigenvalues: saved", stdout)
+        self.assertIn("LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task", stdout)
         for job in ("perams", "gen_perams"):
             xml = default_job_file(self.home, "input_xml", 2000, job).read_text()
-            self.assertIn("<SmearedQuarkFileStub>", xml)
-            self.assertNotIn("LaphEigenvaluesFileName", xml)
+            self.assertIn("<LaphEigenvaluesFileName>", xml)
             script = default_job_file(self.home, "slurm_job", 2000, job).read_text()
-            self.assertIn('"kind": "eigenvectors"', script)
-            self.assertNotIn('"kind": "eigenvalues"', script)
+            self.assertIn('"kind": "eigenvalues"', script)
 
     def exponential_clover_config(self) -> dict:
         """self.config() with the exponentiated clover term (full.yaml has exponential_clover: false)."""

@@ -374,9 +374,7 @@ Every `gen_perams` task must give `computation_set.insertion_momentum_squared_ma
 every production run states which momenta it computes; outside production the key may be left out (quda_laph then
 uses 0). The momenta are an axis of the files, not a part of their paths. Since the generalized-perambulator stub is
 fixed, all the `gen_perams` tasks of a production yaml must use the same value; and since the value is part of the
-files, changing it for an ensemble whose files exist makes quda_laph abort: move those files away first. The
-installed quda_laph must read the key (commit `5bec64d` or later, see
-[the momentum probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-momentum-probe)).
+files, changing it for an ensemble whose files exist makes quda_laph abort: move those files away first.
 
 A path matches when it names the same file. It may be written with the placeholders, as in the table, or spelled
 out (`/p/scratch/my_project/doe1/production/h5_data/A653/…`, `perambulator_ud_…`), and a doubled or trailing
@@ -476,10 +474,6 @@ More about it:
   [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators#momenta-of-the-current)).
 - `checks` jobs do not depend on it: `LAPH_CHECK_PERAMBULATORS` only reads files, so it may check any subset, and
   each of its checks still names its eigenvectors. `merge` jobs have no selection at all.
-- quda_laph builds without testing mode (upstream `develop` and `ccmake_compat`) ignore the tag, and compute
-  whatever is selected: `perams` jobs run on every build, with the same rules applied by `generate_jobs.py`.
-  `gen_perams` jobs need a build from commit `5a27c74` on (see
-  [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators#which-quda_laph-builds-can-run-them)).
 - The switch only exists in the yaml: run the jobs of a test with a yaml of its own, with its own output stubs, so
   that their partial files never mix with production data.
 

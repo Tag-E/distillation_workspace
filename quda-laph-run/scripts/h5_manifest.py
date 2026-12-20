@@ -45,8 +45,7 @@ and every unit is an object with
 The units of a job:
   - smeared_gauge_field: one, the job's smeared_gauge_file_name;
   - eigenvectors: one, the job's smeared_quark_file_stub (ONE file, holding their eigenvalues too);
-  - eigenvalues: one, the job's laph_eigenvalues_file_name, not required (see `required`) - but only when the
-    installed quda_laph writes them (build_manifest()'s write_eigenvalues);
+  - eigenvalues: one, the job's laph_eigenvalues_file_name, not required (see `required`);
   - perams: one perambulator unit per source_time of its computations, from the task's file_list;
   - gen_perams: per computation, one generalized-perambulator unit for (source_time, sink_time) from the task's
     file_list, and two perambulator units from its perambulator_file_list: source_time (required) and sink_time
@@ -217,8 +216,7 @@ def _absolute(path: str, run_dir: str) -> str:
     return os.path.normpath(path if os.path.isabs(path) else os.path.join(run_dir, path))
 
 
-def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = True,
-                   production_log: Optional[str] = None) -> dict:  # fmt: skip
+def build_manifest(resolved, name: str, run_dir, *, production_log: Optional[str] = None) -> dict:
     """Return the manifest of one job's HDF5 files, or None if the job is not checked.
 
     Args:
@@ -227,10 +225,6 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
             quda_laph log).
         name: the job's resolved name, e.g. "perams_cfg2000".
         run_dir: the job's run directory (its working directory): relative paths are made absolute against it.
-        write_eigenvalues: (keyword-only) whether the job's quda_laph writes the LapH eigenvalue file
-            (laph_eigenvalues_file_name), i.e. whether its input XML has <LaphEigenvaluesFileName>: then the manifest
-            gets an eigenvalue unit. generate_jobs.py passes the same value it renders the XML with
-            (repo_paths.supports_laph_eigenvalues()); the default, True, is the current quda_laph.
         production_log: (keyword-only) the log of production files, quda-laph-run/production_data.csv
             (production_data.log_path()). It becomes the manifest's "production_log" only if the yaml's
             paths.production is true: then the check records the job's HDF5 files there. None: no record.
@@ -286,11 +280,10 @@ def build_manifest(resolved, name: str, run_dir, *, write_eigenvalues: bool = Tr
 
     add({"kind": KIND_SMEARED_GAUGE_FIELD, "output": file_of(job["smeared_gauge_file_name"]), "required": True})
     add({"kind": KIND_EIGENVECTORS, "output": file_of(job["smeared_quark_file_stub"]), "required": True})
-    if write_eigenvalues:
-        # The LapH eigenvalues (resolve_job() has filled in the default of a left-out key). Not required: quda_laph
-        # writes the file only when it runs the eigensolve, which it skips when the eigenvector file exists already
-        # (e.g. computed by an earlier job) - the check then reports the unit "absent" instead of failing the job.
-        add({"kind": KIND_EIGENVALUES, "output": file_of(job["laph_eigenvalues_file_name"]), "required": False})
+    # The LapH eigenvalues (resolve_job() has filled in the default of a left-out key). Not required: quda_laph writes
+    # the file only when it runs the eigensolve, which it skips when the eigenvector file exists already (e.g. computed
+    # by an earlier job) - the check then reports the unit "absent" instead of failing the job.
+    add({"kind": KIND_EIGENVALUES, "output": file_of(job["laph_eigenvalues_file_name"]), "required": False})
     if job["type"] == "perams":
         for task in job["perambulator_tasks"]:
             stub = task["file_list"]["file_name_stub"]

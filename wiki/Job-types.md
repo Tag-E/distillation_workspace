@@ -5,16 +5,16 @@ on [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/T
 
 ## Overview
 
-| `type` | quda_laph tasks, in order | Needs | Reads | Writes |
-| --- | --- | --- | --- | --- |
-| `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | any build | the gauge configuration | smeared gauge field, LapH eigenvectors and eigenvalues ([with a build that saves them](#the-laph-eigenvalue-file)), perambulators |
-| `checks` | one `LAPH_CHECK_PERAMBULATORS` per `check_tasks` entry | `develop` | perambulators | check logs |
-| `merge` | one `LAPH_MERGE_PERAMBULATORS` per `merge_tasks` entry | `develop` | perambulator file lists | one merged file list |
-| `gen_perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_GENER_PERAMBULATORS` per entry | a branch that adds the task | the gauge configuration | generalized and ordinary perambulators ([details](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators)) |
+| `type` | quda_laph tasks, in order | Reads | Writes |
+| --- | --- | --- | --- |
+| `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | the gauge configuration | smeared gauge field, LapH eigenvectors and [eigenvalues](#the-laph-eigenvalue-file), perambulators |
+| `checks` | one `LAPH_CHECK_PERAMBULATORS` per `check_tasks` entry | perambulators | check logs |
+| `merge` | one `LAPH_MERGE_PERAMBULATORS` per `merge_tasks` entry | perambulator file lists | one merged file list |
+| `gen_perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_GENER_PERAMBULATORS` per entry | the gauge configuration | generalized and ordinary perambulators ([details](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators)) |
 
 All tasks of one job run one after the other in a single quda_laph run. `generate_jobs.py` checks that the
-installed quda_laph has the tasks of every job type in the yaml before it writes anything (see
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)). In [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode)
+installed quda_laph is commit `5deb7e3` or later of the fork before it writes anything (see
+[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)). In [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode)
 only `perams` and `gen_perams` jobs are allowed.
 
 **Paths.** Every file name and stub below may contain the [placeholders](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#placeholders-in-paths)
@@ -57,7 +57,7 @@ computes the LapH eigenvectors (`SMEAR_QUARK_FIELD`, with the settings of
   smeared_gauge_file_name: smeared_gauge_field_{cfg}
   smeared_quark_file_stub: smeared_quark_field_{cfg}
   laph_eigenvalues_file_name: laph_eigenvalues_{cfg}   # optional (default: the production layout)
-  smear_quark_field:                 # optional, develop builds only
+  smear_quark_field:                 # optional
     verbosity: low
     print_eigenvalues: true
   perambulator_tasks:
@@ -83,8 +83,8 @@ computes the LapH eigenvectors (`SMEAR_QUARK_FIELD`, with the settings of
 | `smeared_gauge_file_name` | yes | `<SmearedGaugeFileName>` | HDF5 file of the smeared gauge field (with `{cfg}`; `.h5` is appended if missing), e.g. `smeared_gauge_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` (as in `run_details/example.yaml`). Fixed in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode). |
 | `smeared_quark_file_stub` | yes | `<SmearedQuarkFileStub>` | The ONE HDF5 file of the LapH eigenvectors and their eigenvalues (with `{cfg}`; quda_laph calls it a stub, but only appends `.h5` if missing), e.g. `smeared_quark_field_{cfg}` in the run directory, or the absolute path of the production layout, `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` (as in `run_details/example.yaml`). Fixed in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode). |
 | `laph_eigenvalues_file_name` | no | `<LaphEigenvaluesFileName>` | The HDF5 file of the LapH eigenvalues (with `{cfg}`), e.g. `laph_eigenvalues_{cfg}` in the run directory. Left out, it is the path of the production layout, `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5`. Only written into the XML for a quda_laph build that saves the eigenvalues. Fixed in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode). See [The LapH eigenvalue file](#the-laph-eigenvalue-file). |
-| `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | `develop` builds only; ignored, with a warning, on others. |
-| `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | Prints the eigenvalues into the quda_laph log (the eigenvector file holds them anyway). `develop` builds only; ignored, with a warning, on others. |
+| `smear_quark_field.verbosity` | no | `<Verbosity>` of `SMEAR_QUARK_FIELD` | The verbosity of the eigensolve. |
+| `smear_quark_field.print_eigenvalues` | no | `<PrintEigenvalues/>` | Prints the eigenvalues into the quda_laph log (the eigenvector file holds them anyway). |
 | `smear_gauge_field.remove_unsmeared_gauge_field` | no | `<RemoveUnsmearedGaugeField/>` | `true` frees the unsmeared gauge field on the GPU and the host after the smearing, to save memory; later tasks that need it read it again from the configuration. A boolean, default `false`. |
 | `perambulator_tasks` | yes | | A non-empty list of tasks (below). |
 
@@ -118,11 +118,9 @@ data set (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/
 - **Eigenvectors computed before.** A config whose eigenvector file was written by an earlier job without this file
   gets none: its HDF5 check lists the eigenvalues as *absent*, and the job still succeeds (the eigenvector file holds
   them). To get the small file too, remove the eigenvector file of that config and run the job again.
-- **Which builds.** Every quda_laph build that the workspace accepts (commit `3710ed8` or later) reads the tag. The
-  probe of the installed binary
-  ([Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe)) is still made: for an older build
-  `generate_jobs.py` would leave the tag out with a warning, and refuse it in
-  [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode).
+- **Which builds.** Every quda_laph build that the workspace accepts (commit `5deb7e3` or later, see
+  [the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version))
+  reads the tag (since commit `54bb727`), so it is always written.
 
 `smear_quark_field.print_eigenvalues` still works as before: it prints the same numbers into the quda_laph log.
 
@@ -133,8 +131,8 @@ data set (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/
 | `file_list` | yes | `<FileListInfo>` | The perambulator files this task writes, one per source time. Its stub is fixed in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode). |
 | `inverter` | yes | `<InverterInfo>` | The solver (below). |
 | `extra_solution_checks` | no | `<ExtraSolutionChecks/>` | Extra checks of the solutions. |
-| `verbosity` | no | `<Verbosity>` | Overrides the root `verbosity` for this task. Its place in the XML depends on the build (below). |
-| `print_coefficients` | no | `<PrintCoefficients/>` | Print the perambulator coefficients. `develop` builds only (below). |
+| `verbosity` | no | `<Verbosity>` | Overrides the root `verbosity` for this task (a child of `<Task>`, next to `<ComputationSet>`). |
+| `print_coefficients` | no | `<PrintCoefficients/>` | Print the perambulator coefficients. |
 | `computation_set.num_sinks_before_project` | yes | `<NumSinksBeforeProject>` | Number of sources inverted together before their solutions are projected onto the LapH eigenvectors. |
 | `computation_set.num_sinks_in_project_batch` | yes | `<NumSinksInProjectBatch>` | Tile size of that projection: solutions per tile. |
 | `computation_set.num_eigs_in_project_batch` | yes | `<NumEigsInProjectBatch>` | Tile size of that projection: eigenvectors per tile. |
@@ -191,16 +189,6 @@ with at most `num_levels` entries, each a mapping: levels without an entry use q
 
 These values are written as given, without further checks. The test fixture
 `tests/quda_laph_run/fixtures/edge.yaml` uses all of them.
-
-### Differences between the quda_laph builds
-
-The installed build decides the layout of some tags (see [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)):
-
-| Setting | `develop` | `ccmake_compat` (and unknown builds) |
-| --- | --- | --- |
-| task `verbosity` | `<Verbosity>` next to `<ComputationSet>` | `<Verbosity>` inside `<QuarkPerambulatorInfo>` |
-| `print_coefficients` | `<PrintCoefficients/>` | no such tag: the coefficients are printed only at verbosity `full`, and `generate_jobs.py` warns if `print_coefficients` is set without it |
-| `smear_quark_field.*` | written | left out, with a warning |
 
 ## `checks` jobs
 

@@ -73,7 +73,7 @@ def validation_error(config: dict):
 
 
 def render_every_file(config: dict) -> None:
-    """Render every generated file of every job of `config`, for every variant that runs it.
+    """Render every generated file of every job of `config`.
 
     Raises whatever rendering raises (e.g. jinja2's UndefinedError for a key a template needs
     but the yaml lacks, or a KeyError for a path placeholder without a value). The paths are
@@ -83,47 +83,41 @@ def render_every_file(config: dict) -> None:
     with contextlib.redirect_stdout(io.StringIO()):
         cfg = schema.resolve_cfg_list(config, YAML_PATH, None, None)[0]
     fake = Path("/fake")
-    for variant in ("develop", "ccmake_compat"):
-        for job in config["jobs"]:
-            # generate_jobs.py refuses checks/merge jobs on non-develop builds.
-            if variant != "develop" and job["type"] in ("checks", "merge"):
-                continue
-            name = schema.resolve_job_dir_name(job, cfg)
-            resolved = path_policy.resolve_job(config, job, cfg, datetime(2026, 1, 1))
-            # The XML renderer may print ccmake_compat warnings; they don't matter here.
-            with contextlib.redirect_stderr(io.StringIO()):
-                render.render_input_xml(resolved.config, resolved.job, cfg, variant)
-            # The manifest of the HDF5 files is built from the yaml too (h5_manifest.build_manifest()), so an accepted
-            # yaml must also give a manifest without error.
-            # The job's folder in jobs/ for this generation (it also names the HDF5 check's work directory).
-            job_folder = schema.job_folder_name(name, path_policy.clock_values(datetime(2026, 1, 1))["timestamp"])
-            render.render_slurm_script(
-                resolved.job, config["cluster"], name, cfg, variant, fake, fake, fake, fake,
-                job_files=resolved.job_files, run_package_dir=fake,
-                h5_manifest=h5_manifest.build_manifest(resolved, name, fake), job_folder=job_folder,
-            )  # fmt: skip
-            # The submit script also renders the run-log header part of run_log_info.log.jinja.
-            render.render_submit_script(
-                resolved=resolved, name=name, cluster=config["cluster"], yaml_path=fake,
-                generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake, job_folder=job_folder,
-            )  # fmt: skip
-            render.render_run_log_header(
-                jobid="1",
-                name=name,
-                job=job,
-                cluster=config["cluster"],
-                cfg=cfg,
-                yaml_path=fake,
-                run_dir=fake,
-                xml_path=fake,
-                sh_path=fake,
-                out_path=fake,
-                log_path=fake,
-                sbatch_cmd=["submit_job.sh"],
-                submitted_at=datetime(2026, 1, 1),
-                hostname="host",
-                user="user",
-            )
+    for job in config["jobs"]:
+        name = schema.resolve_job_dir_name(job, cfg)
+        resolved = path_policy.resolve_job(config, job, cfg, datetime(2026, 1, 1))
+        render.render_input_xml(resolved.config, resolved.job, cfg)
+        # The manifest of the HDF5 files is built from the yaml too (h5_manifest.build_manifest()), so an accepted
+        # yaml must also give a manifest without error.
+        # The job's folder in jobs/ for this generation (it also names the HDF5 check's work directory).
+        job_folder = schema.job_folder_name(name, path_policy.clock_values(datetime(2026, 1, 1))["timestamp"])
+        render.render_slurm_script(
+            resolved.job, config["cluster"], name, cfg, fake, fake, fake, fake,
+            job_files=resolved.job_files, run_package_dir=fake,
+            h5_manifest=h5_manifest.build_manifest(resolved, name, fake), job_folder=job_folder,
+        )  # fmt: skip
+        # The submit script also renders the run-log header part of run_log_info.log.jinja.
+        render.render_submit_script(
+            resolved=resolved, name=name, cluster=config["cluster"], yaml_path=fake,
+            generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake, job_folder=job_folder,
+        )  # fmt: skip
+        render.render_run_log_header(
+            jobid="1",
+            name=name,
+            job=job,
+            cluster=config["cluster"],
+            cfg=cfg,
+            yaml_path=fake,
+            run_dir=fake,
+            xml_path=fake,
+            sh_path=fake,
+            out_path=fake,
+            log_path=fake,
+            sbatch_cmd=["submit_job.sh"],
+            submitted_at=datetime(2026, 1, 1),
+            hostname="host",
+            user="user",
+        )
 
 
 def mapping_key_paths(node, prefix=()):
@@ -573,7 +567,7 @@ class InsertionMomentumTest(TestingModeTest):
         # when the key is left out, so that quda_laph's default (0) applies.
         config = load_fixture("production")
         resolved = path_policy.resolve_job(config, config["jobs"][1], 100, datetime(2026, 1, 1))
-        xml = render.render_input_xml(resolved.config, resolved.job, 100, "develop")
+        xml = render.render_input_xml(resolved.config, resolved.job, 100)
         # \s* allows the indentation between the two lines.
         self.assertRegex(
             xml,
@@ -582,8 +576,7 @@ class InsertionMomentumTest(TestingModeTest):
         self.assertEqual(xml.count("<InsertionMomentumSquaredMax>"), 1)
         config = without(production_off(), PROD_GEN_CS + (MOMENTUM_KEY,))
         resolved = path_policy.resolve_job(config, config["jobs"][1], 100, datetime(2026, 1, 1))
-        self.assertNotIn("InsertionMomentumSquaredMax", render.render_input_xml(resolved.config, resolved.job, 100,
-                                                                                "develop"))  # fmt: skip
+        self.assertNotIn("InsertionMomentumSquaredMax", render.render_input_xml(resolved.config, resolved.job, 100))
 
 
 # ---------------------------------------------------------------------------

@@ -28,13 +28,11 @@ export CMAKE_MAKE_FLAGS
 export ARCH=PARALLEL          # PARALLEL (MPI) or SERIAL
 export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS presents an
                                # OpenBLAS-compatible API to callers regardless
-                               # of its actual backend - confirmed on this
-                               # cluster: linking quda_laph's ccmake_compat
-                               # branch straight against the raw OpenBLAS
-                               # module instead failed, because that module is
-                               # an ILP64 build exposing only 64_-suffixed
-                               # symbol names that quda_laph's plain calls
-                               # can't match. Use FlexiBLAS for this package.)
+                               # of its actual backend. The raw OpenBLAS module
+                               # of this cluster is an ILP64 build exposing only
+                               # 64_-suffixed symbol names, which quda_laph's
+                               # plain cblas_* calls can't match - confirmed on
+                               # an earlier build. Use FlexiBLAS for this package.)
 
 # Where the generalized perambulators (LAPH_GENER_PERAMBULATORS, gen_perams jobs)
 # are contracted: quda_laph's GENPERAMB_CONTRACT cache option, added by commit
@@ -50,10 +48,8 @@ export HOSTCBLAS=OPENBLAS     # GSLCBLAS or OPENBLAS (FlexiBLAS presents an
 # Origin (https://github.com/Tag-E/quda_laph/wiki/gen_perambulator_gpu#origin),
 # still lists the comparison of a HOST and a CUBLAS build on the cluster as to do:
 # build-quda-laph.sh --genperamb-contract HOST overrides this value for one build.
-# Only passed to CMake when the source's CMakeLists.txt has the option (upstream
-# develop and ccmake_compat don't), so the other builds are unaffected; the value
-# must be exactly HOST or CUBLAS (CMake compares it case-sensitively), and
-# build-quda-laph.sh checks that before it does anything else.
+# The value must be exactly HOST or CUBLAS (CMake compares it case-sensitively),
+# and build-quda-laph.sh checks that before it does anything else.
 export GENPERAMB_CONTRACT=CUBLAS
 
 # CUDA toolkit root, from the loaded CUDA module

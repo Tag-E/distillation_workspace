@@ -131,7 +131,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2000/checks_cfg2000.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -504,7 +503,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2000/perams_cfg2000.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -821,7 +819,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2000/merge_cfg2000.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1150,7 +1147,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2000/gen_perams_cfg2000.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1540,7 +1536,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2004/checks_cfg2004.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1913,7 +1908,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2004/perams_cfg2004.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -2230,7 +2224,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2004/merge_cfg2004.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -2559,7 +2552,6 @@ RUN_LOG_LOG_PATH=/fake/scratch/full/cfg2004/gen_perams_cfg2004.log
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu-devel"
 RUN_LOG_GPU_MONITOR="false"
-RUN_LOG_QUDA_LAPH_VARIANT="develop"
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 

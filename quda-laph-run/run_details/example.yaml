@@ -354,10 +354,9 @@ jobs:
     #   J_G(t_f,t,t_i;q) = sum_x exp(-i q.x) V^dag(t_f) M^-1(t_f;x,t) G M^-1(x,t;t_i) V(t_i):
     # a Dirac matrix G with momentum q inserted on time slice t between source time t_i and
     # sink time t_f (quda_laph task LAPH_GENER_PERAMBULATORS), plus the ordinary perambulators computed with
-    # the same inversions (see perambulator_file_list below). This task only exists on
-    # quda_laph branches that add it - generate_jobs.py checks the installed binary for it
-    # (in its version that also writes the ordinary perambulators) and refuses otherwise.
-    # See wiki/Generalized-perambulators.md.
+    # the same inversions (see perambulator_file_list below). This task only exists on the
+    # fork https://github.com/Tag-E/quda_laph (branch gen-peramb), the quda_laph that
+    # quda-laph-build/ builds. See wiki/Generalized-perambulators.md.
     #
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
     # Both skip their work when their output files already exist, so using the same two

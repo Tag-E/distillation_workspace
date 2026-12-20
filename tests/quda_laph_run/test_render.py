@@ -10,8 +10,7 @@
 
 What is tested
 --------------
-For each fixture yaml in tests/quda_laph_run/fixtures/ and each quda_laph schema variant (develop,
-ccmake_compat), the test renders, for every (config number, job) pair:
+For each fixture yaml in tests/quda_laph_run/fixtures/, the test renders, for every (config number, job) pair:
   - the quda_laph input XML           (jinja_templates/input_file.xml.jinja),
   - the SLURM batch script            (jinja_templates/slurm_job.sh.jinja),
   - the submit script                 (jinja_templates/submit_job.sh.jinja, with the
@@ -20,7 +19,7 @@ ccmake_compat), the test renders, for every (config number, job) pair:
                                       (jinja_templates/run_log_header.log.jinja),
   - and any warnings printed to stderr while rendering the XML.
 All of it is concatenated into one text, under "===== <what> =====" separator lines, and
-compared byte for byte with tests/quda_laph_run/golden/<fixture>.<variant>.txt.
+compared byte for byte with tests/quda_laph_run/golden/<fixture>.txt.
 
 The golden files were first produced by the pre-Jinja code (ElementTree XML builders and
 f-string shell scripts), so passing this test means the templates write exactly what that
@@ -68,16 +67,10 @@ from scripts import h5_manifest, path_policy, production_data, repo_paths, schem
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 GOLDEN_DIR = TESTS_DIR / "golden"
 
-# Every fixture is rendered for every variant. "unknown" (a build matching neither signature)
-# is rendered exactly like ccmake_compat - the templates only ever test `variant == "develop"`
-# - so it needs no golden file of its own. "production" has paths.production true and uses the
-# placeholders of scripts/path_policy.py.
+# The fixtures, each with one golden file. "production" has paths.production true and uses the placeholders of
+# scripts/path_policy.py. (Until workspace commit 5f70b9d every fixture had a second golden file, for upstream's
+# ccmake_compat input layout.)
 FIXTURES = ["full", "edge", "production"]
-VARIANTS = ["develop", "ccmake_compat"]
-
-# generate_jobs.py refuses these job types on a non-develop build (see
-# repo_paths.require_task_supported()), so they are only rendered for develop, as in real use.
-DEVELOP_ONLY_JOB_TYPES = {"checks", "merge"}
 
 # Deterministic stand-ins for everything that depends on the machine or the moment.
 FAKE_REPO_ROOT = Path("/fake/repo")
@@ -89,17 +82,16 @@ SUBMIT_USER = "tester"
 FIRST_JOBID = 1000001
 
 
-def golden_path(fixture: str, variant: str) -> Path:
-    """Return the golden file holding the expected output of one (fixture, variant) case."""
-    return GOLDEN_DIR / f"{fixture}.{variant}.txt"
+def golden_path(fixture: str) -> Path:
+    """Return the golden file holding the expected output of one fixture."""
+    return GOLDEN_DIR / f"{fixture}.txt"
 
 
-def render_case(fixture: str, variant: str, backend) -> str:
-    """Render every file of one (fixture, variant) case and return them as one text.
+def render_case(fixture: str, backend) -> str:
+    """Render every file of one fixture and return them as one text.
 
     Args:
         fixture: name of a yaml in tests/quda_laph_run/fixtures/ (without ".yaml").
-        variant: quda_laph schema variant to render for ("develop" or "ccmake_compat").
         backend: object providing render_input_xml(), render_slurm_script(),
             render_submit_script() and render_run_log_header() with the signatures of
             scripts/render.py. In the tests this is the scripts.render module itself; passing
@@ -128,8 +120,6 @@ def render_case(fixture: str, variant: str, backend) -> str:
     jobid = FIRST_JOBID
     for cfg in cfg_list:
         for index, job in enumerate(config["jobs"]):
-            if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
-                continue
             # Every path of the job filled in for this config, as generate_jobs.py does; the files are
             # rendered from the filled-in copies.
             resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT, where=f"jobs[{index}]")
@@ -146,32 +136,22 @@ def render_case(fixture: str, variant: str, backend) -> str:
             xml_filename = schema.xml_filename(job, cfg)
             sh_filename = schema.sh_filename(name)
 
-            # Whether the (fake) build saves the LapH eigenvalues (<LaphEigenvaluesFileName>, quda_laph commit
-            # 54bb727). generate_jobs.py probes the binary for it (repo_paths.supports_laph_eigenvalues()),
-            # independently of the variant. Here it is tied to the variant only so that the golden files cover both
-            # cases: develop as a develop-based private build that has it (the XML gets the tag, the manifest an
-            # eigenvalue unit), ccmake_compat as a build without it - which a real ccmake_compat build is.
-            write_eigenvalues = variant == "develop"
-
-            # The XML renderer prints its ccmake_compat warnings to stderr: capture them, so
-            # that their text and order are checked too.
+            # Anything the XML renderer prints to stderr is captured and pinned by the golden file too (today it
+            # prints nothing, so a new warning shows up as a diff).
             warnings = io.StringIO()
             with contextlib.redirect_stderr(warnings):
-                xml_text = backend.render_input_xml(
-                    resolved.config, resolved.job, cfg, variant, write_eigenvalues=write_eigenvalues
-                )
+                xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg)
 
             # The manifest of the job's HDF5 files (None for checks/merge jobs), built as generate_jobs.py does - with
             # the log of production files, which only the production fixture's manifests get; it ends up in the SLURM
             # script, so the golden files pin it too.
-            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs, write_eigenvalues=write_eigenvalues,
+            manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs,
                                                   production_log=str(production_data.log_path(run_package_dir)))  # fmt: skip
             slurm_text = backend.render_slurm_script(
                 resolved.job,
                 config["cluster"],
                 name,
                 cfg,
-                variant,
                 FAKE_REPO_ROOT,
                 quda_exec,
                 run_dir,
@@ -242,30 +222,29 @@ class GoldenOutputTest(unittest.TestCase):
     def test_rendered_files_match_golden(self):
         backend = _render_backend()
         for fixture in FIXTURES:
-            for variant in VARIANTS:
-                # subTest() reports each failing case separately instead of stopping at the first.
-                with self.subTest(fixture=fixture, variant=variant):
-                    expected = golden_path(fixture, variant).read_text()
-                    actual = render_case(fixture, variant, backend)
-                    if actual != expected:
-                        diff = "".join(
-                            difflib.unified_diff(
-                                expected.splitlines(keepends=True),
-                                actual.splitlines(keepends=True),
-                                fromfile=str(golden_path(fixture, variant)),
-                                tofile="rendered now",
-                            )
+            # subTest() reports each failing case separately instead of stopping at the first.
+            with self.subTest(fixture=fixture):
+                expected = golden_path(fixture).read_text()
+                actual = render_case(fixture, backend)
+                if actual != expected:
+                    diff = "".join(
+                        difflib.unified_diff(
+                            expected.splitlines(keepends=True),
+                            actual.splitlines(keepends=True),
+                            fromfile=str(golden_path(fixture)),
+                            tofile="rendered now",
                         )
-                        self.fail(
-                            "rendered output differs from the golden file (if the change is "
-                            "intentional, run `python3 tests/quda_laph_run/test_render.py --update`):\n" + diff
-                        )
+                    )
+                    self.fail(
+                        "rendered output differs from the golden file (if the change is "
+                        "intentional, run `python3 tests/quda_laph_run/test_render.py --update`):\n" + diff
+                    )
 
 
 class ExampleYamlTest(unittest.TestCase):
     """run_details/example.yaml documents every option, so it must always render."""
 
-    def test_example_yaml_renders_for_every_job_and_variant(self):
+    def test_example_yaml_renders_for_every_job(self):
         backend = _render_backend()
         example_path = RUN_PACKAGE_DIR / "run_details" / "example.yaml"
         config = schema.load_yaml(example_path)
@@ -274,38 +253,31 @@ class ExampleYamlTest(unittest.TestCase):
         config["cluster"]["account"] = "testproj"
         with contextlib.redirect_stdout(io.StringIO()):
             schema.validate_config(config, example_path)
-        for variant in VARIANTS:
-            for job in config["jobs"]:
-                if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
-                    continue
-                with self.subTest(variant=variant, job_type=job["type"]):
-                    resolved = path_policy.resolve_job(config, job, 2000, GENERATED_AT)
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000, variant)
-                    self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
-                    # Every placeholder was filled in, except {tsrc} and {tsnk}, which quda_laph fills in itself (in
-                    # the stubs of the (generalized) perambulators): no other "{" can be left in the XML.
-                    self.assertNotIn("{", xml_text.replace("{tsrc}", "").replace("{tsnk}", ""))
+        for job in config["jobs"]:
+            with self.subTest(job_type=job["type"]):
+                resolved = path_policy.resolve_job(config, job, 2000, GENERATED_AT)
+                xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000)
+                self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
+                # Every placeholder was filled in, except {tsrc} and {tsnk}, which quda_laph fills in itself (in
+                # the stubs of the (generalized) perambulators): no other "{" can be left in the XML.
+                self.assertNotIn("{", xml_text.replace("{tsrc}", "").replace("{tsnk}", ""))
 
 
 class EigenvalueXmlTest(unittest.TestCase):
     """<LaphEigenvaluesFileName> in the SMEAR_QUARK_FIELD task (quda_laph commit 54bb727).
 
-    The golden files pin the full output; this test states the rules on their own: with write_eigenvalues the tag
-    holds the job's (filled-in) laph_eigenvalues_file_name, right after <SmearedQuarkFileStub>, in SMEAR_QUARK_FIELD
-    and in no other task, for every variant; without it, no task has the tag.
+    The golden files pin the full output; this test states the rules on their own: the tag holds the job's
+    (filled-in) laph_eigenvalues_file_name, right after <SmearedQuarkFileStub>, in SMEAR_QUARK_FIELD and in no other
+    task.
     """
 
-    def smear_quark_tasks(self, write_eigenvalues: bool, variant: str):
+    def smear_quark_tasks(self):
         """Render production.yaml's two jobs for config 100; return (job, [task elements]) per job."""
         config = schema.load_yaml(FIXTURES_DIR / "production.yaml")
         result = []
         for index, job in enumerate(config["jobs"]):
             resolved = path_policy.resolve_job(config, job, 100, GENERATED_AT, where=f"jobs[{index}]")
-            with contextlib.redirect_stderr(io.StringIO()):
-                xml_text = _render_backend().render_input_xml(
-                    resolved.config, resolved.job, 100, variant, write_eigenvalues=write_eigenvalues
-                )
+            xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, 100)
             root = ET.fromstring(xml_text.split("\n", 1)[1])  # without the <?xml ...?> line
             result.append((resolved.job, root.findall("Task")))
         return result
@@ -313,35 +285,24 @@ class EigenvalueXmlTest(unittest.TestCase):
     def test_tag_after_the_eigenvector_stub(self):
         home = "/p/scratch/testproj/doe1/production"
         expected = f"{home}/h5_data/A653/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5"
-        for variant in VARIANTS:
-            for job, tasks in self.smear_quark_tasks(True, variant):
-                with self.subTest(variant=variant, job=job["type"]):
-                    for task in tasks:
-                        tags = [child.tag for child in task]
-                        if task.findtext("Name") != "SMEAR_QUARK_FIELD":
-                            self.assertNotIn("LaphEigenvaluesFileName", tags)
-                            continue
-                        # Exactly once, directly after the eigenvector stub, and the same file for both jobs (the
-                        # perams job takes the default, the gen_perams job spells it out).
-                        self.assertEqual(tags.count("LaphEigenvaluesFileName"), 1)
-                        self.assertEqual(tags[tags.index("SmearedQuarkFileStub") + 1], "LaphEigenvaluesFileName")
-                        self.assertEqual(task.findtext("LaphEigenvaluesFileName"), expected)
-
-    def test_no_tag_without_write_eigenvalues(self):
-        for variant in VARIANTS:
-            for job, tasks in self.smear_quark_tasks(False, variant):
-                with self.subTest(variant=variant, job=job["type"]):
-                    self.assertEqual([task for task in tasks if task.find("LaphEigenvaluesFileName") is not None], [])
-                    # The rest of the task is unchanged: the eigenvector stub is still there.
-                    (smear,) = [task for task in tasks if task.findtext("Name") == "SMEAR_QUARK_FIELD"]
-                    self.assertIsNotNone(smear.find("SmearedQuarkFileStub"))
+        for job, tasks in self.smear_quark_tasks():
+            with self.subTest(job=job["type"]):
+                for task in tasks:
+                    tags = [child.tag for child in task]
+                    if task.findtext("Name") != "SMEAR_QUARK_FIELD":
+                        self.assertNotIn("LaphEigenvaluesFileName", tags)
+                        continue
+                    # Exactly once, directly after the eigenvector stub, and the same file for both jobs (the
+                    # perams job takes the default, the gen_perams job spells it out).
+                    self.assertEqual(tags.count("LaphEigenvaluesFileName"), 1)
+                    self.assertEqual(tags[tags.index("SmearedQuarkFileStub") + 1], "LaphEigenvaluesFileName")
+                    self.assertEqual(task.findtext("LaphEigenvaluesFileName"), expected)
 
     def test_xml_special_characters_are_escaped(self):
         # edge.yaml's eigenvalue file "eig vals/ev_{cfg}&<>": escaped in the XML, read back unchanged.
         config = schema.load_yaml(FIXTURES_DIR / "edge.yaml")
         resolved = path_policy.resolve_job(config, config["jobs"][0], 7, GENERATED_AT)
-        with contextlib.redirect_stderr(io.StringIO()):
-            xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, 7, "develop")
+        xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, 7)
         self.assertIn("<LaphEigenvaluesFileName>eig vals/ev_7&amp;&lt;&gt;</LaphEigenvaluesFileName>", xml_text)
 
 
@@ -354,34 +315,29 @@ class TestingModeXmlTest(unittest.TestCase):
       - with testing_mode false, no task has it, and a computation without selection keys gets no selection tags.
     """
 
-    def render_xml_roots(self, config: dict, variant: str = "develop") -> list:
+    def render_xml_roots(self, config: dict) -> list:
         """Render the input XML of every job of `config` for its first config number; return the parsed roots."""
         roots = []
         with contextlib.redirect_stdout(io.StringIO()):
             schema.validate_config(config, Path("test.yaml"))  # exits (SystemExit) if the yaml is invalid
             cfg = schema.resolve_cfg_list(config, Path("test.yaml"), None, None)[0]
         for job in config["jobs"]:
-            if variant != "develop" and job["type"] in DEVELOP_ONLY_JOB_TYPES:
-                continue
             resolved = path_policy.resolve_job(config, job, cfg, GENERATED_AT)
-            with contextlib.redirect_stderr(io.StringIO()):  # ccmake_compat warnings don't matter here
-                xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, cfg, variant)
+            xml_text = _render_backend().render_input_xml(resolved.config, resolved.job, cfg)
             roots.append(ET.fromstring(xml_text.split("\n", 1)[1]))  # without the <?xml ...?> line
         return roots
 
     def test_testing_mode_tag_on_every_perambulator_task(self):
         config = schema.load_yaml(FIXTURES_DIR / "full.yaml")  # testing_mode: true
-        for variant in VARIANTS:
-            with self.subTest(variant=variant):
-                for root in self.render_xml_roots(config, variant):
-                    for task in root.findall("Task"):  # the <Task> children of <QudaLaph>
-                        name = task.findtext("Name")
-                        # findall("TestingMode") only looks at the DIRECT children of <Task>.
-                        flags = [flag.text for flag in task.findall("TestingMode")]
-                        if name in ("LAPH_QUARK_PERAMBULATORS", "LAPH_GENER_PERAMBULATORS"):
-                            self.assertEqual(flags, ["true"], name)
-                        else:
-                            self.assertEqual(flags, [], name)
+        for root in self.render_xml_roots(config):
+            for task in root.findall("Task"):  # the <Task> children of <QudaLaph>
+                name = task.findtext("Name")
+                # findall("TestingMode") only looks at the DIRECT children of <Task>.
+                flags = [flag.text for flag in task.findall("TestingMode")]
+                if name in ("LAPH_QUARK_PERAMBULATORS", "LAPH_GENER_PERAMBULATORS"):
+                    self.assertEqual(flags, ["true"], name)
+                else:
+                    self.assertEqual(flags, [], name)
 
     def test_no_testing_mode_and_no_selection_tags_by_default(self):
         config = schema.load_yaml(FIXTURES_DIR / "production.yaml")  # no testing_mode: false
@@ -533,7 +489,6 @@ class SlurmScriptPathsTest(unittest.TestCase):
             resolved.config["cluster"],
             "perams_cfg2000",
             2000,
-            "develop",
             repo_root,
             repo_paths.quda_laph_exec_path(repo_root),
             run_dir,
@@ -589,10 +544,9 @@ def update_golden_files() -> None:
     backend = _render_backend()
     GOLDEN_DIR.mkdir(exist_ok=True)
     for fixture in FIXTURES:
-        for variant in VARIANTS:
-            path = golden_path(fixture, variant)
-            path.write_text(render_case(fixture, variant, backend))
-            print(f"Wrote {path}")
+        path = golden_path(fixture)
+        path.write_text(render_case(fixture, backend))
+        print(f"Wrote {path}")
 
 
 if __name__ == "__main__":

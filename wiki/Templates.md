@@ -31,10 +31,11 @@ The XML is split into small pieces:
 | `input_file_xml_imports/inverter_info.xml.jinja` | `<InverterInfo>`, with the multigrid preconditioner |
 | `input_file_xml_imports/computation_sets.xml.jinja` | `<ComputationSet>` and `<CheckSet>`: what a task computes or checks |
 
-Each piece is a Jinja **macro** with explicit arguments, so every file states what it needs. The places where the
-XML depends on the quda_laph build (`develop` or `ccmake_compat`, see
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)) are visible as `{% if variant == "develop" %}` blocks. Tag
-names and placement follow quda_laph's own source.
+Each piece is a Jinja **macro** with explicit arguments, so every file states what it needs. Tag names and placement
+follow the source of quda_laph's fork, commit `5deb7e3` and later, the only builds `generate_jobs.py` accepts (see
+[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)).
+Until workspace commit `5f70b9d`, the places where upstream's `develop` and `ccmake_compat` differed were
+`{% if variant == "develop" %}` blocks.
 
 ## Conventions
 

@@ -9,8 +9,8 @@
 #     and an unquoted 1e-9, which yaml reads as a STRING (no decimal point);
 #   - a full multigrid preconditioner (every level field, TRLM deflation, every top-level
 #     field), exponential clover, gpu_monitor, explicit job `name:` and `slurm.job_name`;
-#   - a perams job whose settings trigger both ccmake_compat warnings, and a second task with
-#     verbosity "full" that does not trigger one;
+#   - a perams job with smear_quark_field verbosity and print_eigenvalues, print_coefficients without
+#     verbosity "full", and a second task with verbosity "full";
 #   - gen_perams tasks with use_multi_src_inverter false and absent, insertion_times lists,
 #     an unquoted integer gamma (1), no/explicit/ranged source indices, report_gflops, a job
 #     without smear_quark_field and without slurm.time (-> the "00:10:00" default), and

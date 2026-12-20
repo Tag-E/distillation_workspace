@@ -4,7 +4,7 @@ the build scripts themselves never need editing for day-to-day use.
 | File (per package, under `quda-build/` and `quda-laph-build/`) | Holds | Edit it to… |
 | --- | --- | --- |
 | `aux_scripts/setup_env.sh` | modules, compilers, GPU architecture, extra CMake flags, runtime variables | target another cluster or GPU, add CMake flags |
-| `aux_scripts/versions.sh` | allow-listed remotes, branches and known-good commits | add a branch, pin a new commit, register a fork |
+| `aux_scripts/versions.sh` | the repositories, branches and known-good commits | pin a new commit; for QUDA, add a branch or register a fork |
 | `aux_scripts/config.sh` | the directory layout; sources the two files above and `common/lib.sh` | (not meant to be edited) |
 | `common/lib.sh` (shared, top level) | fetching, copying, the build guard and the build log | (see [Adding a new external library](https://github.com/Tag-E/distillation_workspace/wiki/Adding-a-new-external-library)) |
 
@@ -39,8 +39,7 @@ the standard, unsuffixed interface whatever its backend.
 ### Adding CMake flags
 
 QUDA's `-D` flags are written out in `build-quda.sh` (see
-[Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA#cmake-configuration)), quda_laph's in `build-quda-laph.sh` (common flags, plus
-one set per branch). To add or override a flag without touching the scripts, append it to `CMAKE_EXTRA_FLAGS`: it
+[Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA#cmake-configuration)), quda_laph's in `build-quda-laph.sh`. To add or override a flag without touching the scripts, append it to `CMAKE_EXTRA_FLAGS`: it
 comes after the script's own flags, and for a variable given twice CMake keeps the last value. The
 [build log](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs) shows the final command.
 
@@ -59,34 +58,45 @@ not started yet.
 
 ## `versions.sh`: remotes, branches and known-good commits
 
-| Variable (QUDA / quda_laph) | Content |
-| --- | --- |
-| `QUDA_REMOTES` / `QUDA_LAPH_REMOTES` | named repository URLs; `upstream` is the official repository |
-| `QUDA_BRANCHES` / `QUDA_LAPH_BRANCHES` | the allow-listed branches: QUDA `develop`; quda_laph `develop`, `ccmake_compat` |
-| `QUDA_BRANCH_ORDER` / `QUDA_LAPH_BRANCH_ORDER` | the order of the branches in the `--interactive` menu |
-| `QUDA_KNOWN_GOOD` / `QUDA_LAPH_KNOWN_GOOD` | the pinned commit of each branch, used by `--commit known-good` and shown as "(stable)" in the menu |
-| `*_DEFAULT_REMOTE`, `*_DEFAULT_BRANCH`, `*_DEFAULT_COMMIT` | what a build without options uses: `upstream`, `develop`, `known-good` |
+QUDA's `quda-build/aux_scripts/versions.sh`:
 
-`--list` prints the remotes, branches and pins.
+| Variable | Content |
+| --- | --- |
+| `QUDA_REMOTES` | named repository URLs; `upstream` is the official repository |
+| `QUDA_BRANCHES` | the allow-listed branches: `develop` |
+| `QUDA_BRANCH_ORDER` | the order of the branches in the `--interactive` menu |
+| `QUDA_KNOWN_GOOD` | the pinned commit of each branch, used by `--commit known-good` and shown as "(stable)" in the menu |
+| `QUDA_DEFAULT_REMOTE`, `QUDA_DEFAULT_BRANCH`, `QUDA_DEFAULT_COMMIT` | what a build without options uses: `upstream`, `develop`, `known-good` |
+
+quda_laph's `quda-laph-build/aux_scripts/versions.sh` pins the one quda_laph the workspace supports (see
+[quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches)):
+
+| Variable | Content |
+| --- | --- |
+| `QUDA_LAPH_REPO_URL` | `https://github.com/Tag-E/quda_laph.git`, the fork that is fetched |
+| `QUDA_LAPH_BRANCH` | `gen-peramb`, the branch that `--commit latest` follows |
+| `QUDA_LAPH_KNOWN_GOOD` | the full SHA of the tested commit, used by `--commit known-good` and shown as "stable" in the menu |
+| `QUDA_LAPH_MIN_COMMIT`, `QUDA_LAPH_MIN_VERSION_LITERAL` | the oldest accepted commit, `5deb7e3`, and the literal that recognizes it in the source, `default_ins_times`; the job tools refuse a binary without the same literal ([the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)), and a test keeps the two places equal |
+| `QUDA_LAPH_DEFAULT_COMMIT` | what a build without options uses: `known-good` |
+
+`--list` prints them.
 
 ### Pinning a new known-good commit
 
 Build the commit with `--commit <full SHA>` (or `--commit latest`, then read the commit from the build log), test
-it, then put its full SHA into `*_KNOWN_GOOD` for the branch. From then on, a build without options uses it.
+it, then put its full SHA into `QUDA_KNOWN_GOOD` (for the branch) or `QUDA_LAPH_KNOWN_GOOD`. From then on, a build
+without options uses it. A quda_laph commit must be pushed to the fork before it can be fetched. A new quda_laph
+commit that changes its input, its output or its build needs the matching change of the workspace first (see
+"Where the workspace mirrors quda_laph" in the repository's `CLAUDE.md`).
 
-### Adding a branch
+### Adding a QUDA branch
 
-Add it to `*_BRANCHES` and `*_BRANCH_ORDER`, and optionally a pin to `*_KNOWN_GOOD`.
+Add it to `QUDA_BRANCHES` and `QUDA_BRANCH_ORDER`, and optionally a pin to `QUDA_KNOWN_GOOD`.
 
-For quda_laph this is not enough: **every** branch name also needs an entry in the per-branch `case` block of
-`build-quda-laph.sh`, which selects the CMake project root, flags, targets and install mode. A name without an
-entry stops with `No CMake configuration mapping known for branch '…'`, even if its build system is identical to
-`develop`'s. See [quda_laph branches](https://github.com/Tag-E/distillation_workspace/wiki/quda_laph-branches#adding-a-branch).
+### Registering a QUDA fork
 
-### Registering a fork
-
-Add the URL to `*_REMOTES` under a name of your choice. No option selects a remote by name: the scripts always
-fetch from `*_DEFAULT_REMOTE`. So either set that variable to the fork's name, or skip the registration and pass
+Add the URL to `QUDA_REMOTES` under a name of your choice. No option selects a remote by name: the script always
+fetches from `QUDA_DEFAULT_REMOTE`. So either set that variable to the fork's name, or skip the registration and pass
 the URL with `--repo-url` (see [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#a-fork)).
 
 ## `config.sh`: the directory layout

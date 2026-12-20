@@ -470,7 +470,6 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
                 resolved.config["cluster"],
                 "perams_cfg2000",
                 2000,
-                "develop",
                 self.repo,
                 self.exec_path,
                 self.tmp / "runs" / "cfg2000",
@@ -574,7 +573,7 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
         manifest = h5_manifest.build_manifest(self.resolved, "perams_cfg2000", self.run_dir)
         self.script.write_text(
             render.render_slurm_script(
-                self.resolved.job, self.resolved.config["cluster"], "perams_cfg2000", 2000, "develop", self.repo,
+                self.resolved.job, self.resolved.config["cluster"], "perams_cfg2000", 2000, self.repo,
                 self.exec_path, self.run_dir, self.tmp / "run.yaml", job_files=self.job_files,
                 run_package_dir=self.package, h5_manifest=manifest, job_folder=JOB_FOLDER,
             )

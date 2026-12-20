@@ -46,7 +46,6 @@ silently writing an empty value into a job that would only fail after waiting in
 import os
 import re
 import shlex
-import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
@@ -167,42 +166,7 @@ _TEXT_ENV.filters["shell_quote"] = lambda value: shlex.quote(str(value))
 # ---------------------------------------------------------------------------
 
 
-def warn_ignored_options(job: dict, variant: str) -> None:
-    """Print a warning to stderr for each yaml option the quda_laph build would ignore.
-
-    Only builds that are not "develop" (ccmake_compat, or an unknown signature treated like
-    it) are affected. On those:
-      - SMEAR_QUARK_FIELD reads neither <Verbosity> nor <PrintEigenvalues/>, so
-        smear_quark_field.verbosity/print_eigenvalues (perams and gen_perams jobs) are left
-        out of the XML;
-      - LAPH_QUARK_PERAMBULATORS has no <PrintCoefficients/>: it prints the coefficients only
-        at verbosity "full", so print_coefficients (perams jobs) does nothing without it.
-    The templates already leave these tags out; this only tells the user why.
-    """
-    if variant == "develop" or job["type"] not in ("perams", "gen_perams"):
-        return
-
-    smear = job.get("smear_quark_field") or {}
-    if smear.get("verbosity") or smear.get("print_eigenvalues"):
-        print(
-            "Warning: smear_quark_field.verbosity/print_eigenvalues have no effect on this "
-            "quda_laph build (ccmake_compat) - skipping.",
-            file=sys.stderr,
-        )
-
-    if job["type"] == "perams":
-        for task in job["perambulator_tasks"]:
-            verbosity = task.get("verbosity")
-            if task.get("print_coefficients") and verbosity != "full":
-                print(
-                    f"Warning: print_coefficients=true has no effect on this quda_laph build "
-                    f"(ccmake_compat) unless verbosity is 'full' (got {verbosity!r}) - "
-                    "coefficients will not be printed.",
-                    file=sys.stderr,
-                )
-
-
-def render_input_xml(config: dict, job: dict, cfg: int, variant: str, *, write_eigenvalues: bool = True) -> str:
+def render_input_xml(config: dict, job: dict, cfg: int) -> str:
     """Return the complete quda_laph input XML of `job` for config number `cfg`.
 
     Args:
@@ -212,30 +176,21 @@ def render_input_xml(config: dict, job: dict, cfg: int, variant: str, *, write_e
             The templates write paths as they get them, so an unresolved job would put literal
             "{cfg}" text into the XML.
         cfg: the gauge-configuration number, written as <ConfigNumber>.
-        variant: the quda_laph schema variant ("develop", "ccmake_compat" or "unknown",
-            see repo_paths.detect_schema_variant()); the templates adapt tag placement to it.
-        write_eigenvalues: (keyword-only) whether the SMEAR_QUARK_FIELD task of a perams or
-            gen_perams job gets <LaphEigenvaluesFileName> (job["laph_eigenvalues_file_name"]), so
-            that quda_laph writes the LapH eigenvalues to that file. generate_jobs.py passes
-            repo_paths.supports_laph_eigenvalues() of the installed build: builds before quda_laph
-            commit 54bb727 would ignore the tag. The default, True, is the current quda_laph.
 
-    First prints the warnings from warn_ignored_options(), then renders
-    jinja_templates/input_file.xml.jinja, then normalizes the result with _normalize_xml().
+    Renders jinja_templates/input_file.xml.jinja, then normalizes the result with _normalize_xml().
+    The tags are those of quda_laph commit 5deb7e3 and later of the fork, the only builds
+    generate_jobs.py accepts (repo_paths.require_supported_build()).
 
     The template also gets `testing_mode`, the yaml's top-level switch read through
     schema.testing_mode() (so that its default, false, is defined in one place only): when it is
     true, every perambulator task gets a <TestingMode>true</TestingMode> tag.
     """
-    warn_ignored_options(job, variant)
     template = _XML_ENV.get_template("input_file.xml.jinja")
     rendered = template.render(
         config=config,
         job=job,
         cfg=cfg,
-        variant=variant,
         testing_mode=schema.testing_mode(config),
-        write_eigenvalues=write_eigenvalues,
     )
     return _normalize_xml(rendered)
 
@@ -293,7 +248,6 @@ def render_slurm_script(
     cluster: dict,
     name: str,
     cfg: int,
-    variant: str,
     repo_root: Path,
     quda_exec: Path,
     run_dir: Path,
@@ -311,7 +265,6 @@ def render_slurm_script(
         cluster: the yaml's `cluster` block (account, partition, environment settings).
         name: the job's resolved name, schema.resolve_job_dir_name(job, cfg), e.g. "perams_cfg2000".
         cfg: the gauge-configuration number.
-        variant: the quda_laph schema variant, recorded in the run log.
         repo_root: root of this repository checkout (for config.sh and the run-log helpers),
             absolute (see below).
         quda_exec: the installed quda_laph executable, absolute (see below).
@@ -378,7 +331,6 @@ def render_slurm_script(
         name=name,
         job_folder=job_folder,
         cfg=cfg,
-        variant=variant,
         repo_root=repo_root,
         quda_exec=quda_exec,
         yaml_path=yaml_path.resolve(),

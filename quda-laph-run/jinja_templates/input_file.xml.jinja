@@ -12,25 +12,18 @@
              with its paths filled in for this job (scripts/path_policy.py:resolve_job())
     job      the entry of config.jobs being rendered, its paths filled in the same way
     cfg      the gauge-configuration number (an int, e.g. 2000), written as <ConfigNumber>
-    variant  schema variant of the installed quda_laph build: "develop", "ccmake_compat" or
-             "unknown" (see scripts/repo_paths.py). Only `variant == "develop"` is ever tested;
-             the other two get the more conservative ccmake_compat layout.
     testing_mode
              the yaml's top-level testing_mode (a bool, default false; scripts/schema.py:
              testing_mode()). When true, the LAPH_QUARK_PERAMBULATORS and
              LAPH_GENER_PERAMBULATORS tasks get <TestingMode>true</TestingMode>, which lets them
              compute the subsets the yaml selects. schema.py has already refused subsets without it.
-    write_eigenvalues
-             whether the SMEAR_QUARK_FIELD task gets <LaphEigenvaluesFileName> (the file of the
-             LapH eigenvalues, job.laph_eigenvalues_file_name): true when the installed quda_laph
-             reads that tag (commit 54bb727 or later; scripts/repo_paths.py:
-             supports_laph_eigenvalues()), see scripts/render.py:render_input_xml().
 
   How this template and those in input_file_xml_imports/ are written:
     - Each block of XML is a macro (a template function) with explicit arguments, imported
-      below. Tag names and placement follow quda_laph's own source (source/task_*.cc,
-      include/inverter_info.h) on both buildable branches; quda_laph finds tags by name, so
-      their order is for readability.
+      below. Tag names and placement follow the source of quda_laph's fork, commit 5deb7e3 and
+      later (source/tier6_tasks/task_*.cc, the info classes of source/tier4_info/), the only
+      builds generate_jobs.py accepts; quda_laph finds tags by name, so their order is for
+      readability.
     - `mapping.key` reads a REQUIRED yaml key and `mapping.get("key")` an OPTIONAL one. A
       missing required key or a typo stops generation with an error naming it, instead of
       silently writing an empty tag.
@@ -74,13 +67,13 @@
     job's smeared fields instead of recomputing them.
   #}
   {{ smear_gauge_field_task(job, ensemble, gauge_file, cfg) }}
-  {{ smear_quark_field_task(job, ensemble, gauge_file, variant, cfg, write_eigenvalues) }}
+  {{ smear_quark_field_task(job, ensemble, gauge_file, cfg) }}
   {% endif %}
 
   {% if job.type == "perams" %}
   {# One LAPH_QUARK_PERAMBULATORS task per perambulator_tasks entry. #}
   {% for task in job.perambulator_tasks %}
-  {{ laph_quark_perambulators_task(task, job, ensemble, gauge_file, variant, cfg, testing_mode) }}
+  {{ laph_quark_perambulators_task(task, job, ensemble, gauge_file, cfg, testing_mode) }}
   {% endfor %}
 
   {% elif job.type == "gen_perams" %}

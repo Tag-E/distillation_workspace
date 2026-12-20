@@ -7,7 +7,7 @@
 ![GPU: NVIDIA A100](https://img.shields.io/badge/GPU-NVIDIA%20A100-76B900.svg)
 
 Self-contained, reproducible build scripts for [QUDA](https://github.com/lattice/quda) and
-[quda_laph](https://github.com/cosmon-collaboration/quda_laph) on **JURECA**, the GPU cluster of the Jülich
+[quda_laph](https://github.com/Tag-E/quda_laph) on **JURECA**, the GPU cluster of the Jülich
 Supercomputing Centre (JSC), and the tools to run quda_laph's distillation (LapH) workflow there. The goal is a
 clean path from a checkout to results: one command per package to build it, and one yaml file plus two commands
 to generate and submit the jobs. No manual `cmake` invocations, no hand-edited XML inputs or job scripts.
@@ -211,10 +211,12 @@ This repository contains only build and job scripts. [QUDA](https://github.com/l
 from their repositories at build time: they are not part of this repository and are distributed under their own
 licenses. Please cite and acknowledge them as their authors ask when you publish results obtained with them.
 
-The generalized perambulators (`gen_perams` jobs), the saved LapH eigenvalues and the momenta of the current need
-the branch `gen-peramb` of [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), a fork of quda_laph by the author
-of this repository that keeps the full history of the original. It is built from a local clone; see
-[Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#the-fork-with-the-generalized-perambulators).
+The quda_laph that is built is the branch `gen-peramb` of [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), a
+fork of [quda_laph](https://github.com/cosmon-collaboration/quda_laph) by the author of this repository that keeps the
+full history of the original, with the generalized perambulators, the saved LapH eigenvalues, the momenta of the
+current and all output in HDF5. The build script fetches its known-good commit by default, or copies a local clone;
+see [Choosing a branch, commit, or fork](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#the-fork-with-the-generalized-perambulators).
+Upstream's own branches were supported until workspace commit `5f70b9d`.
 The fork's own [wiki](https://github.com/Tag-E/quda_laph/wiki) documents quda_laph itself, starting with the layout
 of its sources.
 

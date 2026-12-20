@@ -11,7 +11,7 @@
   With the job's optional smear_gauge_field.remove_unsmeared_gauge_field true, the task also gets
   the flag <RemoveUnsmearedGaugeField/>: the unsmeared gauge field is freed on the GPU and the host
   after the smearing, to save memory, and read again from file by the later tasks that need it.
-  Every build the workspace accepts reads it (quda_laph commit 3710ed8 or later).
+  Every build the workspace accepts reads it (quda_laph commit 3710ed8, older than the minimum 5deb7e3).
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 

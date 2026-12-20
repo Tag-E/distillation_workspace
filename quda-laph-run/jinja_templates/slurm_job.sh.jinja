@@ -14,7 +14,6 @@
                    by the generation's {timestamp}, e.g. perams_cfg2000_timestamp20261203_101010
                    (scripts/schema.py:job_folder_name()), so that every generation keeps its own
     cfg            the gauge-configuration number
-    variant        quda_laph schema variant detected when the job was generated
     repo_root      root of this repository checkout
     quda_exec      the installed quda_laph executable
     yaml_path      the run_details yaml the job was generated from
@@ -109,13 +108,6 @@ RUN_LOG_LOG_PATH={{ log_path | shell_quote }}
 RUN_LOG_CLUSTER_ACCOUNT="{{ cluster.account }}"
 RUN_LOG_CLUSTER_PARTITION="{{ cluster.partition }}"
 RUN_LOG_GPU_MONITOR="{{ "true" if gpu_monitor else "false" }}"
-{#
-  The quda_laph schema variant detected at generation time (see scripts/repo_paths.py). The
-  XML shape of perams jobs (verbosity placement, print_coefficients handling) and the
-  SMEAR_QUARK_FIELD task of perams/gen_perams jobs depend on it, so it's worth knowing which
-  one produced this job's input XML.
-#}
-RUN_LOG_QUDA_LAPH_VARIANT="{{ variant }}"
 source {{ run_log_sh | shell_quote }}
 init_run_log "$RUN_LOGS_DIR"
 

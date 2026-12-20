@@ -21,28 +21,28 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 | `--dry-run` | Do every check and render every file, list the jobs that would be generated, the folders that would be created, the files that would be written and the existing files that would need `--overwrite`, and write or create nothing. |
 | `--cfg N` | Use only config number `N`, instead of the yaml's `paths.cfg`/`paths.cfg_range`. |
 | `--cfg-range MIN MAX STEP` | Use `range(MIN, MAX, STEP)` instead (`MAX` exclusive). Not together with `--cfg`. |
-| `--variant develop` or `--variant ccmake_compat` | Assert which quda_laph build layout is installed, instead of detecting it from the binary: see [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#overriding-the-detection). |
 | `-h`, `--help` | Print the usage. |
 
 ## What it does, in order
 
 1. **Finds the quda_laph executable**, `quda-laph-build/install/quda_laph/bin/quda_laph`, and stops with
    `quda_laph is not built yet` if it is missing. This happens first, so even `--dry-run` needs a built quda_laph.
-2. **Finds out which quda_laph build is installed** (`develop`, `ccmake_compat` or `unknown`) by probing the
-   binary, or takes `--variant`. It prints `Detected quda_laph build: …` and the executable it will use.
+2. **Checks the version of the installed quda_laph**: it must be commit `5deb7e3` or later of the fork
+   [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), probed from the binary; an older build stops the script here
+   (see [the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)).
+   It prints the executable it will use.
 3. **Loads and checks the yaml**, including its paths and, in production mode, the production layout (see
    [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#how-the-yaml-is-checked)).
 4. **Resolves the config numbers**, from the yaml or from `--cfg`/`--cfg-range`, and prints them. It also prints
    the generation time, i.e. the values of `{date}` and `{timestamp}` for the whole batch, and whether
    [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) and [testing mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#testing-mode)
    are on (`Testing mode: on` comes with a warning that the output files may not hold the full set). If the yaml
-   has a `perams` or `gen_perams` job, it probes the binary for `<LaphEigenvaluesFileName>` and prints
-   `LapH eigenvalues: saved …`; a build without it gets the jobs without the tag and a warning, or, in production
-   mode, a refusal (see [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe)). If a path
-   uses `{userid}` and `cluster.userid` is not your login name, it warns.
-5. **Checks that the build can run every job type** in the yaml: `checks` and `merge` need `develop`,
-   `gen_perams` needs the `LAPH_GENER_PERAMBULATORS` task, in its version from quda_laph commit `5a27c74` on (see
-   [Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-gen_perams-probes)). Each type is checked once.
+   has a `perams` or `gen_perams` job, it prints `LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task …`, and for
+   `gen_perams` jobs the momenta of the current, `Momenta of the current (gen_perams): q^2max = … (… momenta)`. If a
+   path uses `{userid}` and `cluster.userid` is not your login name, it warns.
+5. **Checks the exponentiated clover term**: with `exponential_clover: true`, a build against a QUDA without the
+   term stops the script (see
+   [the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe)).
 6. **Fills in the placeholders** of every path, for every (config number, job), checks that **no two jobs share a
    job file** (e.g. an input XML path without `{job}`: it lists the shared files and stops) and **that every
    absolute gauge configuration exists**. A missing one stops it, with the list of the missing files.
@@ -68,8 +68,8 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
     `--timestamp <timestamp>`, so that it submits exactly this batch, see
     [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#which-generation-is-submitted)).
 
-Steps 1 to 8 write nothing: a mistake anywhere in the yaml, a missing gauge configuration, a job type the build
-cannot run or a value the XML cannot hold never leaves a half-generated batch or stray folders behind.
+Steps 1 to 8 write nothing: a mistake anywhere in the yaml, a missing gauge configuration, a build the jobs cannot
+run on or a value the XML cannot hold never leaves a half-generated batch or stray folders behind.
 
 The script reads from the terminal at step 7. Without a terminal (e.g. in a batch script), pass `--overwrite`.
 Mind what overwriting means: a job reads its input XML when it **starts**, so a job of these that still waits in
@@ -147,18 +147,3 @@ The rounding is done by `xml_text()` in `scripts/render.py`, for every single va
 Values joined from a list (`lattice_extents`, `xyzt_block_extents`, `indices`, …) are written as Python prints
 them, without rounding; they are integers in practice. A number in exponent notation without a decimal point, such
 as `1e-9`, is a string for yaml 1.1, and is written exactly as typed.
-
-## Warnings about ignored options
-
-On a build that is not `develop`, some options have no effect, and the tags are left out of the XML. The script
-then prints a warning on stderr while it writes the job:
-
-- `smear_quark_field.verbosity` or `print_eigenvalues` (`perams` and `gen_perams` jobs);
-- `print_coefficients` of a `perams` task without `verbosity: full`.
-
-See [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#differences-between-the-quda_laph-builds).
-
-On a build that cannot save the LapH eigenvalues (before quda_laph commit `54bb727`, or an upstream branch), the
-script warns once, `Warning: this quda_laph build cannot save the LapH eigenvalues …`, and leaves
-`<LaphEigenvaluesFileName>` out of every job (in production mode it refuses instead): see
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe).

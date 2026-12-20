@@ -62,7 +62,8 @@ a QUDA that does, from its own repository (see [Clover term build options](https
 ./quda-laph-build/build-quda-laph.sh
 ```
 
-This fetches quda_laph's `develop` branch at its known-good commit, links it against the QUDA install of
+This fetches quda_laph - the fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_laph), branch `gen-peramb` - at its
+known-good commit, links it against the QUDA install of
 step 3, and installs the `quda_laph` executable to `quda-laph-build/install/quda_laph/bin/`. If the QUDA install
 is missing, the script offers to build QUDA first (answer `y`), so steps 3 and 4 can also be done by this one
 command. See [Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph).

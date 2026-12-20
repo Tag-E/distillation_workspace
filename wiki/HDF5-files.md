@@ -5,10 +5,10 @@ Every `perams` and `gen_perams` job then **checks** its files at its end, in the
 exists, is the file the job was to write, and is complete. You do nothing for it: generate and submit the jobs as
 usual ([Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs), [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs)).
 
-This needs the fork's branch `gen-peramb` at quda_laph commit `3710ed8` or later (`5deb7e3` or later for
-`gen_perams` jobs; `73138ba` adds the synchronisation of the MPI ranks between the steps of a parallel write, use it
-or later). `generate_jobs.py` refuses any other build (see
-[the HDF5 probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#hdf5-output)).
+This needs the fork's branch `gen-peramb` at quda_laph commit `5deb7e3` or later (`73138ba` adds the
+synchronisation of the MPI ranks between the steps of a parallel write; the known-good commit is newer still).
+`generate_jobs.py` refuses any other build (see
+[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)).
 Earlier quda_laph builds, and upstream's `develop` and `ccmake_compat`, wrote binary files that the workspace converted
 to HDF5 afterwards; see [Files of the earlier conversion](#files-of-the-earlier-conversion).
 
@@ -468,7 +468,7 @@ gone:
 
 | Message | Cause and fix |
 | --- | --- |
-| `This quda_laph build does not write HDF5 files` (from `generate_jobs.py`) | The installed quda_laph writes binary files (upstream, or the fork before `3710ed8`). Rebuild from the fork, see [the HDF5 probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#hdf5-output). |
+| `This quda_laph build is older than commit 5deb7e3 …` (from `generate_jobs.py`) | The installed quda_laph is upstream's, or the fork's from before `5deb7e3` (whose generalized perambulators, or all files, were binary). Rebuild from the fork, see [the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version). |
 | `paths.h5_… is no longer a key`, `h5_conversion is no longer a key` | A yaml of the time of the conversion: see [Files of the earlier conversion](#files-of-the-earlier-conversion). |
 | `H5 check FAILED: could not load the modules '…'` | A module of `cluster.h5_modules` does not exist in the job's environment (Stage, toolchain). Check with `module spider h5py`, then set `cluster.h5_modules` in the yaml, generate the jobs again, and check the finished jobs by hand. |
 | `python3 (…) cannot import numpy and h5py` | The modules load but provide no h5py: fix `cluster.h5_modules`. |

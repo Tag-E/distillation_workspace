@@ -141,15 +141,15 @@ For the three fixture yamls in `tests/quda_laph_run/fixtures/` (`full.yaml`, in 
 selections; `edge.yaml`, with the optional keys and edge cases, also in testing mode, including `{date}` and
 `{timestamp}` in the paths and a relative path with a space whose folder the submit script creates; and
 `production.yaml`, with production mode, every path of the production layout written with placeholders or spelled
-out, and only full-set computations, with and without selection keys) and both quda_laph variants
-(`develop`, `ccmake_compat`), the test renders every generated file of every (config, job) pair: the input XML,
+out, and only full-set computations, with and without selection keys), the test renders every generated file of
+every (config, job) pair: the input XML,
 the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
 of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
 link in `jobs/<name>_timestamp<timestamp>/`. The paths are filled in as `generate_jobs.py` does it. `full.yaml` gives the six
 [job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files) so that they reproduce the layout of the time before they had their
 own paths, `edge.yaml` gives them with characters the shell treats specially, and `production.yaml` leaves some out
-(their defaults) and spells others out. `checks` and `merge` jobs are rendered for `develop` only, since only it
-can run them. The result is compared byte for byte with `tests/quda_laph_run/golden/<fixture>.<variant>.txt`, and
+(their defaults) and spells others out. The result is compared byte for byte with
+`tests/quda_laph_run/golden/<fixture>.txt`, and
 a failure prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
 independent of where and when the test runs.
 
@@ -176,8 +176,7 @@ git diff tests/quda_laph_run/golden/
 The central promise of the yaml validation is that **a yaml which passes it always renders**: every key a
 template reads without a default has been checked, so a missing key gives a one-line message before anything is
 written, never a template error halfway through generation. The test checks this systematically: it deletes each
-key of the fixture yamls in turn, and every yaml that `scripts/schema.py` still accepts must render, for both
-variants. If a template starts reading a new key, this test fails until the key is either required in
+key of the fixture yamls in turn, and every yaml that `scripts/schema.py` still accepts must render. If a template starts reading a new key, this test fails until the key is either required in
 `schema.py` or read with a default (`.get("key", default)`) in the template.
 
 It also pins down the messages for the ensemble keys and the rules of `ensemble.eigensolver`, and the rules of
@@ -197,18 +196,14 @@ aliasing in any spatial direction (143 accepted and 144 refused on 24³), one va
 
 ### `test_repo_paths.py`
 
-The probes of the installed quda_laph binary that decide whether a job type can run (see
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-gen_perams-probes)). Small fake binaries, holding the
-probed names the way an optimized build stores them, stand in for real builds: every job type is refused for a build
-that writes binary files (upstream, or the fork before commit `3710ed8`), with the last workspace commit of the
-conversion in the message; a `gen_perams` job is accepted with the current version of `LAPH_GENER_PERAMBULATORS`,
-and refused, with the right message, without the task, with the version from before commit `beacecc`, with the one
-from before commit `5a27c74`, and with the one from before commit `5deb7e3` (binary generalized perambulators); a
-`perams` job runs on any build that writes HDF5. The [eigenvalue probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-eigenvalue-probe) finds `<LaphEigenvaluesFileName>`
-in a build of commit `54bb727` (split or inside a message) and not in older or upstream builds; the
-[momentum probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-momentum-probe) likewise finds `<InsertionMomentumSquaredMax>` in a
-build of commit `5bec64d` and not in older ones, and does not make `gen_perams` jobs refused on those. It only needs
-Python's standard library.
+The probes of the installed quda_laph binary (see
+[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection)). Small fake
+binaries, holding the probed literals the way an optimized build stores them, stand in for real builds: a build of
+the minimum version `5deb7e3` or later is accepted; the fork at `3710ed8`, the fork before it and an upstream build
+are refused, with the rebuild commands and the last workspace commit of the conversion in the message; the minimum
+of `quda-laph-build/aux_scripts/versions.sh` is the same as the job tools'. The exponential clover probe finds its
+message in a build without the term only, and never refuses a build by itself. It only needs Python's standard
+library.
 
 ### `test_path_policy.py`
 
@@ -225,15 +220,14 @@ The rules about paths of `scripts/path_policy.py` (see
 - the file-system helpers, on a temporary folder: folders to create, missing gauge configurations, folders that
   cannot be created;
 - the shell quoting of the folders the submit script creates, and the `RUN_DIR=` line `run_jobs.py` reads;
-- `generate_jobs.py` from end to end, with the quda_laph build replaced by mocks so that no build is needed: a
+- `generate_jobs.py` from end to end, with the quda_laph build replaced by a small fake binary that the real probes
+  read, so that no build is needed: a
   normal run (files at their yaml paths, links in `jobs/<name>_timestamp<timestamp>/`), a later run that keeps the
   files of an earlier one (and `run_jobs.py` choosing between the two), the single overwrite question (and that a
   link is never written through), old `jobs/<name>/` folders left alone, a dry run, shared job files, a missing
   gauge configuration, a
-  production run, a quda_laph build that cannot save the LapH eigenvalues (jobs without them and a warning,
-  or a refusal in production), and the momenta of the current (printed with their number, written into the XML
-  and the manifest; with a build from before commit `5bec64d`, a refusal for q²max > 0 and in production, and a
-  warning at zero momentum). A generated submit script is then run for real, with a stand-in for `sbatch`, and
+  production run, a build older than `5deb7e3` (refused before anything is written), the LapH eigenvalue file of
+  every job, and the momenta of the current (printed with their number, written into the XML and the manifest). A generated submit script is then run for real, with a stand-in for `sbatch`, and
   the run log and its two links are checked. The `run_jobs.py` command printed at the end quotes a yaml path with
   a space and parentheses as one shell word. The record of [development runs](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data): what a run records
   (and a dry run or a production run does not), two runs within one second, and a whole cycle of two generations,
