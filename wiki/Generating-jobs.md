@@ -138,8 +138,7 @@ quda_laph writes floats with 12 significant digits (`numerical_to_string<double>
 saves the header of a data file. Its header-consistency check (`QuarkActionInfo::operator==` and friends), though,
 compares with a fixed absolute tolerance of `1e-12`. A value given with more digits than that, such as a
 `clover_coeff` computed to full double precision, comes back from a stored header with a rounding error that can
-exceed this tolerance. A later `checks` or `merge` job, or a second `perams` job appending to the same file list,
-would then stop with `header ... does not match info in current Handler`, although the physics parameters are
+exceed this tolerance. A second `perams` job appending to the same file list would then stop with `header ... does not match info in current Handler`, although the physics parameters are
 identical. Rounding to 12 significant digits before the values reach quda_laph avoids this failure for every task
 type.
 

@@ -1,9 +1,9 @@
 {#
   ==============================================================================================
-  computation_sets.xml.jinja - WHAT a perambulator task computes or checks
+  computation_sets.xml.jinja - WHAT a perambulator task computes
   ==============================================================================================
   Macros only: importing this file writes nothing. <ComputationSet> (perams and gen_perams
-  tasks) and <CheckSet> (checks tasks) list source times and LapH eigenvector indices.
+  tasks) lists source (and sink) times and, optionally, LapH eigenvector indices.
   scripts/schema.py has already checked every time and index against the lattice and the
   number of eigenvectors, as quda_laph itself would. Conventions: see the header of
   ../input_file.xml.jinja.
@@ -18,12 +18,11 @@
 #}
 
 {#
-  One source of an ordinary perambulator: a <Computation> (perams) or a <Check> (checks),
-  the tag name being passed in as `tag`. The source LapH eigenvectors are either an explicit
-  list (`indices` -> "12 17 23") or an inclusive range (index_min/index_max; quda_laph
-  clamps it to the eigenvectors that exist), or - for a <Computation> only - neither, which
-  means all eigenvectors. schema.py ensures at most one of the two, and exactly one for a
-  <Check>.
+  One source of an ordinary perambulator: a <Computation> of a perams task, the tag name being
+  passed in as `tag`. The source LapH eigenvectors are either an explicit list (`indices` ->
+  "12 17 23") or an inclusive range (index_min/index_max; quda_laph clamps it to the
+  eigenvectors that exist), or neither, which means all eigenvectors. schema.py ensures at most
+  one of the two. (Until workspace commit 5f70b9d, the <Check> of a checks task used it too.)
 #}
 {% macro source_eigvec_entry(tag, entry) %}
 <{{ tag }}>
@@ -35,16 +34,6 @@
   <SourceLaphEigvecIndexMax>{{ entry.index_max }}</SourceLaphEigvecIndexMax>
   {% endif %}
 </{{ tag }}>
-{% endmacro %}
-
-
-{# <CheckSet> of a LAPH_CHECK_PERAMBULATORS task: one <Check> per entry of `checks`. #}
-{% macro check_set(checks) %}
-<CheckSet>
-  {% for entry in checks %}
-  {{ source_eigvec_entry("Check", entry) }}
-  {% endfor %}
-</CheckSet>
 {% endmacro %}
 
 

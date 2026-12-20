@@ -29,8 +29,7 @@ It projects the solutions it already has onto the LapH eigenvectors, with no ext
   run actually inverts the sink leg. If all the generalized records of a computation are already on file, the sink
   leg is skipped, and missing $`{\tau(\cdot, t_f)}`$ records are not filled in.
 
-They go to a separate file list, `perambulator_file_list`, in the same file format as a `perams` job, so `checks`
-and `merge` jobs can read them. A source is inverted if either its generalized or its ordinary records are
+They go to a separate file list, `perambulator_file_list`, in the same file format as a `perams` job. A source is inverted if either its generalized or its ordinary records are
 missing, and only the missing kind is written. Records already on file are kept.
 
 ## The full set by default
@@ -234,22 +233,20 @@ itself would raise, but only after the job had waited in the queue and done the 
   the stub is fixed, so this means one value for all the `gen_perams` tasks of the yaml.
 - **`file_list.file_name_stub`** (generalized perambulators) must differ from every ordinary perambulator stub in
   the same yaml, including the task's own `perambulator_file_list`. Ordinary stubs are the ones used by
-  `perams`/`checks`/`merge` jobs and by every `gen_perams` `perambulator_file_list`. Generalized and ordinary
+  `perams` jobs and by every `gen_perams` `perambulator_file_list`. Generalized and ordinary
   perambulator files have different layouts, and `generate_jobs.py` refuses a shared stub. The stubs are compared
   as paths, with `{homefolder}`, `{account}`, `{userid}` and `{ensemble_name}` filled in but `{cfg}`, `{date}`
   and `{timestamp}` as written, so `{homefolder}/p_{cfg}` and the same path spelled out are one stub. The output
   is one HDF5 file per (source time, sink time): quda_laph replaces `{tsrc}` and `{tsnk}` in the stub, or appends
-  `_tsrc<t>_tsnk<t>` (see [File names](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#file-names)). There is no check or merge task for these
-  files yet. The file of a pair holds its list of Dirac matrices, its insertion times and its momenta: every
+  `_tsrc<t>_tsnk<t>` (see [File names](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#file-names)). The file of a pair holds its list of Dirac matrices, its insertion times and its momenta: every
   computation of a pair must select the same insertion times and Dirac matrices (`generate_jobs.py` refuses a yaml
   that does not), and files written with another list, e.g. by a test run with `insertion_gammas`, make quda_laph
   abort when it opens them. Give the new computation a new stub. The same holds for the momenta of the current:
   files written with another `insertion_momentum_squared_max` make quda_laph abort. `generate_jobs.py` cannot see the files already on disk: when you change the value for an ensemble
   whose files exist, move the old files away first (in production, where the stub is fixed), or give the new run a
   new stub.
-- **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams`/`checks`/`merge`
-  stubs, e.g. so that a `checks` job reads it, or so that all ordinary perambulators of a config end up in one file
-  list. The output is one HDF5 file per source time, as for `perams`. In
+- **`perambulator_file_list.file_name_stub`** (ordinary perambulators) may be shared with `perams` stubs, so that
+  all ordinary perambulators of a config end up in one file list. The output is one HDF5 file per source time, as for `perams`. In
   [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) it must be the stub of the `perams` jobs, and
   `run_details/example.yaml` does the same. If a `perams` job and a `gen_perams` job write the **same** file (a
   source time of the one is a source or sink time of the other), don't run them for the same config at the same

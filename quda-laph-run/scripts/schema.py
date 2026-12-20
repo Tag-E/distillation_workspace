@@ -83,8 +83,8 @@ REQUIRED_ENSEMBLE_KEYS = [
 
 # The keys inside three of the ensemble blocks above, mapped from block name to key list. The XML
 # templates write every one of them unconditionally (jinja_templates/input_file_xml_imports/
-# info_blocks.xml.jinja). Every job type has at least one perambulator task (LAPH_QUARK_,
-# LAPH_CHECK_, LAPH_MERGE_ or LAPH_GENER_PERAMBULATORS), and each of those writes
+# info_blocks.xml.jinja). Every job type has at least one perambulator task (LAPH_QUARK_ or
+# LAPH_GENER_PERAMBULATORS), and each of those writes
 # <GluonStoutSmearingInfo>, <QuarkLaphSmearingInfo>, <QuarkActionInfo> and the FermionTimeBC of
 # <GaugeConfigurationInfo>, so these keys are required for every yaml. Without this check a
 # missing key would pass validation and only stop generation later, with a template error.
@@ -97,10 +97,29 @@ REQUIRED_ENSEMBLE_BLOCK_KEYS = {
 
 # ensemble.eigensolver: settings of the eigensolver that computes the LapH eigenvectors, written to
 # <LaphEigenSolverInfo>. Only the SMEAR_QUARK_FIELD task reads them, and only these job types run
-# that task, so the block is required only when the yaml has such a job: a yaml with only checks
-# and/or merge jobs (which read perambulators already on disk) may leave it out. All six keys are
+# that task, so the block is required only when the yaml has such a job. All six keys are
 # written unconditionally, so all six are required.
 EIGENSOLVER_JOB_TYPES = ("perams", "gen_perams")
+
+# The job types of a run_details yaml (each job's `type`), in the order the messages name them.
+JOB_TYPES = ("perams", "gen_perams")
+
+# The job types that no longer exist, mapped to the message that refuses them. checks and merge jobs ran quda_laph's
+# LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS, which the fork removed after its commit 73138ba (the HDF5
+# files are checked by the workspace, at the end of every job: wiki/HDF5-files.md). Workspace commit 5f70b9d is the
+# last one that generated them.
+REMOVED_JOB_TYPES = {
+    job_type: (
+        f"'type: {job_type}' is no longer a job type: quda_laph removed {task} after its commit 73138ba, and workspace "
+        f"commit 5f70b9d is the last one that generated such jobs. {what} - see wiki/Job-types.md#removed-job-types"
+    )
+    for job_type, task, what in (
+        ("checks", "LAPH_CHECK_PERAMBULATORS",
+         "Every job checks its HDF5 files at its end (wiki/HDF5-files.md#the-check-at-the-end-of-a-job)"),
+        ("merge", "LAPH_MERGE_PERAMBULATORS",
+         "Let jobs that write the same perambulator files run one after the other"),
+    )
+}  # fmt: skip
 REQUIRED_EIGENSOLVER_KEYS = [
     "residual_tolerance",
     "max_iterations",
@@ -522,12 +541,12 @@ def _require_full_unless_testing(
     )
 
 
-def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: int, required: bool):
+def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: int):
     """Validate the source LapH eigenvector selection of one entry; return the selected indices, or None if none.
 
     The selection is either an explicit `indices` list (-> <SourceLaphEigvecIndices>) or an inclusive
-    `index_min`/`index_max` range (-> <SourceLaphEigvecIndexMin>/<...Max>), never both. With `required` false it
-    may also be left out completely (the function then returns None): quda_laph then uses all n_eigs eigenvectors.
+    `index_min`/`index_max` range (-> <SourceLaphEigvecIndexMin>/<...Max>), never both. It may also be left out
+    completely (the function then returns None): quda_laph then uses all n_eigs eigenvectors.
 
     The returned set is the one quda_laph itself computes from the tags:
       - an explicit list: its indices, without repetitions (quda_laph stores them in a std::set). Each index must be
@@ -538,11 +557,10 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
         eigenvector, and quda_laph aborts ("SourceLaphEigvecIndexMin = ... is not a valid index").
 
     Args:
-        entry: the yaml mapping of the computation/check.
+        entry: the yaml mapping of the computation.
         where: dotted yaml location used in error messages.
         yaml_path: the run_details yaml, for error messages.
         n_eigs: number of LapH eigenvectors.
-        required: True if one of the two forms must be given (checks), False if the selection is optional.
 
     Exits via _fail() (message + sys.exit(1)) on the first invalid value.
     """
@@ -551,11 +569,9 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
     if has_indices and has_range:
         _fail(
             yaml_path,
-            f"{where}: has both 'indices' and 'index_min'/'index_max' - use {'exactly' if required else 'at most'} one",
+            f"{where}: has both 'indices' and 'index_min'/'index_max' - use at most one",
         )
     if not has_indices and not has_range:
-        if required:
-            _fail(yaml_path, f"{where}: needs either 'indices' or 'index_min'+'index_max'")
         return None  # no selection: quda_laph uses all n_eigs eigenvectors
 
     if has_indices:
@@ -564,8 +580,11 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
         # ("Empty src laph eigvec indices set"), and a string such as "12 17" would be written
         # into the XML unchecked.
         if not isinstance(indices, list) or not indices:
-            hint = "" if required else " (omit it to use all eigenvectors)"
-            _fail(yaml_path, f"{where}.indices must be a non-empty list of integers, got {indices!r}{hint}")
+            _fail(
+                yaml_path,
+                f"{where}.indices must be a non-empty list of integers, got {indices!r} (omit it to use all "
+                "eigenvectors)",
+            )
         for k, index in enumerate(indices):
             _require_int_in_range(index, 0, n_eigs, f"{where}.indices[{k}]", yaml_path)
         return set(indices)
@@ -592,37 +611,28 @@ def _selected_source_eigvecs(entry: dict, where: str, yaml_path: Path, n_eigs: i
     return set(range(low, high + 1))  # range() excludes its end, hence the + 1
 
 
-def validate_source_eigvec_entry(
-    entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int, selection_required: bool = True
-):
-    """Validate one perams `computations` entry or one checks `checks` entry; return its selected eigenvectors.
+def validate_source_eigvec_entry(entry: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int):
+    """Validate one perams `computations` entry; return its selected eigenvectors.
 
-    Each entry becomes one <Computation> (perams) or <Check> (checks) in the XML: a source time
-    plus the source LapH eigenvector indices, given either as an explicit `indices` list or as
-    an inclusive `index_min`/`index_max` range (see _selected_source_eigvecs()).
-      - checks (selection_required True): one of the two forms is required, as always. The check
-        task only reads files, so a subset needs no testing mode.
-      - perams (selection_required False): the selection is optional. Without it quda_laph
-        computes all eigenvectors. Whether
-        a given subset is allowed depends on testing mode, which the caller decides from the
-        returned set.
+    Each entry becomes one <Computation> in the XML: a source time plus, optionally, the source LapH eigenvector
+    indices, given either as an explicit `indices` list or as an inclusive `index_min`/`index_max` range (see
+    _selected_source_eigvecs()). Without them quda_laph computes all eigenvectors. Whether a given subset is allowed
+    depends on testing mode, which the caller decides from the returned set.
 
     The limits are the ones quda_laph itself enforces when it parses these tags
-    (PerambulatorHandler::setComputationSet and ::setChecks in perambulator_handler.cc). It aborts
+    (PerambulatorHandler::setComputationSet in perambulator_handler.cc). It aborts
     on a source time outside [0, T) and on an explicit index outside [0, n_eigs) - but only after
     the job has waited in the queue and run both smearing tasks, so both are checked here.
 
     Args:
-        entry: the yaml mapping for this computation/check.
+        entry: the yaml mapping for this computation.
         where: dotted yaml location used in error messages.
         yaml_path: the run_details yaml, for error messages.
         n_time: temporal lattice extent T; source_time must be in [0, T).
         n_eigs: number of LapH eigenvectors; every explicit index must be in [0, n_eigs).
-        selection_required: whether `indices` or `index_min`/`index_max` must be given.
 
     Returns:
-        The set of selected eigenvector indices as quda_laph computes it, or None if the entry selects none (only
-        possible with selection_required False).
+        The set of selected eigenvector indices as quda_laph computes it, or None if the entry selects none.
 
     Exits via _fail() (message + sys.exit(1)) on the first invalid value.
     """
@@ -631,7 +641,7 @@ def validate_source_eigvec_entry(
     if "source_time" not in entry:
         _fail(yaml_path, f"{where}: missing required key 'source_time'")
     _require_int_in_range(entry["source_time"], 0, n_time, f"{where}.source_time", yaml_path)
-    return _selected_source_eigvecs(entry, where, yaml_path, n_eigs, required=selection_required)
+    return _selected_source_eigvecs(entry, where, yaml_path, n_eigs)
 
 
 def _validate_job_slurm(job: dict, extents, i: int, yaml_path: Path) -> None:
@@ -781,7 +791,7 @@ def _validate_perambulator_task(
         _fail(yaml_path, f"{where}.computation_set: 'computations' must be a non-empty list")
     for k, entry in enumerate(computations):
         entry_where = f"{where}.computation_set.computations[{k}]"
-        selected = validate_source_eigvec_entry(entry, entry_where, yaml_path, n_time, n_eigs, selection_required=False)
+        selected = validate_source_eigvec_entry(entry, entry_where, yaml_path, n_time, n_eigs)
         # None: no selection keys, i.e. all eigenvectors - always fine. Otherwise the selected
         # set must be all of 0..n_eigs-1 unless testing mode is on.
         if selected is not None:
@@ -793,38 +803,6 @@ def _validate_perambulator_task(
                 "'indices'/'index_min'/'index_max'",
                 yaml_path,
             )
-
-
-def _validate_check_task(task: dict, where: str, yaml_path: Path, n_time: int, n_eigs: int) -> None:
-    """Validate one `check_tasks` entry (one LAPH_CHECK_PERAMBULATORS task).
-
-    n_time (T) and n_eigs (number of LapH eigenvectors) bound each check's source time and
-    explicit eigenvector indices - see validate_source_eigvec_entry(). Each check still needs
-    `indices` or `index_min`/`index_max`, and testing_mode plays no role here: the check task
-    only reads files, so quda_laph lets it check any subset without testing mode.
-    """
-    require(task, "file_list.file_name_stub", yaml_path, label=f"{where}.file_list.file_name_stub")
-    require(task, "log_file_stub", yaml_path, label=f"{where}.log_file_stub")
-    checks = task.get("checks")
-    if not checks:
-        _fail(yaml_path, f"{where}: 'checks' must be a non-empty list")
-    for k, entry in enumerate(checks):
-        validate_source_eigvec_entry(entry, f"{where}.checks[{k}]", yaml_path, n_time, n_eigs)
-
-
-def _validate_merge_task(task: dict, where: str, yaml_path: Path) -> None:
-    """Validate one `merge_tasks` entry (one LAPH_MERGE_PERAMBULATORS task).
-
-    The task merges several perambulator file lists into one, source time by source time:
-    `output_file_list` and every entry of the non-empty `input_file_lists` need a file_name_stub.
-    """
-    require(task, "output_file_list.file_name_stub", yaml_path, label=f"{where}.output_file_list.file_name_stub")
-    input_lists = task.get("input_file_lists")
-    if not input_lists:
-        _fail(yaml_path, f"{where}: 'input_file_lists' must be a non-empty list")
-    for k, entry in enumerate(input_lists):
-        entry_where = f"{where}.input_file_lists[{k}]"
-        require(entry, "file_name_stub", yaml_path, label=f"{entry_where}.file_name_stub")
 
 
 # ---------------------------------------------------------------------------
@@ -1092,7 +1070,7 @@ def _validate_gen_computation(entry, where: str, yaml_path: Path, n_time: int, n
         )
 
     # Source LapH eigenvector indices (optional): the same forms and checks as for perams.
-    selected = _selected_source_eigvecs(entry, where, yaml_path, n_eigs, required=False)
+    selected = _selected_source_eigvecs(entry, where, yaml_path, n_eigs)
     if selected is not None:
         _require_full_unless_testing(
             selected == set(range(n_eigs)),
@@ -1247,14 +1225,14 @@ def _check_gen_perams_stubs_distinct(config: dict, yaml_path: Path) -> None:
     every stub is a well-formed path.
 
     The stubs are found through the field tables of scripts/path_policy.py: every path whose
-    content is "perambulators" is an ordinary stub - the file lists of perams, checks and merge
-    jobs and, since gen_perams jobs also write ordinary perambulators, every gen_perams task's
+    content is "perambulators" is an ordinary stub - the file lists of perams jobs and, since
+    gen_perams jobs also write ordinary perambulators, every gen_perams task's
     `perambulator_file_list` - and every path whose content is "gen_perambulators" a
     generalized one. So this also catches a task whose two stubs are equal (quda_laph's own
     setPerambulatorFileList check), as well as a generalized stub that clashes with another
     gen_perams task's ordinary stub. Ordinary stubs may be shared freely: a gen_perams task
-    can write its ordinary perambulators into the same file list as a perams job, and
-    checks/merge jobs can read it (same file format).
+    can write its ordinary perambulators into the same file list as a perams job (same file
+    format).
 
     Stubs are compared in path_policy.comparable() form: {homefolder}, {account}, {userid},
     {ensemble_name} and {flavor} filled in and the path normalized, but {cfg} (the same for every job of a
@@ -1460,8 +1438,7 @@ def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Pat
     Called for each job of a type in EIGENSOLVER_JOB_TYPES (perams, gen_perams). Their
     SMEAR_QUARK_FIELD task computes the LapH eigenvectors with these settings, which the
     template writes into <LaphEigenSolverInfo> (all of REQUIRED_EIGENSOLVER_KEYS, always). The
-    message names the job that needs the block, because a yaml with only checks/merge jobs may
-    leave it out, so "missing" alone would not explain why it is required here.
+    message names the job that needs the block, so that it says why the block is required.
 
     Args:
         config: the whole yaml (its `ensemble` is already known to be a mapping).
@@ -1634,9 +1611,9 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     testing = config.get("testing_mode", False)
     if not isinstance(testing, bool):
         _fail(yaml_path, f"testing_mode must be a boolean (true/false), got {testing!r}")
-    # Production runs must compute the full set of (generalized) perambulators, so testing mode is refused there -
-    # the same way production mode refuses checks and merge jobs (path_policy.check_production()). Checked before
-    # the jobs, so that this, and not a message about one of their selections, is what the user sees.
+    # Production runs must compute the full set of (generalized) perambulators, so testing mode is refused there.
+    # Checked before the jobs, so that this, and not a message about one of their selections, is what the user
+    # sees.
     if production and testing:
         _fail(
             yaml_path,
@@ -1661,11 +1638,10 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     for k, (dim_name, extent) in enumerate(zip("XYZT", extents)):
         _require_positive_int(extent, f"ensemble.lattice_extents[{k}] ({dim_name})", yaml_path)
 
-    # The bounds that the perams, checks and gen_perams validators below check times and
-    # eigenvector indices against: every time in [0, T) with T = lattice_extents[3], every
-    # explicit LapH eigenvector index in [0, n_eigs). number_laph_eigvecs is checked here for
-    # every yaml, not only for ones with such jobs: every job type (merge too) writes it into
-    # <QuarkLaphSmearingInfo>, so every job needs a valid value anyway.
+    # The bounds that the perams and gen_perams validators below check times and eigenvector
+    # indices against: every time in [0, T) with T = lattice_extents[3], every explicit LapH
+    # eigenvector index in [0, n_eigs). number_laph_eigvecs is checked here once for the whole
+    # yaml: every job type writes it into <QuarkLaphSmearingInfo>.
     n_time = extents[3]
     n_eigs = require(config, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
     _require_positive_int(n_eigs, "ensemble.quark_laph_smearing.number_laph_eigvecs", yaml_path)
@@ -1697,8 +1673,10 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                 f"(e.g. '- type: perams'), got {job!r}",
             )
         job_type = job.get("type")
-        if job_type not in ("perams", "checks", "merge", "gen_perams"):
-            _fail(yaml_path, f"{where}: 'type' must be 'perams', 'checks', 'merge', or 'gen_perams'")
+        if job_type in REMOVED_JOB_TYPES:
+            _fail(yaml_path, f"{where}: {REMOVED_JOB_TYPES[job_type]}")
+        if job_type not in JOB_TYPES:
+            _fail(yaml_path, f"{where}: 'type' must be one of {', '.join(repr(name) for name in JOB_TYPES)}")
         if "config_number" in job:
             _fail(
                 yaml_path,
@@ -1713,19 +1691,7 @@ def validate_config(config: dict, yaml_path: Path) -> None:
             _require_eigensolver(config, where, job_type, yaml_path)
             _validate_smear_gauge_field(job, where, yaml_path)
 
-        if job_type == "checks":
-            require(job, "check_tasks", yaml_path, label=f"{where}.check_tasks")
-            if not job["check_tasks"]:
-                _fail(yaml_path, f"{where}: 'check_tasks' must be a non-empty list")
-            for j, task in enumerate(job["check_tasks"]):
-                _validate_check_task(task, f"{where}.check_tasks[{j}]", yaml_path, n_time, n_eigs)
-        elif job_type == "merge":
-            require(job, "merge_tasks", yaml_path, label=f"{where}.merge_tasks")
-            if not job["merge_tasks"]:
-                _fail(yaml_path, f"{where}: 'merge_tasks' must be a non-empty list")
-            for j, task in enumerate(job["merge_tasks"]):
-                _validate_merge_task(task, f"{where}.merge_tasks[{j}]", yaml_path)
-        elif job_type == "gen_perams":
+        if job_type == "gen_perams":
             # Like perams, the job smears the gauge and quark fields first (the same two
             # stubs), then runs one LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry.
             require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")

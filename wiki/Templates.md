@@ -24,12 +24,10 @@ The XML is split into small pieces:
 | `input_file_xml_imports/task_smear_gauge_field.xml.jinja` | `SMEAR_GAUGE_FIELD` |
 | `input_file_xml_imports/task_smear_quark_field.xml.jinja` | `SMEAR_QUARK_FIELD` |
 | `input_file_xml_imports/task_laph_quark_perambulators.xml.jinja` | `LAPH_QUARK_PERAMBULATORS` (`perams` jobs) |
-| `input_file_xml_imports/task_laph_check_perambulators.xml.jinja` | `LAPH_CHECK_PERAMBULATORS` (`checks` jobs) |
-| `input_file_xml_imports/task_laph_merge_perambulators.xml.jinja` | `LAPH_MERGE_PERAMBULATORS` (`merge` jobs) |
 | `input_file_xml_imports/task_laph_gener_perambulators.xml.jinja` | `LAPH_GENER_PERAMBULATORS` (`gen_perams` jobs) |
 | `input_file_xml_imports/info_blocks.xml.jinja` | the `*Info` blocks that several tasks share: lattice, QUDA precisions, gauge configuration, smearing, action, eigensolver, file lists |
 | `input_file_xml_imports/inverter_info.xml.jinja` | `<InverterInfo>`, with the multigrid preconditioner |
-| `input_file_xml_imports/computation_sets.xml.jinja` | `<ComputationSet>` and `<CheckSet>`: what a task computes or checks |
+| `input_file_xml_imports/computation_sets.xml.jinja` | `<ComputationSet>`: what a task computes |
 
 Each piece is a Jinja **macro** with explicit arguments, so every file states what it needs. Tag names and placement
 follow the source of quda_laph's fork, commit `5deb7e3` and later, the only builds `generate_jobs.py` accepts (see

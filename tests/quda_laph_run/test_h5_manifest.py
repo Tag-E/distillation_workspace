@@ -16,7 +16,7 @@ What is tested
     from the stubs ({tsrc}/{tsnk} replaced or "_tsrc<t>..." appended, ".h5" appended), required and optional source
     times, merged computations of one file, insertion times (default, subsets, backward pairs), Dirac matrices, the
     momenta of the current (q^2max, the port of quda_laph's momentum list, the 7-axis shape and size), relative paths
-    made absolute, no manifest for checks/merge jobs;
+    made absolute;
   - conflicts: one file named as two kinds, or one generalized pair with two sets of Dirac matrices, q^2max or
     insertion times, within a job (refused by build_manifest()) and across the jobs of a batch
     (conflicting_outputs()); (generalized) perambulator files that two jobs write (shared_outputs(), a warning);
@@ -190,17 +190,12 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(pairs[(40, 2)]["output"], "/runs/cfg0007/gp2_7_tsrc40_tsnk2.h5")
 
     def test_relative_paths_are_made_absolute(self):
-        manifest = manifest_for(load_fixture("full"), 1, 2000, run_dir=Path("/scratch/full/cfg2000"))
+        manifest = manifest_for(load_fixture("full"), 0, 2000, run_dir=Path("/scratch/full/cfg2000"))
         outputs = {unit["kind"]: unit["output"] for unit in manifest["units"]}
         self.assertEqual(outputs["smeared_gauge_field"], "/scratch/full/cfg2000/smeared_gauge_field_2000.h5")
         self.assertEqual(outputs["eigenvalues"], "/scratch/full/cfg2000/laph_eigenvalues_2000.h5")
         self.assertEqual(manifest["units"][3]["output"], "/scratch/full/cfg2000/quark_perambs_2000_tsrc8.h5")
         self.assertEqual(manifest["run_dir"], "/scratch/full/cfg2000")
-
-    def test_no_manifest_for_checks_and_merge(self):
-        config = load_fixture("full")
-        self.assertIsNone(manifest_for(config, 0, 2000))  # checks
-        self.assertIsNone(manifest_for(config, 2, 2000))  # merge
 
     def test_the_production_log_is_named_by_production_manifests_only(self):
         # The check records the HDF5 files of a production job in the log its manifest names (made absolute); every
@@ -208,13 +203,13 @@ class ManifestTest(unittest.TestCase):
         log = "repo/quda-laph-run/production_data.csv"
         production = manifest_for(load_fixture("production"), 0, 100, production_log=log)
         self.assertEqual(production["production_log"], os.path.abspath(log))
-        self.assertNotIn("production_log", manifest_for(load_fixture("full"), 1, 2000, production_log=log))
+        self.assertNotIn("production_log", manifest_for(load_fixture("full"), 0, 2000, production_log=log))
         self.assertNotIn("production_log", manifest_for(load_fixture("production"), 0, 100))
 
     def test_manifest_versions(self):
         # Version 4: the files that quda_laph writes itself. The analysis still reads versions 1 to 3 (the manifests of
         # the earlier conversion name their HDF5 files in the same keys).
-        self.assertEqual(manifest_for(load_fixture("full"), 1, 2000)["manifest_version"], 4)
+        self.assertEqual(manifest_for(load_fixture("full"), 0, 2000)["manifest_version"], 4)
         self.assertEqual(h5_manifest.MANIFEST_VERSION, 4)
         self.assertEqual(h5_manifest.READABLE_MANIFEST_VERSIONS, (1, 2, 3, 4))
         self.assertEqual(h5_manifest.KINDS, ("smeared_gauge_field", "eigenvectors", "eigenvalues", "perambulators",
@@ -224,7 +219,7 @@ class ManifestTest(unittest.TestCase):
         # The eigenvalue file named like the eigenvector file once ".h5" is appended: schema.py refuses it before
         # (EigenvalueFileTest); this is the last guard of the manifest itself.
         config = load_fixture("full")
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         resolved.job["laph_eigenvalues_file_name"] = resolved.job["smeared_quark_file_stub"] + ".h5"
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "written both as eigenvectors and as eigenvalues"):
             h5_manifest.build_manifest(resolved, "perams_cfg2000", RUN_DIR)
@@ -233,24 +228,24 @@ class ManifestTest(unittest.TestCase):
         # The perams job's second task computes source times 8 and 12 again, into the same file list: the same
         # files, listed once.
         config = load_fixture("full")
-        tasks = config["jobs"][1]["perambulator_tasks"]
+        tasks = config["jobs"][0]["perambulator_tasks"]
         tasks[1]["computation_set"]["computations"] = copy.deepcopy(tasks[0]["computation_set"]["computations"])
-        perambs = [unit for unit in manifest_for(config, 1, 2000)["units"] if unit["kind"] == "perambulators"]
+        perambs = [unit for unit in manifest_for(config, 0, 2000)["units"] if unit["kind"] == "perambulators"]
         self.assertEqual([unit["tsrc"] for unit in perambs], [8, 12])
 
     def test_momenta_of_the_current(self):
         # Every generalized-perambulator unit records the task's q^2max (insertion_momentum_squared_max): 3 in the
         # full fixture; left out (as in a yaml without the key), it is 0 - quda_laph's default, zero momentum only.
         config = load_fixture("full")
-        gen_units = [unit for unit in manifest_for(config, 3, 2000)["units"] if unit["kind"] == "gen_perambulators"]
+        gen_units = [unit for unit in manifest_for(config, 1, 2000)["units"] if unit["kind"] == "gen_perambulators"]
         self.assertTrue(gen_units)
         self.assertEqual({unit["max_momentum_squared"] for unit in gen_units}, {3})
-        del config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["insertion_momentum_squared_max"]
-        gen_units = [unit for unit in manifest_for(config, 3, 2000)["units"] if unit["kind"] == "gen_perambulators"]
+        del config["jobs"][1]["gen_perambulator_tasks"][0]["computation_set"]["insertion_momentum_squared_max"]
+        gen_units = [unit for unit in manifest_for(config, 1, 2000)["units"] if unit["kind"] == "gen_perambulators"]
         self.assertEqual({unit["max_momentum_squared"] for unit in gen_units}, {0})
         # Only the number is stored, not the list of momenta (it follows from the number); the other kinds of unit
         # have no such key.
-        for unit in manifest_for(load_fixture("full"), 3, 2000)["units"]:
+        for unit in manifest_for(load_fixture("full"), 1, 2000)["units"]:
             self.assertNotIn("momenta", unit)
             self.assertEqual("max_momentum_squared" in unit, unit["kind"] == "gen_perambulators")
 
@@ -258,10 +253,10 @@ class ManifestTest(unittest.TestCase):
         # The last guard (schema.py refuses two values for one stub before): one pair of one file computed by two
         # tasks with different q^2max cannot be one HDF5 file.
         config = load_fixture("full")
-        task = copy.deepcopy(config["jobs"][3]["gen_perambulator_tasks"][0])
+        task = copy.deepcopy(config["jobs"][1]["gen_perambulator_tasks"][0])
         task["computation_set"]["insertion_momentum_squared_max"] = 1
-        config["jobs"][3]["gen_perambulator_tasks"].append(task)
-        resolved = path_policy.resolve_job(config, config["jobs"][3], 2000, GENERATED_AT, where="jobs[3]")
+        config["jobs"][1]["gen_perambulator_tasks"].append(task)
+        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different insertion_momentum_squared_max"):
             h5_manifest.build_manifest(resolved, "gen_perams_cfg2000", RUN_DIR)
 
@@ -269,12 +264,12 @@ class ManifestTest(unittest.TestCase):
         # New with quda_laph's HDF5 files: the file of a pair holds ONE set of insertion times (its data set
         # ins_times), and quda_laph refuses to open it for a computation with another set.
         config = load_fixture("full")
-        computations = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
+        computations = config["jobs"][1]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
         computations[1]["sink_time"] = 12  # the pair (0, 12) of the first computation, with other insertion times
         # schema.py refuses it (test_schema.py: GenPairsPerFileTest); this is the last guard.
         self.assertIn("with the insertion times", validation_error(config))
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different sets of insertion times"):
-            unchecked_manifest(config, 3, 2000)
+            unchecked_manifest(config, 1, 2000)
 
     def test_insertion_momentum_list(self):
         # The port of quda_laph's insertionMomentumList() (gen_perambulator_kernels.cc, commit 5bec64d): by n^2,
@@ -303,19 +298,19 @@ class ManifestTest(unittest.TestCase):
 
     def test_one_pair_with_two_lists_of_dirac_matrices_is_refused(self):
         config = load_fixture("full")
-        task = copy.deepcopy(config["jobs"][3]["gen_perambulator_tasks"][0])
+        task = copy.deepcopy(config["jobs"][1]["gen_perambulator_tasks"][0])
         task["computation_set"]["insertion_gammas"] = ["gamma5"]
-        config["jobs"][3]["gen_perambulator_tasks"].append(task)
+        config["jobs"][1]["gen_perambulator_tasks"].append(task)
         with self.assertRaisesRegex(h5_manifest.H5ManifestError, "two different lists of Dirac matrices"):
-            unchecked_manifest(config, 3, 2000)
+            unchecked_manifest(config, 1, 2000)
 
     def test_conflicts_and_shared_files_across_jobs(self):
         config = load_fixture("full")
         # The gen_perams job writes its ordinary perambulators into the perams job's file list: source time 12 (the
         # sink of its first pair... and the perams job's second source time) is written by both jobs.
-        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+        set_at(config, ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
                "quark_perambs_{cfg}")  # fmt: skip
-        perams, gen = manifest_for(config, 1, 2000), manifest_for(config, 3, 2000)
+        perams, gen = manifest_for(config, 0, 2000), manifest_for(config, 1, 2000)
         shared = h5_manifest.shared_outputs([perams, None, gen])
         self.assertEqual([output for output, _ in shared], [f"{RUN_DIR}/quark_perambs_2000_tsrc12.h5"])
         self.assertEqual(shared[0][1], ["perams_cfg2000", "gen_perams_cfg2000"])
@@ -323,11 +318,11 @@ class ManifestTest(unittest.TestCase):
         # A second gen_perams job with the same stub and pair, but other Dirac matrices: quda_laph would refuse the
         # file in whichever job comes second. (schema.py refuses such a yaml; conflicting_outputs() is the guard of
         # generate_jobs.py for what the yaml rules cannot see.)
-        other = copy.deepcopy(config["jobs"][3])
+        other = copy.deepcopy(config["jobs"][1])
         other["name"] = "other"
         other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
         config["jobs"].append(other)
-        conflicts = h5_manifest.conflicting_outputs([gen, unchecked_manifest(config, 4, 2000)])
+        conflicts = h5_manifest.conflicting_outputs([gen, unchecked_manifest(config, 2, 2000)])
         self.assertEqual(len(conflicts), 2)  # both pairs of the task
         self.assertIn("two different lists of Dirac matrices", conflicts[0][1])
         self.assertIn("in gen_perams_cfg2000", conflicts[0][1])
@@ -406,37 +401,37 @@ class H5ConfigRulesTest(unittest.TestCase):
             schema.warn_obsolete_keys(load_fixture("full"))
         self.assertEqual(stderr.getvalue(), "")
         config = load_fixture("full")
-        set_at(config, ("jobs", 2, "merge_tasks", 0, "input_file_lists", 1, "max_file_number"), 3)
-        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "min_file_number"), 0)
+        set_at(config, ("jobs", 0, "perambulator_tasks", 1, "file_list", "max_file_number"), 3)
+        set_at(config, ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "min_file_number"), 0)
         self.assertEqual(schema.obsolete_key_locations(config), [
-            "jobs[2].merge_tasks[0].input_file_lists[1].max_file_number",
-            "jobs[3].gen_perambulator_tasks[0].perambulator_file_list.min_file_number",
+            "jobs[0].perambulator_tasks[1].file_list.max_file_number",
+            "jobs[1].gen_perambulator_tasks[0].perambulator_file_list.min_file_number",
         ])  # fmt: skip
 
     def test_unit_placeholders_only_in_perambulator_stubs(self):
         cases = [
             (
-                ("jobs", 1, "smeared_quark_file_stub"),
+                ("jobs", 0, "smeared_quark_file_stub"),
                 "sq_{cfg}_{tsrc}",
                 "may not use {tsrc}: it is the source time of one (generalized) perambulator file, filled in by "
                 "quda_laph, only in the file_name_stub of (generalized) perambulator files",
             ),
             (
-                ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub"),
                 "p_{tsrc}_{tsnk}",
                 "may not use {tsnk}: it is the sink time of one generalized-perambulator file, filled in by quda_laph, "
                 "only in the file_name_stub of generalized perambulator files",
             ),
             (
-                ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+                ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
                 "p_{tsnk}",
                 "may not use {tsnk}",
             ),
-            (("jobs", 1, "laph_eigenvalues_file_name"), "ev_{tsrc}", "may not use {tsrc}"),
+            (("jobs", 0, "laph_eigenvalues_file_name"), "ev_{tsrc}", "may not use {tsrc}"),
             (("paths", "input_xml_file"), "/x/{tsrc}.xml", "may not use {tsrc}"),
             # quda_laph knows {tsrc} only in exactly this spelling (LaphH5Layout::checkStub).
             (
-                ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub"),
                 "p_{tsrc:02d}",
                 "write {tsrc} without a format spec: quda_laph fills it in itself",
             ),
@@ -444,18 +439,15 @@ class H5ConfigRulesTest(unittest.TestCase):
         for location, value, fragment in cases:
             with self.subTest(location=location, value=value):
                 self.assert_refused(set_at(load_fixture("full"), location, value), fragment)
-        # Accepted: {tsrc} in every perambulator stub (written and read), {tsrc} and {tsnk} in a generalized one.
+        # Accepted: {tsrc} in every perambulator stub, {tsrc} and {tsnk} in a generalized one.
         config = load_fixture("full")
-        for location in (("jobs", 0, "check_tasks", 0, "file_list", "file_name_stub"),
-                         ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub"),
-                         ("jobs", 1, "perambulator_tasks", 1, "file_list", "file_name_stub"),
-                         ("jobs", 2, "merge_tasks", 0, "output_file_list", "file_name_stub"),
-                         ("jobs", 2, "merge_tasks", 0, "input_file_lists", 0, "file_name_stub")):  # fmt: skip
+        for location in (("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub"),
+                         ("jobs", 0, "perambulator_tasks", 1, "file_list", "file_name_stub")):  # fmt: skip
             set_at(config, location, "t{tsrc}/quark_perambs_{cfg}")
-        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name_stub"), "g/{tsrc}/{tsnk}.h5")
+        set_at(config, ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub"), "g/{tsrc}/{tsnk}.h5")
         self.assertIsNone(validation_error(config))
         # resolve_job() leaves them for quda_laph, and fills in the rest.
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         self.assertEqual(
             resolved.job["perambulator_tasks"][0]["file_list"]["file_name_stub"], "t{tsrc}/quark_perambs_2000"
         )

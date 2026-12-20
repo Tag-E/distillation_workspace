@@ -42,8 +42,6 @@
 {% from "input_file_xml_imports/task_smear_gauge_field.xml.jinja" import smear_gauge_field_task %}
 {% from "input_file_xml_imports/task_smear_quark_field.xml.jinja" import smear_quark_field_task %}
 {% from "input_file_xml_imports/task_laph_quark_perambulators.xml.jinja" import laph_quark_perambulators_task %}
-{% from "input_file_xml_imports/task_laph_check_perambulators.xml.jinja" import laph_check_perambulators_task %}
-{% from "input_file_xml_imports/task_laph_merge_perambulators.xml.jinja" import laph_merge_perambulators_task %}
 {% from "input_file_xml_imports/task_laph_gener_perambulators.xml.jinja" import laph_gener_perambulators_task %}
 {% set ensemble = config.ensemble %}
 {# The gauge configuration of this config number, e.g. /data/cfgs/cfg_2000.lime ({cfg} already filled in). #}
@@ -80,18 +78,6 @@
   {# One LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry. #}
   {% for task in job.gen_perambulator_tasks %}
   {{ laph_gener_perambulators_task(task, job, ensemble, gauge_file, cfg, testing_mode) }}
-  {% endfor %}
-
-  {% elif job.type == "checks" %}
-  {# One LAPH_CHECK_PERAMBULATORS task per check_tasks entry (develop builds only). #}
-  {% for task in job.check_tasks %}
-  {{ laph_check_perambulators_task(task, ensemble, gauge_file, cfg) }}
-  {% endfor %}
-
-  {% elif job.type == "merge" %}
-  {# One LAPH_MERGE_PERAMBULATORS task per merge_tasks entry (develop builds only). #}
-  {% for task in job.merge_tasks %}
-  {{ laph_merge_perambulators_task(task, ensemble, gauge_file, cfg) }}
   {% endfor %}
   {% endif %}
 </QudaLaph>

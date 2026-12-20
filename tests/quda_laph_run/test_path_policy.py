@@ -89,11 +89,9 @@ FAKE_EXPONENTIAL_CLOVER_REFUSAL = b"<ExponentialClover> needs a QUDA with the ex
 
 # The yaml locations of some paths of the fixtures, used by several tests.
 # full.yaml's jobs: [0] checks, [1] perams, [2] merge, [3] gen_perams.
-FULL_PERAMS_EIGVECS = ("jobs", 1, "smeared_quark_file_stub")
-FULL_PERAMS_STUB = ("jobs", 1, "perambulator_tasks", 0, "file_list", "file_name_stub")
-FULL_CHECKS_READ_STUB = ("jobs", 0, "check_tasks", 0, "file_list", "file_name_stub")
-FULL_MERGE_INPUT_STUB = ("jobs", 2, "merge_tasks", 0, "input_file_lists", 0, "file_name_stub")
-FULL_GEN_STUB = ("jobs", 3, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
+FULL_PERAMS_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
+FULL_PERAMS_STUB = ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub")
+FULL_GEN_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
 # production.yaml's jobs: [0] perams, [1] gen_perams.
 PROD_SMEARED_GAUGE = ("jobs", 0, "smeared_gauge_file_name")
 PROD_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
@@ -289,7 +287,7 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
         # {cfg:05d} worked in stubs before these rules (str.format()), and still does.
         config = set_at(load_fixture("full"), FULL_PERAMS_EIGVECS, "sq_{cfg:05d}")
         self.assert_valid(config)
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 42, GENERATED_AT)
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 42, GENERATED_AT)
         self.assertEqual(resolved.job["smeared_quark_file_stub"], "sq_00042")
 
     def test_gauge_config_file_still_needs_a_literal_cfg(self):
@@ -313,7 +311,7 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
 
     def test_clock_placeholders_are_refused_in_paths_that_are_only_read(self):
         # Another run of generate_jobs.py wrote those files, at another time: {date}/{timestamp} can't find them.
-        for location in (("paths", "gauge_config_file"), FULL_CHECKS_READ_STUB, FULL_MERGE_INPUT_STUB):
+        for location in (("paths", "gauge_config_file"),):
             for name in path_policy.CLOCK_PLACEHOLDERS:
                 with self.subTest(location=label_of(location), placeholder=name):
                     config = set_at(load_fixture("full"), location, f"/data/{{{name}}}/x_{{cfg}}")
@@ -389,10 +387,10 @@ class ComponentValuesTest(unittest.TestCase, CheckMixin):
 
     def test_job_names_used_in_a_path_must_be_folder_names(self):
         # full.yaml's job files use {job}; a job `name` with a space would put the space into those paths.
-        config = set_at(load_fixture("full"), ("jobs", 1, "name"), "my perams")
+        config = set_at(load_fixture("full"), ("jobs", 0, "name"), "my perams")
         self.assert_refused(
             config,
-            "jobs[1]: the job's name 'my perams' is used in a path ({job}, e.g. by paths.input_xml_file), so it must "
+            "jobs[0]: the job's name 'my perams' is used in a path ({job}, e.g. by paths.input_xml_file), so it must "
             "be a plain folder name",
         )
         # Without {job} in any path (all six job files given without it), the name is free again.
@@ -493,29 +491,6 @@ class ProductionTest(unittest.TestCase, CheckMixin):
         set_at(config, ("paths", "gauge_config_file"), "/other/cfg_{cfg}.lime")
         self.assert_valid(config)
 
-    def test_checks_and_merge_jobs_are_refused(self):
-        # Minimal jobs that are valid on their own for production.yaml's lattice (16 eigenvectors, T = 48), so
-        # that the job type is the only thing wrong with them.
-        slurm = {"nodes": 1, "gpus_per_node": 1, "npartitions": [1, 1, 1, 1]}
-        file_list = {"file_name_stub": "p_{cfg}", "min_file_number": 0, "max_file_number": 1}
-        jobs = [
-            {"type": "checks", "slurm": slurm, "check_tasks": [
-                {"file_list": file_list, "log_file_stub": "log_{cfg}", "checks": [{"source_time": 0, "indices": [0]}]}
-            ]},
-            {"type": "merge", "slurm": slurm, "merge_tasks": [
-                {"output_file_list": file_list, "input_file_lists": [dict(file_list, file_name_stub="q_{cfg}")]}
-            ]},
-        ]  # fmt: skip
-        for job in jobs:
-            with self.subTest(job_type=job["type"]):
-                config = load_fixture("production")
-                config["jobs"].append(job)
-                self.assert_refused(
-                    config, f"paths.production is true, so jobs[2] (a {job['type']} job) is not allowed"
-                )
-                # The same job is fine without production.
-                self.assert_valid(set_at(config, ("paths", "production"), False))
-
     def test_production_off_allows_any_layout(self):
         config = set_at(load_fixture("production"), ("paths", "production"), False)
         set_at(config, ("paths", "homefolder"), "/somewhere/else")
@@ -551,7 +526,7 @@ class GenPeramsStubsTest(unittest.TestCase, CheckMixin):
 
     def test_a_task_whose_two_stubs_are_equal_is_caught(self):
         config = load_fixture("full")
-        ordinary = ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub")
+        ordinary = ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub")
         set_at(config, FULL_GEN_STUB, get_at(config, ordinary))
         self.assert_refused(config, f"is also used by {label_of(ordinary)}")
 
@@ -562,7 +537,7 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
     def test_defaults_are_the_production_layout(self):
         config = with_default_job_files(load_fixture("full"))
         self.assert_valid(config)
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         home = "/fake/scratch/home"
         # Every job file but the run-log stub carries the {timestamp} of GENERATED_AT (2026-01-01 12:30:45), so that
         # generating the same job again later gives new files instead of overwriting these.
@@ -583,7 +558,7 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         )
         # Another generation of the same job, a second later: every job file is a new one; the run-log stub stays
         # (the run logs' names hold their submission time and job id, so they never collide anyway).
-        later = path_policy.resolve_job(config, config["jobs"][1], 2000, datetime(2026, 1, 1, 12, 30, 46))
+        later = path_policy.resolve_job(config, config["jobs"][0], 2000, datetime(2026, 1, 1, 12, 30, 46))
         for key, path in resolved.job_files.items():
             with self.subTest(key=key):
                 if key == "run_log_stub":
@@ -596,8 +571,8 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         self.assertNotIn("input_xml_file", config["paths"])
         self.assertEqual(resolved.job_file_dirs, sorted(os.path.dirname(p) for p in resolved.job_files.values()))
         # {job} is the job's `name` when it has one.
-        config["jobs"][1]["name"] = "part1"
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT)
+        config["jobs"][0]["name"] = "part1"
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT)
         self.assertEqual(resolved.job_files["input_xml_file"],
                          f"{home}/input_xml/ens-name/cfg2000_part1_timestamp20260101_123045_input_xml.xml")  # fmt: skip
 
@@ -679,11 +654,11 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         collisions = dict(path_policy.colliding_job_files(resolved))
         self.assertEqual(
             collisions["/x/cfg2000.xml"],
-            [f"paths.input_xml_file of jobs[{index}] for cfg 2000" for index in range(4)],
+            [f"paths.input_xml_file of jobs[{index}] for cfg 2000" for index in range(2)],
         )
         self.assertEqual(
             collisions["/fake/scratch/full/cfg2000/perams_cfg2000.out"],
-            ["paths.slurm_out_file of jobs[1] for cfg 2000", "paths.quda_laph_log_file of jobs[1] for cfg 2000"],
+            ["paths.slurm_out_file of jobs[0] for cfg 2000", "paths.quda_laph_log_file of jobs[0] for cfg 2000"],
         )
         self.assertFalse(any("run_logs" in path for path in collisions))
 
@@ -741,11 +716,10 @@ class ResolveTest(unittest.TestCase):
         config = load_fixture("full")
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{cfg}/eigenvector")  # absolute, written
-        set_at(config, ("jobs", 1, "smeared_gauge_file_name"), "sg/{timestamp}/gauge")  # relative, written
-        set_at(config, FULL_CHECKS_READ_STUB, "/data/perambs/{cfg}/p")  # absolute, read
+        set_at(config, ("jobs", 0, "smeared_gauge_file_name"), "sg/{timestamp}/gauge")  # relative, written
         original = copy.deepcopy(config)
 
-        perams = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        perams = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         self.assertEqual(config, original, "resolve_job() must not modify the yaml")
         self.assertEqual(perams.output_dir, Path("/fake/scratch/home/runs/20260101"))
         self.assertEqual(perams.config["paths"]["gauge_config_file"], "/fake/cfgs/cfg_2000.lime")
@@ -754,10 +728,6 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(perams.written_absolute_dirs, ["/fake/scratch/home/eig/2000"])
         self.assertEqual(perams.written_relative_dirs, ["sg/20260101_123045"])
         self.assertEqual(perams.read_absolute_dirs, [])
-
-        checks = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
-        self.assertEqual(checks.read_absolute_dirs, [(label_of(FULL_CHECKS_READ_STUB), "/data/perambs/2000")])
-        self.assertEqual(checks.written_absolute_dirs, [])  # nothing a checks job only reads is ever created
 
     def test_output_dir_without_clock(self):
         # run_jobs.py's fallback for submit_job.sh files without a RUN_DIR line.
@@ -810,7 +780,6 @@ class FileSystemTest(unittest.TestCase):
         set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "cfg_{cfg}.lime"))
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs")
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{cfg}/eigenvector")
-        set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))
         return config
 
     def test_directories_to_create(self):
@@ -825,20 +794,8 @@ class FileSystemTest(unittest.TestCase):
         path_policy.create_directories(expected)
         for folder in expected:
             self.assertTrue(os.path.isdir(folder), folder)
-        # Once they exist, nothing is left to create; the folder the checks job only reads was never created.
+        # Once they exist, nothing is left to create.
         self.assertEqual(path_policy.directories_to_create(resolved), [])
-        self.assertFalse((self.tmp / "elsewhere").exists())
-
-    def test_missing_read_dirs_are_reported(self):
-        resolved = self.resolved_jobs(self.config_in_tmp())
-        missing = path_policy.missing_read_dirs(resolved, set())
-        label = label_of(FULL_CHECKS_READ_STUB)
-        self.assertEqual(
-            missing, [(label, str(self.tmp / "elsewhere" / "2000")), (label, str(self.tmp / "elsewhere" / "2004"))]
-        )
-        # A folder that is about to be created (another job writes it) is not reported.
-        will_exist = {str(self.tmp / "elsewhere" / "2000"), str(self.tmp / "elsewhere" / "2004")}
-        self.assertEqual(path_policy.missing_read_dirs(resolved, will_exist), [])
 
     def test_missing_gauge_configs(self):
         config = self.config_in_tmp()
@@ -877,7 +834,7 @@ class SubmitScriptTest(unittest.TestCase):
     def render_for(self, run_dir: Path, relative_dirs) -> str:
         """Render the submit script of full.yaml's perams job for config 42, with the relative folders given."""
         config = load_fixture("full")
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 42, GENERATED_AT, where="jobs[1]")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 42, GENERATED_AT, where="jobs[0]")
         resolved.written_relative_dirs = list(relative_dirs)
         return render.render_submit_script(
             resolved=resolved,
@@ -975,19 +932,18 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs/{date}")
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
         # The gen_perams job shares the eigenvectors (as real yamls do): both jobs convert them into one HDF5 file.
-        set_at(config, ("jobs", 3, "smeared_quark_file_stub"), "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
+        set_at(config, ("jobs", 1, "smeared_quark_file_stub"), "{homefolder}/eig/{ensemble_name}/{cfg}/eigenvector")
         # The LapH eigenvalue file of both jobs (they share the eigenvector stub, so they must share it too):
         # absolute, with a folder that generate_jobs.py must create (quda_laph does not).
-        for job in (1, 3):
+        for job in (0, 1):
             set_at(config, ("jobs", job, "laph_eigenvalues_file_name"), "{homefolder}/eigvals/{cfg}/eigenvalues")
         set_at(config, FULL_PERAMS_STUB, "{homefolder}/perambs/{cfg}/perambs_{timestamp}")
         # The perams job's second task computes the same source times (8, 12): it must write the same file list,
         # or the HDF5 conversion would have to write one HDF5 file per source time from two file lists, which
         # generate_jobs.py refuses (see H5ConversionGenerateTest).
-        set_at(config, ("jobs", 1, "perambulator_tasks", 1, "file_list", "file_name_stub"),
+        set_at(config, ("jobs", 0, "perambulator_tasks", 1, "file_list", "file_name_stub"),
                "{homefolder}/perambs/{cfg}/perambs_{timestamp}")  # fmt: skip
-        set_at(config, ("jobs", 1, "smeared_gauge_file_name"), "smeared gauge/{cfg}/sg")  # relative, with a folder
-        set_at(config, FULL_CHECKS_READ_STUB, str(self.tmp / "elsewhere" / "{cfg}" / "p"))  # read, missing
+        set_at(config, ("jobs", 0, "smeared_gauge_file_name"), "smeared gauge/{cfg}/sg")  # relative, with a folder
         return config
 
     def run_main(self, yaml_path: Path, *options: str, login: str = "doe1", answer: Optional[str] = None,
@@ -1061,7 +1017,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         config = self.config()
         # A stub with a folder per source time: only the folder before it is created here (quda_laph creates the
         # tsrc<t>/ folders when it writes the files), and the stub reaches the XML with {tsrc} in it.
-        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+        set_at(config, ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
                "{homefolder}/gperambs/{cfg}/tsrc{tsrc}/p_tsrc{tsrc}.h5")  # fmt: skip
         stdout, stderr, status = self.run_main(self.write_yaml(config))
         self.assertIsNone(status, stderr)
@@ -1077,10 +1033,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
             self.assertTrue((self.home / folder).is_dir(), folder)
             self.assertIn(f"Created folder {self.home / folder}", stdout)
         self.assertEqual(list((self.home / "gperambs" / "2000").iterdir()), [])  # no literal tsrc{tsrc} folder
-        # The run directories are created by the submit script, at submit time; read-only folders never.
+        # The run directories are created by the submit script, at submit time.
         self.assertFalse((self.home / "runs" / "20260101" / "cfg2000").exists())
-        self.assertFalse((self.tmp / "elsewhere").exists())
-        self.assertIn(f"reads from {self.tmp / 'elsewhere' / '2000'}, which does not exist", stderr)
 
         # The three files are written once, at their yaml paths (by default with the {timestamp} of this run in their
         # names); jobs/<name>_timestamp<timestamp>/ holds links to them, with the names the files had in jobs/<name>/
@@ -1091,8 +1045,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertEqual(xml.name, "cfg2000_perams_timestamp20260101_123045_input_xml.xml")  # spelled out once
         job_dir = self.tmp / "jobs" / "perams_cfg2000_timestamp20260101_123045"
         self.assertEqual(sorted(p.name for p in (self.tmp / "jobs").iterdir()),
-                         sorted(f"{job}_cfg{cfg}_timestamp20260101_123045" for job in ("checks", "perams", "merge",
-                                                                                         "gen_perams")
+                         sorted(f"{job}_cfg{cfg}_timestamp20260101_123045" for job in ("perams", "gen_perams")
                                 for cfg in (2000, 2004)))  # fmt: skip
         links = {"in_params_perams_cfg2000.xml": xml, "in_job_perams_cfg2000.sh": slurm_job, "submit_job.sh": submit}
         self.assertEqual(sorted(p.name for p in job_dir.iterdir()), sorted(links))
@@ -1254,7 +1207,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         status, stdout, _ = self.clean("--list")
         self.assertEqual(status, 0)
         self.assertIn("[1] 20260101_123045  ", stdout)
-        self.assertIn("8 job(s), 1 submitted", stdout)
+        self.assertIn("4 job(s), 1 submitted", stdout)
         self.assertIn("[2] 20260101_123145  ", stdout)
 
         # The first generation alone: its own files go (job files, job folders, the run log and its copies), the home
@@ -1290,11 +1243,11 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         xml.write_text("edited")
 
         # One question for the whole batch, listing the files; any answer but "y" stops before writing anything.
-        # 8 jobs (2 configs x 4 templates), each with its jobs/<name>_timestamp<timestamp>/ folder and 3 generated
+        # 4 jobs (2 configs x 2 templates), each with its jobs/<name>_timestamp<timestamp>/ folder and 3 generated
         # files (no .out or .log yet: the jobs never ran).
         stdout, stderr, status = self.run_main(yaml_path, answer="n")
         self.assertEqual(status, 1)
-        self.assertEqual(stdout.count("Found 32 file(s) of jobs that were generated (or run) before:"), 1)
+        self.assertEqual(stdout.count("Found 16 file(s) of jobs that were generated (or run) before:"), 1)
         self.assertIn(f"  - {xml}\n", stdout)
         self.assertIn("a job that is still waiting in the queue would start with the new input XML", stdout)
         self.assertEqual(xml.read_text(), "edited")
@@ -1385,9 +1338,10 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         stdout, stderr, status = self.run_main(self.write_yaml(self.config()), "--dry-run")
         self.assertIsNone(status, stderr)
         self.assertIn(f"Dry run: would create folder {self.home / 'runs' / '20260101'}", stdout)
-        self.assertIn(f"Dry run: would write {default_job_file(self.home, 'input_xml', 2004, 'merge')}", stdout)
-        self.assertIn("Dry run OK - would generate 8 job(s)", stdout)
-        self.assertIn("'merge_cfg2004_timestamp20260101_123045'", stdout)  # the folders of jobs/ it would link from
+        self.assertIn(f"Dry run: would write {default_job_file(self.home, 'input_xml', 2004, 'gen_perams')}", stdout)
+        self.assertIn("Dry run OK - would generate 4 job(s)", stdout)
+        # The folders of jobs/ it would link from.
+        self.assertIn("'gen_perams_cfg2004_timestamp20260101_123045'", stdout)
         self.assertFalse(self.home.exists())
         self.assertFalse((self.tmp / "jobs").exists())
 
@@ -1404,7 +1358,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # perams job's, and the sink of the gen_perams job's first pair) is then written by both jobs - a warning,
         # since the jobs may well run one after the other.
         config = self.config()
-        set_at(config, ("jobs", 3, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
+        set_at(config, ("jobs", 1, "gen_perambulator_tasks", 0, "perambulator_file_list", "file_name_stub"),
                "{homefolder}/perambs/{cfg}/perambs_{timestamp}")  # fmt: skip
         stdout, stderr, status = self.run_main(self.write_yaml(config), "--dry-run")
         self.assertIsNone(status, stderr)
@@ -1416,7 +1370,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         # A second gen_perams job with the same stubs and pairs but other Dirac matrices: quda_laph would refuse the
         # files in whichever job runs second, so generation stops before anything is written (the yaml rules see it
         # already: schema._check_gen_pairs_per_file(); h5_manifest.conflicting_outputs() is the last guard).
-        other = copy.deepcopy(config["jobs"][3])
+        other = copy.deepcopy(config["jobs"][1])
         other["name"] = "other"
         other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
         config["jobs"].append(other)
@@ -1590,12 +1544,6 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         stdout, stderr, status = self.run_main(self.write_yaml(self.config()), exp_clover_refused=True)
         self.assertIsNone(status, stderr)
         self.assertNotIn("Clover term", stdout)
-        # Only checks and merge jobs, which read the headers of existing files: such a build can run them.
-        config = self.exponential_clover_config()
-        config["jobs"] = [job for job in config["jobs"] if job["type"] in ("checks", "merge")]
-        stdout, stderr, status = self.run_main(self.write_yaml(config), "--overwrite", exp_clover_refused=True)
-        self.assertIsNone(status, stderr)
-        self.assertNotIn("Clover term", stdout)
 
 
 # ---------------------------------------------------------------------------
@@ -1637,10 +1585,11 @@ class GuardTest(unittest.TestCase):
     def test_every_written_path_is_fixed_in_production(self):
         # The rule of production mode: every path a production job writes (and the home folder they are all built
         # on) has its place in PRODUCTION_LAYOUT; only the inputs, which a job READs, are free - today that is
-        # paths.gauge_config_file alone. A new path key added to PATHS_FIELDS, or to the fields of a production job
-        # type in JOB_PATH_FIELDS, must therefore come with a layout entry for its content, or this test fails.
+        # paths.gauge_config_file alone. A new path key added to PATHS_FIELDS, or to the fields of a job type in
+        # JOB_PATH_FIELDS (every job type is allowed in production), must therefore come with a layout entry for its
+        # content, or this test fails.
         specs = list(path_policy.PATHS_FIELDS)
-        for job_type in path_policy.PRODUCTION_JOB_TYPES:
+        for job_type in schema.JOB_TYPES:
             specs.extend(path_policy.JOB_PATH_FIELDS[job_type])
         free = []
         for spec in specs:
@@ -1657,14 +1606,13 @@ class GuardTest(unittest.TestCase):
 
     def test_example_follows_the_production_layout(self):
         # run_details/example.yaml is the template people copy. Every path its jobs write follows the production
-        # layout, so a copy becomes a production yaml by switching production on, moving the home folder to the
-        # production one and dropping the checks and merge jobs (refused in production) - nothing else.
+        # layout, so a copy becomes a production yaml by switching production on and moving the home folder to the
+        # production one - nothing else.
         config = schema.load_yaml(EXAMPLE_YAML)
         set_at(config, ("cluster", "account"), "testproj")  # the example ships CHANGE_ME, which is refused
         set_at(config, ("paths", "production"), True)
         set_at(config, ("paths", "homefolder"), path_policy.PRODUCTION_LAYOUT["homefolder"])
-        config["jobs"] = [job for job in config["jobs"] if job["type"] in path_policy.PRODUCTION_JOB_TYPES]
-        self.assertEqual(sorted({job["type"] for job in config["jobs"]}), sorted(path_policy.PRODUCTION_JOB_TYPES))
+        self.assertEqual(sorted({job["type"] for job in config["jobs"]}), sorted(schema.JOB_TYPES))
         self.assertIsNone(validation_error(config))
 
     def test_the_production_layout_is_listed_in_full(self):

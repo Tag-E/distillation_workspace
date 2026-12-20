@@ -20,7 +20,7 @@ Usage (plain python3, if pyyaml and jinja2 are already importable):
 
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
-templates (any mix of perams, gen_perams, checks and merge). For every (config number, job
+templates (any mix of perams and gen_perams). For every (config number, job
 template) pair it writes 3 files, each rendered from a Jinja template in jinja_templates/ (see
 scripts/render.py): the quda_laph input XML, the SLURM job script, and a submit script that makes
 the shared run directory (paths.output_dir/cfg<NNNN>), submits the job script from there and
@@ -106,8 +106,8 @@ def parse_args():
     """Return the options of the command line (sys.argv[1:]) as an argparse.Namespace.
 
     Each option has its default when not given: args.yaml, args.cfg and args.cfg_range are None (main() then uses
-    the only yaml of run_details/ and the yaml's own config numbers), args.overwrite and args.dry_run False. A bad option makes argparse print the
-    usage and exit with status 2.
+    the only yaml of run_details/ and the yaml's own config numbers), args.overwrite and args.dry_run False. A bad
+    option makes argparse print the usage and exit with status 2.
     """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--yaml", type=Path, help="path to a run_details/*.yaml file")
@@ -237,7 +237,7 @@ def exponential_clover_support(config: dict, yaml_path: Path, quda_exec: Path) -
     whose action asks for the term, when the task sets up its solver: after the job's wait in the queue and its
     smearing tasks. So the installed binary is probed (repo_paths.refuses_exponential_clover()), and:
       - exponential_clover false or left out, or no perams or gen_perams job in the yaml: nothing to check, no
-        message (checks and merge jobs only read the headers of existing files, which such a build still can);
+        message;
       - the build has the term (or is older than 94c6c4f, see repo_paths.EXPONENTIAL_CLOVER_REFUSAL): one line
         saying the action uses the exponentiated term;
       - it refuses the term: refused (exit), in production and in testing alike, since the jobs could only fail.
@@ -623,8 +623,8 @@ def main():
     # script before it has created any folder or written any job - and --dry-run checks the rendering too.
     rendered = []  # (name, job_dir, [GeneratedFile, ...]) per job
     for cfg, _, name, resolved_job in resolved:
-        # Shared by all job types of this cfg: e.g. a checks job reads the perambulator files a perams job of the
-        # same cfg wrote there. Built from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
+        # Shared by all job types of this cfg, so that relative paths of different jobs name the same files. Built
+        # from the filled-in output_dir, so it holds this run's {date}/{timestamp}.
         run_dir = resolved_job.output_dir / schema.run_dir_name(cfg)
         files = render_job_files(resolved_job, name, job_folders[name], repo_root, quda_exec, run_dir, yaml_path,
                                  generated_at, manifests[name])  # fmt: skip

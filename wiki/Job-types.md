@@ -1,5 +1,5 @@
 Each entry of the yaml's `jobs` list has a `type`, which decides which quda_laph tasks its input XML runs. This
-page describes `perams`, `checks` and `merge`; `gen_perams` has its own page,
+page describes `perams`; `gen_perams` has its own page,
 [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). The keys every job has (`type`, `name`, `slurm`) are
 on [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#jobs).
 
@@ -8,14 +8,14 @@ on [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/T
 | `type` | quda_laph tasks, in order | Reads | Writes |
 | --- | --- | --- | --- |
 | `perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_QUARK_PERAMBULATORS` per `perambulator_tasks` entry | the gauge configuration | smeared gauge field, LapH eigenvectors and [eigenvalues](#the-laph-eigenvalue-file), perambulators |
-| `checks` | one `LAPH_CHECK_PERAMBULATORS` per `check_tasks` entry | perambulators | check logs |
-| `merge` | one `LAPH_MERGE_PERAMBULATORS` per `merge_tasks` entry | perambulator file lists | one merged file list |
 | `gen_perams` | `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, one `LAPH_GENER_PERAMBULATORS` per entry | the gauge configuration | generalized and ordinary perambulators ([details](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators)) |
 
 All tasks of one job run one after the other in a single quda_laph run. `generate_jobs.py` checks that the
 installed quda_laph is commit `5deb7e3` or later of the fork before it writes anything (see
-[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)). In [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode)
-only `perams` and `gen_perams` jobs are allowed.
+[the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)).
+Every job checks its HDF5 files at its end (see
+[HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)). The
+`checks` and `merge` jobs of earlier versions are gone ([below](#removed-job-types)).
 
 **Paths.** Every file name and stub below may contain the [placeholders](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#placeholders-in-paths)
 `{cfg}`, `{date}`, `{timestamp}`, `{homefolder}`, … A relative one is relative to the run directory of the config,
@@ -27,8 +27,8 @@ system of the [production layout](https://github.com/Tag-E/distillation_workspac
 and production mode requires it.
 
 **File lists.** quda_laph writes perambulators in HDF5 files, one per source time (generalized perambulators: one
-per pair of source and sink time), all named after one stub. A `file_list` (or `output_file_list`,
-`input_file_lists[]`, `perambulator_file_list`) names such a set by its `file_name_stub`, the only key it needs:
+per pair of source and sink time), all named after one stub. A `file_list` (or `perambulator_file_list`) names
+such a set by its `file_name_stub`, the only key it needs:
 
 ```yaml
 file_list:
@@ -190,78 +190,13 @@ with at most `num_levels` entries, each a mapping: levels without an entry use q
 These values are written as given, without further checks. The test fixture
 `tests/quda_laph_run/fixtures/edge.yaml` uses all of them.
 
-## `checks` jobs
-
-A `checks` job re-checks perambulators already stored in a file list, with quda_laph's
-`LAPH_CHECK_PERAMBULATORS` task, one per entry of `check_tasks`. It runs no smearing and no inversion. It is not
-allowed in [production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode).
-
-```yaml
-- type: checks
-  slurm: {nodes: 1, gpus_per_node: 4, time: "00:10:00", npartitions: [1, 1, 2, 2]}
-  check_tasks:
-    - file_list: {file_name_stub: quark_perambs_{cfg}}
-      log_file_stub: cfg{cfg}_logfile
-      checks:
-        - {source_time: 8, indices: [12, 17, 23, 24, 25]}
-        - {source_time: 12, index_min: 24, index_max: 32}
-```
-
-| Key of a check task | Required | XML | Meaning |
-| --- | --- | --- | --- |
-| `file_list` | yes | `<FileListInfo>` | The perambulator files to check. |
-| `log_file_stub` | yes | `<LogFileStub>` | Stub of the log files the results are written to (with `{cfg}`). |
-| `checks` | yes | `<CheckSet>`, one `<Check>` each | A non-empty list of sources: a `source_time` and its eigenvectors, as in the [computations](#computations) of `perams`, except that the eigenvectors are required here, and that any subset may be checked without [testing mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#testing-mode) (the task only reads files). |
-
-**`checks` jobs need quda_laph's `develop` branch**: `LAPH_CHECK_PERAMBULATORS` is not registered on
-`ccmake_compat`. `generate_jobs.py` finds out which branch is installed by probing the binary, and refuses a
-`checks` job, before it writes anything, with a message telling you to rebuild from `develop`. See
-[Build variant detection](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection).
-
-## `merge` jobs
-
-Perambulators computed by separate jobs that each wrote to their own file list, e.g. different source times, or,
-in [testing mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#testing-mode), different subsets of the eigenvectors, can be combined
-into one final file list, for the correlator computation that follows. A `merge` job does that: it runs quda_laph's
-`LAPH_MERGE_PERAMBULATORS` task, one per entry of `merge_tasks`, source time by source time. Records that are equal in
-two inputs are fine; different values stop the run (quda_laph's overwrite mode, `<FileMode>`, is not written by the
-workspace). (A run
-that stopped early needs no merge: submitted again, it completes its files.) It is not allowed in
-[production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode), where all perambulators go to a single file list.
-
-```yaml
-- type: merge
-  slurm: {nodes: 1, gpus_per_node: 1, time: "00:10:00", npartitions: [1, 1, 1, 1]}
-  merge_tasks:
-    - output_file_list: {file_name_stub: quark_perambs_{cfg}}
-      input_file_lists:
-        - {file_name_stub: quark_perambs_{cfg}_part1}
-        - {file_name_stub: quark_perambs_{cfg}_part2}
-```
-
-| Key of a merge task | Required | XML | Meaning |
-| --- | --- | --- | --- |
-| `output_file_list` | yes | `<FileListInfo>` | The merged file list to write. |
-| `input_file_lists` | yes | `<InputFileListInfos>`, one `<FileListInfo>` each | A non-empty list of the file lists to merge. |
-
-- **`merge` jobs also need `develop`**: `LAPH_MERGE_PERAMBULATORS` is only registered there, so the same check
-  as for `checks` applies.
-- **Submit a `merge` job only after every job that writes one of its inputs has finished.** The merge combines
-  whatever is on disk when it runs, and the tools do not order jobs for you (see
-  [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs)).
-- **Use one GPU**: `nodes: 1, gpus_per_node: 1, npartitions: [1, 1, 1, 1]`, as in `example.yaml`. Merging is
-  pure copying of data, done identically by every rank rather than split across them, so more GPUs buy nothing.
-  A GPU is still needed, because quda_laph initializes QUDA and its communication for every task type, merge
-  included.
-
 ## Several jobs for the same config
 
 All jobs of one config share its run directory, `<output_dir>/cfg<NNNN>/` (see
 [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#the-run-directory)), and with the
 [production layout](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) also one folder per kind of data, e.g.
-`{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/`. This is what lets jobs build on each other: a
-`checks` job reads the perambulators that a `perams` job of the same config wrote, and a `merge` job reads the
-parts.
+`{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/`. This is what lets jobs build on each other, e.g. a
+`gen_perams` job that writes its ordinary perambulators into the file list of a `perams` job of the same config.
 
 - **Sharing the smearing.** `SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` skip their work when their output
   already exists. Jobs that use the same `smeared_gauge_file_name` and `smeared_quark_file_stub` (as the `perams`
@@ -277,6 +212,21 @@ parts.
   jobs at once, without dependencies; see [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs).
 - **Two jobs of the same type.** Give them different `name`s (job names must be unique). Each job has files of its
   own: the default [job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files) (input XML, scripts, `.out`, `.log`) contain the
-  job's name, `{job}`, so e.g. two `perams` jobs named `part1` and `part2` (the parts of a later merge) get
+  job's name, `{job}`, so e.g. two `perams` jobs named `part1` and `part2` get
   `cfg2000_part1_input_xml.xml` and `cfg2000_part2_input_xml.xml`, and may wait in the queue at the same time.
   If you set the job files yourself, keep `{job}` in them: `generate_jobs.py` stops if two jobs would share one.
+
+## Removed job types
+
+`checks` and `merge` jobs ran quda_laph's `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS`. The fork removed
+both tasks after its commit `73138ba` (quda_laph commit `f07ce80`), and workspace commit `5f70b9d` is the last one
+that generated such jobs. A yaml that still has one is refused, with a message that says so.
+
+- **Checking** the files is the workspace's job: every job checks its HDF5 files at its end, that each exists, has
+  the expected layout and is complete (see
+  [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)), and
+  `check_h5_files.py` checks them again by hand.
+- **Merging** files of different jobs is not needed in the usual workflow: jobs that write the same perambulator
+  file are run one after the other, and a run that stopped early completes its files when it is submitted again.
+  Jobs that run at the same time must not write the same file (see
+  [Jobs that write the same file](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#jobs-that-write-the-same-file)).

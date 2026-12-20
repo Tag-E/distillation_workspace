@@ -110,7 +110,8 @@ def manifest_of_run_log(run_log: Path) -> Path:
     """Return the manifest named in a run log: the path of its last "Manifest   :" line.
 
     The line is written by the HDF5 check at the end of the job (scripts/h5_check.py), so a job that has not reached
-    its check yet (still queued or running), or that has none (checks, merge), has none.
+    its check yet (still queued or running), or that has none (the checks and merge jobs of workspace commit 5f70b9d
+    and earlier), has none.
     """
     found = MANIFEST_LINE_RE.findall(run_log.read_text(errors="replace"))
     if not found:
@@ -135,7 +136,8 @@ class JobRecord:
                 does not say); the jobs are sorted by it
     run_log     the run log itself (original_run_log() of the copy)
     name        the job's name, e.g. "gen_perams_cfg1000" (None if the header has no "Run log:" line)
-    manifest    the manifest of its HDF5 files (None: the job has no HDF5 check yet, or is a checks or merge job)
+    manifest    the manifest of its HDF5 files (None: the job has no HDF5 check yet, or is a checks or merge job of
+                earlier code)
     input_xml   its input XML (None if the header does not name it)
     status      the status of its Result block, e.g. "success (exit code 0)" (None while the job has not ended)
     """

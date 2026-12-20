@@ -9,9 +9,9 @@
 # yields, ending in the axes (times, Nev, Nev, 4, 4) (wiki/HDF5-files.md#paths-and-axes).
 # With production: true, each path below must be exactly the one shown: written with the
 # placeholders as here, or spelled out in full (the same file either way, e.g.
-# /p/scratch/myproj/doe1/production/... for {homefolder}). Only perams and gen_perams jobs are
-# allowed, testing_mode must be false, and every gen_perams task must give
-# computation_set.insertion_momentum_squared_max (the momenta of the current, an axis of its files).
+# /p/scratch/myproj/doe1/production/... for {homefolder}). testing_mode must be false, and every
+# gen_perams task must give computation_set.insertion_momentum_squared_max (the momenta of the
+# current, an axis of its files).
 # The six job files (paths.input_xml_file ... paths.run_log_stub) and the LapH eigenvalue file of
 # perams and gen_perams jobs (laph_eigenvalues_file_name) also get these paths as their DEFAULTS
 # whenever their key is left out - in production or not. The other keys are required: write them
@@ -62,21 +62,16 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# This file exercises all four job types (the checks/perams/merge/gen_perams XML shapes, and
-# the checks job's two SourceLaphEigvecIndices/IndexMin+IndexMax variants), so it also doubles
-# as a concrete worked example. Its perams and gen_perams jobs compute the full set (the
-# default, testing_mode false); the subset selections that need testing_mode: true are shown as
-# comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the
+# This file exercises both job types, perams and gen_perams, so it also doubles as a concrete
+# worked example. Its jobs compute the full set (the default, testing_mode false); the subset
+# selections that need testing_mode: true are shown as comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the
 # inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
 # wiki/The-run_details-yaml.md and wiki/Job-types.md list every key.
 #
 # Every path this file writes follows the PRODUCTION LAYOUT above, also with production: false:
 # the run directories, the smeared gauge field, the eigenvectors and eigenvalues, the (generalized)
-# perambulators and the job files. The checks and merge jobs, which production refuses, follow the same pattern:
-# the check logs go to {homefolder}/check_logs/{ensemble_name}/cfg{cfg}/, and the partial perambulator
-# file lists a merge job reads sit next to the perambulators, as <perambulator stub>_part<n>. So a
-# copy becomes a production yaml by setting production: true and the production homefolder, and
-# deleting the checks and merge jobs - nothing else.
+# perambulators and the job files. So a copy becomes a production yaml by setting production: true
+# and the production homefolder - nothing else.
 
 # Root-level <Verbosity> in the generated XML (the QUDA-wide default; individual tasks can
 # still set their own <Verbosity> to override this). Optional - defaults to "none" if omitted.
@@ -139,8 +134,7 @@ cluster:
 #                    (generalized) perambulators ({tsnk} only for generalized ones), written without a
 #                    format spec. quda_laph fills them in itself; a stub without them gets _tsrc<t>
 #                    (_tsrc<t>_tsnk<t>) appended. Every file name gets .h5 unless it ends in .h5/.hdf5.
-# Paths that jobs only read (gauge_config_file, the file lists a checks job reads, merge inputs) may
-# not use {date}/{timestamp}.
+# Paths that jobs only read (gauge_config_file) may not use {date}/{timestamp}.
 #
 # A relative path is relative to the job's run directory, <output_dir>/cfg<NNNN>/. generate_jobs.py
 # creates output_dir and the folder of every ABSOLUTE path a job writes to, and submit_job.sh the
@@ -155,7 +149,7 @@ paths:
   # path except gauge_config_file - homefolder must be /p/scratch/{account}/{userid}/production, the
   # run directories go to {homefolder}/run_folders/..., the smeared gauge field, the eigenvectors, the
   # eigenvalues and the (generalized) perambulators to {homefolder}/h5_data/..., the job files to their
-  # default places - and refuses checks and merge jobs, so this example (which has both) needs false.
+  # default places. This example uses false only because its homefolder is not the production one.
   production: false
   # Required: the input gauge configuration, with {cfg}. The only path production leaves free.
   gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
@@ -209,9 +203,8 @@ ensemble:
     clover_coeff: 1.0
     fermion_time_bc: antiperiodic
     exponential_clover: false  # optional, default false; true = exponentiated SW clover term
-  # Settings of the eigensolver that computes the LapH eigenvectors (all six keys). Required when
-  # the yaml has a perams or gen_perams job, whose SMEAR_QUARK_FIELD task runs it; a yaml with
-  # only checks/merge jobs may leave the whole block out.
+  # Settings of the eigensolver that computes the LapH eigenvectors (all six keys). Required by
+  # the perams and gen_perams jobs, whose SMEAR_QUARK_FIELD task runs it.
   eigensolver:
     residual_tolerance: 1.0e-12
     max_iterations: 200
@@ -221,33 +214,6 @@ ensemble:
     cutoff_eigenvalue: 0.5
 
 jobs:
-  - type: checks
-    slurm:
-      nodes: 1
-      gpus_per_node: 4
-      time: "00:10:00"
-      npartitions: [1, 1, 2, 2]
-    check_tasks:
-      - file_list:
-          # Reads the perambulators the perams job below writes (the production layout): one file
-          # per source time, quda_laph replaces {tsrc} by the source time of each check.
-          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
-        # The check logs, in the same pattern as the data (checks are not part of production,
-        # so this place is a convention, not enforced).
-        log_file_stub: "{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}"
-        checks:
-          # Same rules as the perams computations below: source_time in [0, T-1] (T =
-          # lattice_extents[3]), indices in [0, number_laph_eigvecs-1]; index_min/index_max
-          # may reach past the last eigenvector (quda_laph clamps the range).
-          - {source_time: 8, indices: [12, 17, 23, 24, 25]}
-          - {source_time: 12, index_min: 24, index_max: 32}
-      - file_list:
-          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
-        log_file_stub: "{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}"
-        checks:
-          - {source_time: 8, indices: [12, 17, 23, 24, 25]}
-          - {source_time: 12, index_min: 24, index_max: 32}
-
   - type: perams
     slurm:
       nodes: 4
@@ -327,28 +293,6 @@ jobs:
             - {source_time: 16}
             - {source_time: 20}
 
-  - type: merge
-    # Consolidates separate perambulator output stubs from prior `perams` sub-jobs into one
-    # final file list - see wiki/Job-types.md#merge-jobs for what this is for. Only
-    # submit this job's submit_job.sh after every perams job that writes one of the
-    # input_file_lists stubs below has finished - generate_jobs.py/run_jobs.py do not enforce
-    # job ordering themselves.
-    slurm:
-      nodes: 1
-      gpus_per_node: 1
-      time: "00:10:00"
-      # mergeData() copies the same data on every rank - no parallelism benefit above 1 GPU,
-      # but an allocation is still required (quda_laph's main() always calls initQuda).
-      npartitions: [1, 1, 1, 1]
-    merge_tasks:
-      - output_file_list:
-          # The perambulator file list of the production layout...
-          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
-        input_file_lists:
-          # ...merged from partial file lists kept next to it, as <its stub>_part<n>.
-          - file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}_part1.h5"
-          - file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}_part2.h5"
-
   - type: gen_perams
     # Generalized perambulators
     #   J_G(t_f,t,t_i;q) = sum_x exp(-i q.x) V^dag(t_f) M^-1(t_f;x,t) G M^-1(x,t;t_i) V(t_i):
@@ -381,15 +325,14 @@ jobs:
       - file_list:
           # Generalized perambulator files, in their own folder of the production layout: one file
           # per pair of source time {tsrc} and sink time {tsnk}. Must differ from every stub used
-          # for ordinary perambulators (perams/checks/merge, and perambulator_file_list below): the
+          # for ordinary perambulators (perams, and perambulator_file_list below): the
           # two kinds of file have different layouts. generate_jobs.py checks this.
           file_name_stub: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
         perambulator_file_list:
           # Required. The task also computes the ordinary perambulators with the same
           # inversions - tau(.,source_time) for the computed source eigvecs (all of them unless
           # testing_mode selects fewer), and tau(.,sink_time) for all eigvecs whenever the sink
-          # leg is inverted - and writes them here, in the same format as a perams job (so
-          # checks/merge jobs can read them).
+          # leg is inverted - and writes them here, in the same format as a perams job.
           # Here (and in production, where it is required) this is the same stub as the perams
           # job's file_list: all ordinary perambulators of a config go to one file list, and
           # records already on file are kept, not recomputed. But then don't run two jobs that

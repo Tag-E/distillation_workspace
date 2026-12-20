@@ -50,17 +50,17 @@ and everything the tools do with paths goes through it:
   - **Folders.** generate_jobs.py creates the folder of every ABSOLUTE path a job writes to, the job files included
     (directories_to_create(), create_directories()), and submit_job.sh creates the folder of every RELATIVE one
     inside the run directory (relative paths are relative to the run directory, where the job runs). quda_laph
-    creates the missing folders of its HDF5 files itself, but not those of the other files (the check logs), and a
-    folder that cannot be created is better found at generation time than after the queue wait. A folder that
-    holds {tsrc} or {tsnk} (e.g. .../tsrc{tsrc}/) stands for one folder per time: only the part of the path before
-    it is created here, and quda_laph creates the rest (static_folder()). The gauge configuration, which a job only
+    creates the missing folders of its HDF5 files itself, but a folder that cannot be created is better found at
+    generation time than after the queue wait. A folder that holds {tsrc} or {tsnk} (e.g. .../tsrc{tsrc}/) stands for
+    one folder per time: only the part of the path before it is created here, and quda_laph creates the rest
+    (static_folder()). The gauge configuration, which a job only
     reads, must already exist (missing_gauge_configs()).
 
   - **Production layout.** With paths.production true, every path a job writes - the run directories
     (paths.output_dir), the smeared gauge field, the eigenvectors, the eigenvalues, the (generalized) perambulators
     and the job files - and the home folder they are built on must follow PRODUCTION_LAYOUT below. Only the inputs,
-    which a job only reads, are left free: that is paths.gauge_config_file. Only the job types in
-    PRODUCTION_JOB_TYPES are allowed (check_production()).
+    which a job only reads, are left free: that is paths.gauge_config_file. Every job type is allowed (until
+    workspace commit 5f70b9d, the checks and merge jobs of that time were not).
 
 How the path fields are described: PATHS_FIELDS (the `paths` section) and JOB_PATH_FIELDS (per job type) list each
 one with its *content* (what the files hold, e.g. "perambulators") and its *access* (whether a job READs or WRITEs
@@ -205,13 +205,8 @@ PRODUCTION_LAYOUT = {
     "run_log": "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}",
 }
 
-# Job types allowed in a production yaml. checks and merge jobs are refused: production perambulators are only
-# ever written to the single file list of PRODUCTION_LAYOUT["perambulators"], which leaves nothing to merge.
-PRODUCTION_JOB_TYPES = ("perams", "gen_perams")
-
-# The job types whose HDF5 files are checked at the end of the job (scripts/h5_check.py): the ones that write the
-# smeared gauge field, the eigenvectors and the (generalized) perambulators. checks jobs write no data, and merge jobs
-# only regroup perambulator files.
+# The job types whose HDF5 files are checked at the end of the job (scripts/h5_check.py): every job type, since each
+# writes the smeared gauge field, the eigenvectors or the (generalized) perambulators.
 H5_CHECKED_JOB_TYPES = ("perams", "gen_perams")
 
 
@@ -502,19 +497,6 @@ JOB_PATH_FIELDS = {
             unit_placeholders=_PERAMB_STUB,
         ),
     ),
-    "checks": (
-        # A checks job reads the perambulators that perams/gen_perams jobs wrote, and writes its own logs.
-        FieldSpec("check_tasks[].file_list.file_name_stub", "perambulators", READ, unit_placeholders=_PERAMB_STUB),
-        FieldSpec("check_tasks[].log_file_stub", "check_logs", WRITE),
-    ),
-    "merge": (
-        FieldSpec(
-            "merge_tasks[].output_file_list.file_name_stub", "perambulators", WRITE, unit_placeholders=_PERAMB_STUB
-        ),
-        FieldSpec(
-            "merge_tasks[].input_file_lists[].file_name_stub", "perambulators", READ, unit_placeholders=_PERAMB_STUB
-        ),
-    ),
 }
 
 
@@ -786,17 +768,10 @@ def check_job_files(config: dict) -> None:
 def check_production(config: dict) -> None:
     """Raise PathPolicyError unless a yaml with paths.production true follows the production rules.
 
-    The rules: every job's type is in PRODUCTION_JOB_TYPES, and every path field whose content is a key of
-    PRODUCTION_LAYOUT resolves to the layout's path (compared with comparable(): {homefolder}, {account}, {userid},
+    The rule: every path field whose content is a key of PRODUCTION_LAYOUT resolves to the layout's path (compared with comparable(): {homefolder}, {account}, {userid},
     {ensemble_name} and {flavor} filled in, {cfg} kept, normalized). Assumes check_field() and check_component_values()
     have passed. Stops at the first violation, like the other yaml checks.
     """
-    for index, job in enumerate(config["jobs"]):
-        if job["type"] not in PRODUCTION_JOB_TYPES:
-            raise PathPolicyError(
-                f"paths.production is true, so jobs[{index}] (a {job['type']} job) is not allowed: production runs "
-                f"may only have {' and '.join(PRODUCTION_JOB_TYPES)} jobs"
-            )
     values = placeholder_values(config)  # no clock: {date} and {timestamp} stay as written
     for path_field in iter_path_fields(config):
         template = PRODUCTION_LAYOUT.get(path_field.spec.content)
@@ -839,8 +814,8 @@ class ResolvedJob:
     written_relative_dirs  folders, relative to the run directory, of the relative paths the job writes to that
                            have a folder part (e.g. "eigvecs/2000" for "eigvecs/2000/eigenvector.h5"): created by
                            submit_job.sh, inside the run directory
-    read_absolute_dirs     (label, folder) of the absolute paths the job only reads (checks and merge inputs):
-                           generate_jobs.py warns if one does not exist
+    read_absolute_dirs     (label, folder) of the absolute paths the job only reads (every job path field with access
+                           READ): generate_jobs.py warns if one does not exist
     The folders are static_folder()s: a folder named after {tsrc} or {tsnk} is left out, with everything below it.
     """
 

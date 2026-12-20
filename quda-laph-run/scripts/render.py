@@ -91,7 +91,7 @@ def xml_text(value) -> str:
     # header). Any value we emit with *more* precision than that round-trips through such a
     # header with a rounding error that can exceed the fixed 1e-12 absolute tolerance used by
     # e.g. QuarkActionInfo::operator==, causing a spurious "header ... does not match info in
-    # current Handler" abort the next time that file is opened (checks/merge/append) - even
+    # current Handler" abort the next time that file is opened (to append to it) - even
     # though the physics parameters are identical. Matching quda_laph's own precision(12) here
     # means we always emit exactly what quda_laph itself would have round-tripped to, so this
     # can't happen regardless of how many digits a yaml value was given with.

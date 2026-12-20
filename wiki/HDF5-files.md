@@ -41,7 +41,7 @@ computations:
   when it inverts the sink leg (see [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators)). A sink time without a file
   is reported as *absent*, not as an error.
 
-`checks` and `merge` jobs read and write perambulator files too, but are not checked. `generate_jobs.py` prints
+`generate_jobs.py` prints
 `HDF5 files: <n> file(s) of about <size> GB in total for this batch`.
 
 ## File names

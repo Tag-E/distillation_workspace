@@ -49,7 +49,7 @@ These pages give the details: every option, every yaml key, what each script doe
 - [The run_details yaml](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml): reference of the `cluster`, `paths`, `ensemble` and `jobs`
   sections, the placeholders of paths, where the files of each job go, the folders that are created, production
   mode and testing mode
-- [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types): `perams`, `checks` and `merge` jobs
+- [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types): `perams` jobs, and the removed `checks` and `merge` jobs
 - [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators): `gen_perams` jobs
 - [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs): `generate_jobs.py`, the generated files, and the rounding of floats
 - [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs): the submit script, `run_jobs.py`, run directories and job order

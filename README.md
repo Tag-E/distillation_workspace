@@ -13,14 +13,14 @@ clean path from a checkout to results: one command per package to build it, and 
 to generate and submit the jobs. No manual `cmake` invocations, no hand-edited XML inputs or job scripts.
 
 - **One command per build.** QUDA and quda_laph are fetched, configured for JURECA's A100 GPUs, built and
-  installed by one script each. They build a pinned, known-good commit by default, and any allow-listed branch,
-  branch tip, commit, fork or local checkout on request.
+  installed by one script each. They build a pinned, known-good commit by default, and on request the branch tip,
+  another commit or a local checkout (for QUDA also another allow-listed branch or a fork).
 - **Jobs from one yaml file.** `quda-laph-run/` writes the quda_laph input XML and the SLURM script of every job
-  for every gauge configuration: perambulators (`perams`), checks, merges, and generalized perambulators
-  (`gen_perams`). quda_laph writes its output in HDF5, and every job checks its files at its end. Account names and
-  data paths stay in a git-ignored file.
+  for every gauge configuration: perambulators (`perams`) and generalized perambulators (`gen_perams`). quda_laph
+  writes its output in HDF5, and every job checks its files at its end. Account names and data paths stay in a
+  git-ignored file.
 - **Mistakes caught before the queue.** The yaml is checked against the rules quda_laph enforces, and the
-  installed quda_laph binary is probed for the tasks each job needs, before anything is written or submitted.
+  installed quda_laph binary is probed for its version, before anything is written or submitted.
 - **A record of everything.** Every build leaves a build configuration log (commit, modules, CMake commands), and
   every submitted job a run log (nodes, duration, status, `sacct`).
 

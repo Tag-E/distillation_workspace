@@ -182,19 +182,44 @@ class EnsembleBlockKeysTest(unittest.TestCase):
         self.assertIsNone(validation_error(without(load_fixture("full"), ("ensemble", "action", "exponential_clover"))))
 
 
+class JobTypesTest(unittest.TestCase):
+    """The job types: perams and gen_perams; the removed checks and merge get a message of their own."""
+
+    def test_removed_job_types_name_the_commits(self):
+        # quda_laph removed LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS after its commit 73138ba; workspace
+        # commit 5f70b9d is the last that generated such jobs. An old yaml is told so, not just "unknown type".
+        for job_type, task in (("checks", "LAPH_CHECK_PERAMBULATORS"), ("merge", "LAPH_MERGE_PERAMBULATORS")):
+            with self.subTest(job_type=job_type):
+                config = load_fixture("full")
+                config["jobs"].append({"type": job_type, "slurm": {"nodes": 1, "gpus_per_node": 1,
+                                                                    "npartitions": [1, 1, 1, 1]}})  # fmt: skip
+                message = validation_error(config)
+                self.assertIsNotNone(message)
+                self.assertIn(f"jobs[2]: 'type: {job_type}' is no longer a job type: quda_laph removed {task} after "
+                              "its commit 73138ba, and workspace commit 5f70b9d", message)  # fmt: skip
+                self.assertIn("wiki/Job-types.md#removed-job-types", message)
+
+    def test_unknown_job_types_list_the_known_ones(self):
+        config = load_fixture("full")
+        config["jobs"][0]["type"] = "peram"
+        self.assertEqual(
+            validation_error(config), f"{YAML_PATH}: jobs[0]: 'type' must be one of 'perams', 'gen_perams'"
+        )
+
+
 class EigensolverTest(unittest.TestCase):
     """ensemble.eigensolver is required exactly when a perams or gen_perams job needs it."""
 
     def test_each_key_is_required_by_perams_job(self):
-        # full.yaml's jobs: [0] checks, [1] perams, [2] merge, [3] gen_perams. The first job that
-        # needs the eigensolver is jobs[1], so that is the one the message names.
+        # full.yaml's jobs: [0] perams, [1] gen_perams. The first job that needs the eigensolver is
+        # jobs[0], so that is the one the message names.
         base = load_fixture("full")
         for key in schema.REQUIRED_EIGENSOLVER_KEYS:
             with self.subTest(key=key):
                 message = validation_error(without(base, ("ensemble", "eigensolver", key)))
                 self.assertIsNotNone(message)
                 self.assertIn(f"missing required key 'ensemble.eigensolver.{key}'", message)
-                self.assertIn("needed by jobs[1] (perams job)", message)
+                self.assertIn("needed by jobs[0] (perams job)", message)
 
     def test_whole_block_required_by_gen_perams_job(self):
         config = load_fixture("full")
@@ -210,7 +235,7 @@ class EigensolverTest(unittest.TestCase):
         config["ensemble"]["eigensolver"] = None  # what yaml makes of `eigensolver:` with no value
         message = validation_error(config)
         self.assertIsNotNone(message)
-        self.assertIn("missing required key 'ensemble.eigensolver' - needed by jobs[1] (perams job)", message)
+        self.assertIn("missing required key 'ensemble.eigensolver' - needed by jobs[0] (perams job)", message)
 
     def test_non_mapping_block_is_rejected(self):
         for value in (5, "low", [1, 2]):
@@ -221,14 +246,6 @@ class EigensolverTest(unittest.TestCase):
                 self.assertIsNotNone(message)
                 self.assertIn("ensemble.eigensolver must be a mapping with the keys residual_tolerance, ", message)
                 self.assertIn(f"got {value!r}", message)
-
-    def test_not_needed_without_perams_or_gen_perams_jobs(self):
-        # checks and merge jobs read perambulators already on disk: no eigensolver involved.
-        config = load_fixture("full")
-        config["jobs"] = [job for job in config["jobs"] if job["type"] in ("checks", "merge")]
-        del config["ensemble"]["eigensolver"]
-        self.assertIsNone(validation_error(config))
-        render_every_file(config)  # and it renders
 
 
 # ---------------------------------------------------------------------------
@@ -368,30 +385,6 @@ class TestingModeTest(unittest.TestCase):
         message = ".index_min (16) must be below number_laph_eigvecs (16)"
         self.assert_refused(with_perams_selection(True, **bad), PERAMS_COMP_LABEL + message)
         self.assert_refused(with_gen_computation(True, **bad), GEN_COMP_LABEL + message)
-        config = production_off(True)
-        config["jobs"].append({
-            "type": "checks",
-            "slurm": {"nodes": 1, "gpus_per_node": 1, "npartitions": [1, 1, 1, 1]},
-            "check_tasks": [{
-                "file_list": {"file_name_stub": "p_{cfg}", "min_file_number": 0, "max_file_number": 1},
-                "log_file_stub": "log_{cfg}",
-                "checks": [dict(source_time=0, **bad)],
-            }],
-        })  # fmt: skip
-        self.assert_refused(config, "jobs[2].check_tasks[0].checks[0]" + message)
-
-    def test_checks_subsets_need_no_testing_mode(self):
-        # full.yaml without its testing mode, and without the subsets of its perams/gen_perams jobs: its checks jobs
-        # still check subsets, which LAPH_CHECK_PERAMBULATORS allows without testing mode (it only reads files).
-        config = load_fixture("full")
-        config["testing_mode"] = False
-        for job in config["jobs"]:
-            for task in job.get("perambulator_tasks", []) + job.get("gen_perambulator_tasks", []):
-                task["computation_set"].pop("insertion_gammas", None)
-                for computation in task["computation_set"]["computations"]:
-                    for key in SELECTION_KEYS:
-                        computation.pop(key, None)
-        self.assert_valid(config)
 
     # --- gen_perams -------------------------------------------------------------------------------------------
 
@@ -583,16 +576,15 @@ class InsertionMomentumTest(TestingModeTest):
 # Values of the wrong yaml type (a number, string or list where a mapping or list belongs)
 # ---------------------------------------------------------------------------
 
-# yaml locations in tests/quda_laph_run/fixtures/full.yaml, whose jobs are [0] checks, [1] perams, [2] merge,
-# [3] gen_perams. The second task of the perams job is the one with an inverter.mg_preconditioner block (2 levels,
-# 1 entry in `levels`).
-FULL_PERAMS_TASK = ("jobs", 1, "perambulator_tasks", 1)
+# yaml locations in tests/quda_laph_run/fixtures/full.yaml, whose jobs are [0] perams, [1] gen_perams. The second
+# task of the perams job is the one with an inverter.mg_preconditioner block (2 levels, 1 entry in `levels`).
+FULL_PERAMS_TASK = ("jobs", 0, "perambulator_tasks", 1)
 FULL_PERAMS_CS = FULL_PERAMS_TASK + ("computation_set",)
 FULL_MG = FULL_PERAMS_TASK + ("inverter", "mg_preconditioner")
-FULL_GEN_INVERTER = ("jobs", 3, "gen_perambulator_tasks", 0, "inverter")
+FULL_GEN_INVERTER = ("jobs", 1, "gen_perambulator_tasks", 0, "inverter")
 
 # The yaml labels of those locations, as the messages print them.
-PERAMS_TASK_LABEL = "jobs[1].perambulator_tasks[1]"
+PERAMS_TASK_LABEL = "jobs[0].perambulator_tasks[1]"
 MG_LABEL = PERAMS_TASK_LABEL + ".inverter.mg_preconditioner"
 
 
@@ -724,7 +716,7 @@ class WrongTypesTest(unittest.TestCase):
         node_at(config, FULL_GEN_INVERTER)["mg_preconditioner"] = {"num_levels": "2", "levels": []}
         self.assert_refused(
             config,
-            "jobs[3].gen_perambulator_tasks[0].inverter.mg_preconditioner.num_levels must be a positive integer",
+            "jobs[1].gen_perambulator_tasks[0].inverter.mg_preconditioner.num_levels must be a positive integer",
         )
 
 
@@ -735,11 +727,11 @@ class EigenvalueFileTest(unittest.TestCase):
     what quda_laph would refuse only after the queue wait (a clash with the smeared gauge file or the eigenvector
     file, compared as the HDF5 files quda_laph writes, with ".h5" appended where it appends it), and two eigenvalue
     files for one eigenvector file (the second would never be written).
-    full.yaml's perams job is jobs[1] and its gen_perams job jobs[3]; they share the eigenvector stub
+    full.yaml's perams job is jobs[0] and its gen_perams job jobs[1]; they share the eigenvector stub
     smeared_quark_field_{cfg} and the eigenvalue file laph_eigenvalues_{cfg}, and have 32 LapH eigenvectors.
     """
 
-    PERAMS, GEN = 1, 3
+    PERAMS, GEN = 0, 1
 
     def assert_valid(self, config: dict) -> None:
         self.assertIsNone(validation_error(config))
@@ -769,20 +761,20 @@ class EigenvalueFileTest(unittest.TestCase):
         for value in (None, 12, "  "):
             with self.subTest(value=value):
                 config = self.set_eigenvalue_files(load_fixture("full"), value)
-                self.assert_refused(config, "jobs[1].laph_eigenvalues_file_name must be a non-empty path")
+                self.assert_refused(config, "jobs[0].laph_eigenvalues_file_name must be a non-empty path")
 
     def test_may_not_be_the_smeared_gauge_file(self):
         config = self.set_eigenvalue_files(load_fixture("full"), "smeared_gauge_field_{cfg}")
         self.assert_refused(
-            config, "jobs[1].laph_eigenvalues_file_name ('smeared_gauge_field_{cfg}') is the same file as "
-            "jobs[1].smeared_gauge_file_name", "quda_laph aborts"
+            config, "jobs[0].laph_eigenvalues_file_name ('smeared_gauge_field_{cfg}') is the same file as "
+            "jobs[0].smeared_gauge_file_name", "quda_laph aborts"
         )  # fmt: skip
         # Spelled differently but the same file (path_policy.comparable() normalizes "./", and quda_laph appends
         # ".h5" to both names): refused too.
         for value in ("./smeared_gauge_field_{cfg}", "smeared_gauge_field_{cfg}.h5"):
             with self.subTest(value=value):
                 config = self.set_eigenvalue_files(load_fixture("full"), value)
-                self.assert_refused(config, "is the same file as jobs[1].smeared_gauge_file_name")
+                self.assert_refused(config, "is the same file as jobs[0].smeared_gauge_file_name")
 
     def test_may_not_be_the_eigenvector_file(self):
         # The eigenvector file is smeared_quark_field_<cfg>.h5 (ONE file, quda_laph appends ".h5"): an eigenvalue file
@@ -791,7 +783,7 @@ class EigenvalueFileTest(unittest.TestCase):
             with self.subTest(value=value):
                 config = self.set_eigenvalue_files(load_fixture("full"), value)
                 self.assert_refused(
-                    config, "is the same file as the eigenvector file of jobs[1].smeared_quark_file_stub",
+                    config, "is the same file as the eigenvector file of jobs[0].smeared_quark_file_stub",
                     "quda_laph aborts"
                 )  # fmt: skip
         # Names next to it are fine (".hdf5" is a name of its own: quda_laph appends nothing to it, nor ".h5" to it).
@@ -805,13 +797,13 @@ class EigenvalueFileTest(unittest.TestCase):
         config = load_fixture("full")
         config["jobs"][self.GEN]["laph_eigenvalues_file_name"] = "other_eigenvalues_{cfg}"
         self.assert_refused(
-            config, "jobs[3].laph_eigenvalues_file_name ('other_eigenvalues_{cfg}') differs from "
-            "jobs[1].laph_eigenvalues_file_name", "share the eigenvector file"
+            config, "jobs[1].laph_eigenvalues_file_name ('other_eigenvalues_{cfg}') differs from "
+            "jobs[0].laph_eigenvalues_file_name", "share the eigenvector file"
         )  # fmt: skip
         # One of them left out: its default differs from the other's written path - refused just the same.
         config = load_fixture("full")
         del config["jobs"][self.GEN]["laph_eigenvalues_file_name"]
-        self.assert_refused(config, "jobs[3].laph_eigenvalues_file_name (its default)", "share the eigenvector file")
+        self.assert_refused(config, "jobs[1].laph_eigenvalues_file_name (its default)", "share the eigenvector file")
         # With different eigenvector stubs, the jobs may have different eigenvalue files ...
         config["jobs"][self.GEN]["smeared_quark_file_stub"] = "other_eigenvectors_{cfg}"
         self.assert_valid(config)
@@ -824,18 +816,11 @@ class EigenvalueFileTest(unittest.TestCase):
         # the gen_perams job spells it out in full; the two are recognized as one file.
         self.assert_valid(load_fixture("production"))
 
-    def test_not_a_key_of_checks_and_merge_jobs(self):
-        # Only perams and gen_perams jobs have a SMEAR_QUARK_FIELD task. A checks job knows no such key, so a
-        # placeholder in it is not a path field, and it is not checked (nor written anywhere).
-        config = load_fixture("full")
-        config["jobs"][0]["laph_eigenvalues_file_name"] = "{no_such_placeholder}"
-        self.assert_valid(config)
-
 
 class GenPairsPerFileTest(unittest.TestCase):
     """One generalized-perambulator file per pair of a stub: every computation of a pair selects the same insertion
     times and Dirac matrices (schema._check_gen_pairs_per_file()). quda_laph writes them into the file and refuses a
-    second set. full.yaml (testing mode) has a gen_perams job jobs[3] with the pairs (0, 12) and (0, 14)."""
+    second set. full.yaml (testing mode) has a gen_perams job jobs[1] with the pairs (0, 12) and (0, 14)."""
 
     def test_the_fixtures_are_accepted(self):
         for fixture in ("full", "edge", "production"):
@@ -844,11 +829,11 @@ class GenPairsPerFileTest(unittest.TestCase):
 
     def test_one_pair_with_two_sets_of_insertion_times_is_refused(self):
         config = load_fixture("full")
-        computations = config["jobs"][3]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
+        computations = config["jobs"][1]["gen_perambulator_tasks"][0]["computation_set"]["computations"]
         computations[1]["sink_time"] = 12  # the pair of computations[0], with other insertion times
         message = validation_error(config)
         self.assertIsNotNone(message)
-        computations_of = "jobs[3].gen_perambulator_tasks[0].computation_set.computations"
+        computations_of = "jobs[1].gen_perambulator_tasks[0].computation_set.computations"
         self.assertIn(f"{computations_of}[1] computes the pair 0 -> 12 of the generalized-perambulator stub "
                       "'quark_gen_perambs_{cfg}' with the insertion times [2, 4, 6, 8, 10], but "
                       f"{computations_of}[0] computes it with [2, 3, 4, 5, 6, 7, 8, 9, 10]", message)  # fmt: skip
@@ -858,13 +843,13 @@ class GenPairsPerFileTest(unittest.TestCase):
 
     def test_one_pair_with_two_lists_of_dirac_matrices_is_refused_across_jobs(self):
         config = load_fixture("full")
-        other = copy.deepcopy(config["jobs"][3])
+        other = copy.deepcopy(config["jobs"][1])
         other["name"] = "other"
         other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
         config["jobs"].append(other)
         message = validation_error(config)
         self.assertIsNotNone(message)
-        self.assertIn("jobs[4].gen_perambulator_tasks[0].computation_set.computations[0] computes the pair 0 -> 12",
+        self.assertIn("jobs[2].gen_perambulator_tasks[0].computation_set.computations[0] computes the pair 0 -> 12",
                       message)  # fmt: skip
         self.assertIn("with the Dirac matrices ['gamma5']", message)
         # With its own stub, the second job writes other files: accepted.

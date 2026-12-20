@@ -1,11 +1,11 @@
 # Regression-test fixture (tests/quda_laph_run/test_render.py): a complete, valid run_details yaml.
 #
-# Based on run_details/example.yaml, so it exercises all four job types and their usual
+# Based on run_details/example.yaml, so it exercises the job types and their usual
 # options. It differs in a few places so that more code paths are covered:
 #   - a real-looking account and a mail_user WITHOUT mail_type (-> the "ALL" default);
 #   - a cfg_range giving two config numbers, so every {cfg} placeholder is filled twice;
 #   - a root-level verbosity other than the "none" default;
-#   - a checks job without slurm.time (-> falls back to cluster.time);
+#   - a gen_perams job without slurm.time (-> falls back to cluster.time);
 #   - testing_mode true, with the perams and gen_perams jobs selecting SUBSETS (the selections
 #     example.yaml only shows as comments): every perambulator task gets
 #     <TestingMode>true</TestingMode>, and the selection tags are written as given;
@@ -88,25 +88,6 @@ ensemble:
     cutoff_eigenvalue: 0.5
 
 jobs:
-  - type: checks
-    slurm:
-      nodes: 1
-      gpus_per_node: 4
-      npartitions: [1, 1, 2, 2]
-    check_tasks:
-      - file_list:
-          file_name_stub: quark_perambs_{cfg}
-        log_file_stub: cfg{cfg}_logfile
-        checks:
-          - {source_time: 8, indices: [12, 17, 23, 24, 25]}
-          - {source_time: 12, index_min: 24, index_max: 32}
-      - file_list:
-          file_name_stub: quark_perambs_{cfg}
-        log_file_stub: cfg{cfg}_logfile
-        checks:
-          - {source_time: 8, indices: [12, 17, 23, 24, 25]}
-          - {source_time: 12, index_min: 24, index_max: 32}
-
   - type: perams
     slurm:
       nodes: 4
@@ -157,24 +138,10 @@ jobs:
             - {source_time: 8, indices: [12, 17, 25]}
             - {source_time: 12, index_min: 26, index_max: 28}
 
-  - type: merge
-    slurm:
-      nodes: 1
-      gpus_per_node: 1
-      time: "00:10:00"
-      npartitions: [1, 1, 1, 1]
-    merge_tasks:
-      - output_file_list:
-          file_name_stub: quark_perambs_{cfg}
-        input_file_lists:
-          - file_name_stub: quark_perambs_{cfg}_part1
-          - file_name_stub: quark_perambs_{cfg}_part2
-
   - type: gen_perams
     slurm:
       nodes: 4
       gpus_per_node: 4
-      time: "04:00:00"
       npartitions: [2, 2, 2, 2]
       gpu_monitor: false
     smeared_gauge_file_name: smeared_gauge_field_{cfg}

@@ -119,8 +119,8 @@ and a submit script, by default under the home folder, and links them from a fol
 [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs)). `run_jobs.py` runs every submit script, which makes the run directory on
 scratch, submits the job script and writes the job's run log (see [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs)).
 
-`run_jobs.py` submits all jobs at once, with no ordering between them. If some jobs read what others write (a
-`checks` or `merge` job after `perams` jobs), submit them in stages: see
+`run_jobs.py` submits all jobs at once, with no ordering between them. If some jobs read or write what others write
+(e.g. two jobs of one perambulator file), submit them in stages: see
 [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs).
 
 ## 8. Find the results

@@ -245,7 +245,7 @@ fi
 # grep -r searches every file below source/, -q only sets the exit status, -F
 # takes the literal as plain text (not a regular expression).
 if ! grep -rqF "$QUDA_LAPH_MIN_VERSION_LITERAL" "$cmake_src_dir"; then
-    log_compile "Source check        : too old ('$QUDA_LAPH_MIN_VERSION_LITERAL' not found, needs $QUDA_LAPH_MIN_COMMIT or later)"
+    log_compile "Source check        : too old (no '$QUDA_LAPH_MIN_VERSION_LITERAL': needs $QUDA_LAPH_MIN_COMMIT or later)"
     echo "This quda_laph source is older than commit $QUDA_LAPH_MIN_COMMIT ('$QUDA_LAPH_MIN_VERSION_LITERAL'" >&2
     echo "is nowhere in $cmake_src_dir): the workspace cannot generate jobs for it." >&2
     echo "Build --commit known-good, --commit latest, or a newer checkout (wiki/Building-quda_laph.md)." >&2

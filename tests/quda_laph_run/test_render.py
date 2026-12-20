@@ -142,7 +142,7 @@ def render_case(fixture: str, backend) -> str:
             with contextlib.redirect_stderr(warnings):
                 xml_text = backend.render_input_xml(resolved.config, resolved.job, cfg)
 
-            # The manifest of the job's HDF5 files (None for checks/merge jobs), built as generate_jobs.py does - with
+            # The manifest of the job's HDF5 files, built as generate_jobs.py does - with
             # the log of production files, which only the production fixture's manifests get; it ends up in the SLURM
             # script, so the golden files pin it too.
             manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs,
@@ -473,8 +473,8 @@ class SlurmScriptPathsTest(unittest.TestCase):
         }
         for key, file_name in job_file_names.items():
             config["paths"][key] = f"{self.link}/files/{file_name}"
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
-        self.assertEqual(resolved.job["type"], "perams")  # the fixture's second job, as in test_run_log.py
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
+        self.assertEqual(resolved.job["type"], "perams")  # the fixture's first job, as in test_run_log.py
         # One job file spelled with a doubled "/": the script must get it tidied up, and still through the link.
         job_files = dict(resolved.job_files)
         job_files["input_xml_file"] = job_files["input_xml_file"].replace("/files/", "/files//")

@@ -134,7 +134,7 @@ class SubmitScriptRunLogTest(TempFolderTest):
         config["paths"]["quda_laph_log_file"] = f"{files}/log/{{job}}_{{cfg}}.log"
         config["paths"]["run_log_stub"] = f"{files}/run logs/cfg{{cfg}}"
         self.config = config
-        self.resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        self.resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         self.stub = self.resolved.job_files["run_log_stub"]
         self.script = Path(self.resolved.job_files["submit_script_file"])
         self.script.parent.mkdir(parents=True)
@@ -457,7 +457,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
                           ("slurm_job_file", "job_{job}_{cfg}.sh"), ("slurm_out_file", "out/{job}_{cfg}.out"),
                           ("quda_laph_log_file", "log/{job}_{cfg}.log"), ("run_log_stub", "run logs/cfg{cfg}")):  # fmt: skip
             config["paths"][key] = f"{files}/{name}"
-        resolved = path_policy.resolve_job(config, config["jobs"][1], 2000, GENERATED_AT, where="jobs[1]")
+        resolved = path_policy.resolve_job(config, config["jobs"][0], 2000, GENERATED_AT, where="jobs[0]")
         self.resolved = resolved
         self.job_files = resolved.job_files
         self.exec_path = repo_paths.quda_laph_exec_path(self.repo)  # need not exist: srun is a fake
@@ -632,7 +632,7 @@ class RunJobsTest(TempFolderTest):
     def setUp(self):
         super().setUp()
         config = schema.load_yaml(FIXTURES_DIR / "full.yaml")
-        config["jobs"] = [config["jobs"][1]]  # only the perams job: one submission per config
+        config["jobs"] = [config["jobs"][0]]  # only the perams job: one submission per config
         self.yaml_path = self.tmp / "run.yaml"
         self.yaml_path.write_text(yaml.safe_dump(config))
         # The job's folder as generate_jobs.py makes it: one per generation, jobs/<name>_timestamp<timestamp>/.
@@ -822,7 +822,7 @@ class RunJobsTest(TempFolderTest):
                     self.assertIn("fyn run generate_jobs.py", stderr)
 
     def test_analyze_notes_jobs_without_a_conversion(self):
-        self.write_job_script("srun quda_laph ...\n")  # a checks or merge job: no HDF5 files
+        self.write_job_script("srun quda_laph ...\n")  # a checks or merge job of earlier code: no HDF5 check
         stdout, stderr, status, commands = self.run_main(self.SUBMIT_OUTPUT, "--analyze")
         self.assertIsNone(status, stderr)
         self.assertEqual(len(commands), 1)

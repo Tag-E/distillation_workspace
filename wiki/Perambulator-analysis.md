@@ -215,8 +215,8 @@ A submit script can also be run by hand with the analysis:
 **Jobs generated before the analysis existed** were generated for the earlier HDF5 conversion too: `run_jobs.py`
 finds them before it submits anything, lists them, and stops (see
 [Files of the earlier conversion](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#files-of-the-earlier-conversion)): generate them again with
-`fyn run generate_jobs.py` (same `--yaml`, `--cfg` and `--cfg-range`). `checks` and `merge` jobs write no HDF5 files
-that are checked: `--analyze` only notes that it does nothing for them.
+`fyn run generate_jobs.py` (same `--yaml`, `--cfg` and `--cfg-range`). The `checks` and `merge` jobs of earlier
+versions wrote no HDF5 files that are checked: `--analyze` only notes that it does nothing for them.
 
 **Not tested on JURECA yet.** The analysis has been tested on synthetic files and on the real output of a test run
 (see [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing)), but not inside a JURECA job: check the first one for the module name of matplotlib

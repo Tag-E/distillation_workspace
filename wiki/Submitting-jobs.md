@@ -7,8 +7,9 @@ path of the job.
 Real quda_laph output (smeared fields, perambulator files, logs) does not belong in `quda-laph-run/`: it belongs on
 scratch storage, sized for physics data. Each job therefore runs in `<paths.output_dir>/cfg<NNNN>/`, the run
 directory of its config (its working directory, `#SBATCH --chdir`), with the placeholders of `output_dir` filled in
-when the job was generated. It is **shared** by all job types of that config, since e.g. a `checks` job reads the
-perambulator files that a `perams` job wrote there. After a job, the run directory holds:
+when the job was generated. It is **shared** by all job types of that config, so that the relative paths of
+different jobs (e.g. a smeared field that a `perams` and a `gen_perams` job share) name the same files. After a job,
+the run directory holds:
 
 | File | Content |
 | --- | --- |
@@ -128,23 +129,24 @@ conversion when the variable is 1. The analysis never changes the job's exit sta
 Before it submits anything, `run_jobs.py --analyze` reads the SLURM script of each job (its link
 `in_job_<name>.sh` in the job's folder): it stops (with or without `--analyze`) if a job was generated for the
 earlier HDF5 conversion, by workspace commit `6816368` or earlier (generate the jobs again), and notes the `checks`
-and `merge` jobs, which have nothing to analyse. After
+and `merge` jobs of workspace commit `5f70b9d` and earlier, which have nothing to analyse. After
 each submission it prints where the PDFs of the job will be.
 
 ## Dependent jobs
 
 `run_jobs.py` submits all jobs at once, **without SLURM dependencies between them**. SLURM may start them in any
-order, at the same time. With `example.yaml` as it is, the `checks` job (first in the list) is submitted before the
-`perams` job whose output it checks, and the `merge` and `gen_perams` jobs at the same time as the `perams` job.
+order, at the same time. With `example.yaml` as it is, the `perams` and the `gen_perams` job of a config are
+submitted together, although they share the smeared field and the LapH eigenvectors, which the first of them computes,
+and some ordinary perambulator files.
 
-Jobs that read what other jobs write must therefore be submitted in stages:
+Jobs that read or write what other jobs write must therefore be submitted in stages:
 
 - **Submit by hand, in order.** `bash jobs/<name>_timestamp<timestamp>/submit_job.sh` for the first stage (e.g.
-  the `perams` jobs); once they have finished, the same for the next stage (e.g. the `merge` job).
+  the `perams` jobs); once they have finished, the same for the next stage (e.g. the `gen_perams` jobs).
 - **Or add a dependency to a job that is still pending**, with SLURM itself:
 
   ```bash
-  scontrol update JobId=<merge job id> Dependency=afterok:<perams job id>:<other perams job id>
+  scontrol update JobId=<gen_perams job id> Dependency=afterok:<perams job id>:<other perams job id>
   ```
 
 - **Or split the stages into separate yaml files** and run `run_jobs.py` once per stage. If `paths.output_dir`

@@ -73,9 +73,8 @@ The yaml is read with PyYAML, which follows yaml 1.1. A few values are not what 
 Every path of the yaml may contain placeholders in curly braces, which `generate_jobs.py` fills in. The paths are
 the keys `homefolder`, `gauge_config_file` and `output_dir` of `paths`, the six [job files](#job-files) of
 `paths`, and the file names and stubs of the jobs (the [HDF5 files](#hdf5-files) quda_laph writes):
-`smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`, `file_list.file_name_stub`,
-`perambulator_file_list.file_name_stub`, `log_file_stub`, `output_file_list.file_name_stub` and
-`input_file_lists[].file_name_stub`.
+`smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`, `file_list.file_name_stub` and
+`perambulator_file_list.file_name_stub`.
 
 | Placeholder | Replaced by |
 | --- | --- |
@@ -107,8 +106,7 @@ Where they may be used:
 - `paths.homefolder` may use neither `{cfg}` (the home folder is the same for every config number) nor
   `{homefolder}`.
 - The paths a job only **reads** may not use `{date}` or `{timestamp}`: their files were written by an earlier run,
-  at another time. These are `paths.gauge_config_file`, the `file_list` of a `checks` task and the
-  `input_file_lists` of a `merge` task.
+  at another time. This is `paths.gauge_config_file`.
 - `{job}` may only be used in the six [job files](#job-files) of `paths`, which are filled in once per job.
 - `{tsrc}` may only be used in the stubs of the (generalized) perambulator file lists, and `{tsnk}` only in the stub
   of a `gen_perams` task's `file_list`: quda_laph writes one file per source time (per pair of source and sink time)
@@ -130,8 +128,8 @@ A file name or stub may not end in `/`, and no path may contain a newline or ano
 
 ## Absolute and relative paths
 
-quda_laph creates the folders of its HDF5 files itself, but not those of the other files it writes (the check logs),
-and a folder that cannot be created is better found before the queue wait. The tools therefore create the folders,
+quda_laph creates the folders of its HDF5 files itself, but a folder that cannot be created is better found before
+the queue wait. The tools therefore create the folders,
 and check the inputs, as follows:
 
 | Path | A relative path is relative to | Folder created by |
@@ -141,13 +139,11 @@ and check the inputs, as follows:
 | an **absolute** path a job writes to | | `generate_jobs.py`, for every config number: the folder that holds the file or the stub's files, e.g. `/scratch/eigvecs/2000/` for `/scratch/eigvecs/{cfg}/eigenvector.h5`, up to a folder named after `{tsrc}` or `{tsnk}` (quda_laph creates those, one per time): `/scratch/perambs/2000/` for `/scratch/perambs/{cfg}/tsrc{tsrc}/p.h5` |
 | a **relative** path a job writes to | the run directory, `<output_dir>/cfg<NNNN>/` | the submit script, right after it creates the run directory, e.g. `eigvecs/2000/` for `eigvecs/{cfg}/eigenvector.h5` (up to a folder named after `{tsrc}` or `{tsnk}`, as above). A bare file name such as `smeared_quark_field_{cfg}` needs no folder. |
 | `paths.gauge_config_file` | the run directory | none: the file must exist. `generate_jobs.py` stops if an absolute one is missing for any config number (also with `--dry-run`). A relative one is not checked. |
-| the paths a `checks` or `merge` job reads | the run directory | none: `generate_jobs.py` warns if the folder of an absolute one does not exist, unless a job of the same yaml writes there |
 | `paths.homefolder` | (must be absolute) | none of its own: it is created as the parent of a folder above (with the default job files, it always is) |
 
 The paths jobs write to are `smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`
 (the LapH eigenvalue file, also when its key is left out and its default is used), the `file_list` and
-`perambulator_file_list` of `perams` and `gen_perams` tasks, the `log_file_stub` of `checks` tasks and the
-`output_file_list` of `merge` tasks.
+`perambulator_file_list` of `perams` and `gen_perams` tasks.
 
 `generate_jobs.py` creates its folders after every check and after rendering every file, just before it writes
 the job files, and prints `Created folder …` for each. With `--dry-run` it only lists them (see
@@ -353,9 +349,6 @@ the config number as it is (`…/A653/eigenvectors/cfg42/`), like the job files,
 have the zero-padded name of [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs#names-of-the-generated-files)
 (`run_folders/A653/cfg0042/`).
 
-Only `perams` and `gen_perams` jobs are allowed: `checks` and `merge` jobs are refused. (All production
-perambulators of a config go to one file list, so there is nothing to merge.)
-
 [`testing_mode`](#testing-mode) must be `false` (or left out): production runs compute the full set of
 (generalized) perambulators. `testing_mode: true` together with `production: true` is refused.
 
@@ -402,17 +395,9 @@ eigenvalue file: quda_laph writes it only when it computes the eigenvectors (see
 ### The same layout outside production
 
 Without production mode the layout is not enforced, and any path may be used. `run_details/example.yaml` follows
-it all the same, for every path it writes, so a copy of it starts out with the structured file system. Its `checks`
-and `merge` jobs, which production refuses, follow the same pattern:
-
-| Path in `example.yaml` | Value |
-| --- | --- |
-| `log_file_stub` of a `checks` task (the check logs) | `{homefolder}/check_logs/{ensemble_name}/cfg{cfg}/check_log_ens{ensemble_name}_cfg{cfg}` |
-| `file_list` of a `checks` task, `output_file_list` of a `merge` task | the ordinary perambulators of the layout |
-| `input_file_lists` of a `merge` task (partial file lists) | the ordinary perambulators of the layout, with `_part1`, `_part2`, … before the `.h5` |
-
-So a copy of `example.yaml` becomes a production yaml by setting `production: true` and the production
-`homefolder`, and deleting the `checks` and `merge` jobs; a test makes sure it stays that way (see
+it all the same, for every path it writes, so a copy of it starts out with the structured file system: it becomes
+a production yaml by setting `production: true` and the production `homefolder`; a test makes sure it stays that
+way (see
 [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing#test_path_policypy)).
 
 The production home folder is built from `cluster.account`, the Slurm budget. This assumes that the budget has the
@@ -421,7 +406,7 @@ same name as the project folder on scratch, `/p/scratch/<project>`, as is usual 
 ### Changing the production layout
 
 The layout is defined in one place: the table `PRODUCTION_LAYOUT` at the top of
-`quda-laph-run/scripts/path_policy.py`, with the allowed job types in `PRODUCTION_JOB_TYPES` next to it. The keys
+`quda-laph-run/scripts/path_policy.py`. The keys
 of the table name what the files hold (`homefolder`, `run_dirs`, `smeared_gauge`, `eigenvectors`, `eigenvalues`,
 `perambulators`, `gen_perambulators`, and `input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`,
 `run_log` for the job files); which yaml key holds what is listed in `PATHS_FIELDS`, `JOB_FILE_FIELDS` and
@@ -472,8 +457,6 @@ More about it:
 - The momenta of the current of a `gen_perams` task (`insertion_momentum_squared_max`) are not a selection: they are a
   physics choice, allowed in every mode, and required in production (see
   [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators#momenta-of-the-current)).
-- `checks` jobs do not depend on it: `LAPH_CHECK_PERAMBULATORS` only reads files, so it may check any subset, and
-  each of its checks still names its eigenvectors. `merge` jobs have no selection at all.
 - The switch only exists in the yaml: run the jobs of a test with a yaml of its own, with its own output stubs, so
   that their partial files never mix with production data.
 
@@ -509,8 +492,7 @@ Floats are written with 12 significant digits, to match quda_laph's own precisio
 ### `ensemble.eigensolver`
 
 The `SMEAR_QUARK_FIELD` task of `perams` and `gen_perams` jobs computes the LapH eigenvectors with these
-settings. A yaml with only `checks` and `merge` jobs, which read files already on disk, may leave the block out.
-If it is needed, all six keys are required:
+settings. All six keys are required:
 
 | Key | XML tag |
 | --- | --- |
@@ -529,7 +511,7 @@ A non-empty list of job templates. Each is applied to every config number.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `type` | yes | `perams`, `checks`, `merge` or `gen_perams`: see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) and [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). |
+| `type` | yes | `perams` or `gen_perams`: see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) and [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). |
 | `name` | no | Name of the job template; the default is the `type`. The job's folders `jobs/<name>_cfg<NNNN>_timestamp<timestamp>/` (one per run of `generate_jobs.py`) and its SLURM job name are named after it, and it is the `{job}` of the [job files](#job-files) (so it must be a plain folder name of letters, digits, `_`, `.` and `-` while a job file uses `{job}`, as the defaults do). Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
 | `slurm` | yes | The resources of the job (below). |
 | type-specific keys | | the task blocks of each job type |

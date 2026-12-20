@@ -288,7 +288,6 @@ this file too:
    - Grep the diff for all of the above before handing a change over.
 8. **Things not to do** (decisions of the user):
    - adding support for upstream quda_laph branches or other forks: only `gen-peramb` of Tag-E/quda_laph is built;
-   - removing the `checks` and `merge` job types;
    - vendoring quda_laph as a submodule, a subtree or a copy: it is fetched at build time;
    - deleting the support of a feature, a job type or a build without naming, in the commit message and on the
      wiki, the last commit that has it;
