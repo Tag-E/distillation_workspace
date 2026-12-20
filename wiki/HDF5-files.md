@@ -285,13 +285,20 @@ printed into SLURM's output and appended to the [run log](https://github.com/Tag
 --- H5 check (wiki/HDF5-files.md) ---
 Manifest   : /p/scratch/myproj/doe1/production/run_folders/A653/cfg2000/h5_check/perams_cfg2000_timestamp20261217_101010/manifest.json
 Files      : 5 ok, 1 absent
-  ok         smeared_gauge_field                /p/scratch/…/smeared_gauge_field_ensA653_cfg2000.h5
-  ok         eigenvectors                       /p/scratch/…/eigenvector_ensA653_cfg2000.h5
-  absent     eigenvalues (optional)             /p/scratch/…/eigenvalue_ensA653_cfg2000.h5 - quda_laph writes the eigenvalue file only when it computes the eigenvectors, …
-  ok         perambulators tsrc 0               /p/scratch/…/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5
+  ok         smeared_gauge_field                382.22 MB  /p/scratch/…/smeared_gauge_field_ensA653_cfg2000.h5
+  ok         eigenvectors                         3.19 GB  /p/scratch/…/eigenvector_ensA653_cfg2000.h5
+  absent     eigenvalues (optional)                        /p/scratch/…/eigenvalue_ensA653_cfg2000.h5 - quda_laph writes the eigenvalue file only when it computes the eigenvectors, …
+  ok         perambulators tsrc 0               122.89 MB  /p/scratch/…/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5
   …
+Data       : 3.94 GB in 5 file(s) (smeared_gauge_field 382.22 MB, eigenvectors 3.19 GB, perambulators 368.67 MB)
 Status     : ok
 ```
+
+Each file line gives the file's size on disk (blank for a file that does not exist), and the `Data       :` line the
+total of the files on disk and the total per kind. The units are decimal: 1 GB = $`{10^9}`$ bytes, as
+`generate_jobs.py` prints its estimate. quda_laph allocates the data sets of a file in full when it creates it, so an
+incomplete file already has its final size: the size does not tell whether a file is complete (its attribute
+`complete` does).
 
 The `Manifest   :` line is where `analyze_perambulators.py --jobid` finds the job's files. The manifest itself is
 in the job's work directory `<run dir>/h5_check/<job folder>/`, one per job and generation.

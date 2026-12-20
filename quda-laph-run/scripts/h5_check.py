@@ -20,7 +20,10 @@ What is checked, for every unit (check_unit()):
     are NaN in the file. In testing mode (the manifest's testing_mode) a job may compute a subset, and an incomplete
     file is reported but is not a failure; otherwise it is, since a job that ended well computes every record.
 
-The summary (summarize()) lists every file with its status, and is printed and appended to the job's run log. Its
+The summary (summarize()) lists every file with its status and its size on disk, then the total size per kind
+("Data       :"), and is printed and appended to the job's run log. Sizes are decimal (1 GB = 1e9 bytes, from
+devel_data.format_size()). quda_laph allocates its data sets in full when it creates a file, so an incomplete file
+already has its final size: the size says nothing about completeness (the attribute complete does). Its
 "Manifest   :" line is read by analyze_perambulators.py --jobid, which finds the job's perambulator files there.
 
 The record of production files: the manifest of a production job (paths.production true) names the log
@@ -34,7 +37,8 @@ may be incomplete), 1 = at least one file missing, incomplete or not the expecte
 manifest, a manifest of another version, no h5py).
 
 h5py is imported lazily (_import_h5py()), only when files are read, so that the module itself imports with the
-standard library and the stdlib-only modules h5_manifest and production_data.
+standard library and the stdlib-only modules h5_manifest, production_data and devel_data (for its format_size()).
+That is what lets the check run on a compute node with only the h5py modules loaded (no pyyaml, no jinja2).
 """
 
 import json
@@ -45,7 +49,8 @@ from dataclasses import dataclass
 # Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
 from typing import Optional
 
-from . import h5_manifest, production_data
+# devel_data only for format_size(), the one formatter of sizes of the job tools (clean_devel_data.py uses it too).
+from . import devel_data, h5_manifest, production_data
 from .h5_manifest import (
     KIND_EIGENVALUES,
     KIND_EIGENVECTORS,
@@ -154,19 +159,24 @@ class UnitResult:
     status     STATUS_OK, STATUS_ABSENT, STATUS_INCOMPLETE, STATUS_MISSING or STATUS_INVALID
     message    what was found, for the summary ("" for a complete file)
     failed     True if the status fails the check (see the statuses above)
+    size_bytes the size of the file on disk in bytes, for the summary: set for every file that exists, whatever its
+               status (ok, incomplete, invalid); None for a file that does not exist (absent, missing), or whose
+               size could not be read
     """
 
     unit: dict
     status: str
     message: str = ""
     failed: bool = False
+    size_bytes: Optional[int] = None
 
 
 def check_unit(unit: dict, manifest: dict, h5py) -> UnitResult:
     """Check the HDF5 file of one unit of `manifest` (see the module docstring); return its UnitResult.
 
     Never raises for a problem of the file itself (missing, unreadable, not the expected one): that is the unit's
-    status. `h5py` is the h5py module (handed in, so that the caller imports it once).
+    status. `h5py` is the h5py module (handed in, so that the caller imports it once). For a file that exists, the
+    result also carries its size on disk (size_bytes), so that summarize() needs no file-system access of its own.
     """
     path = unit["output"]
     kind = unit["kind"]
@@ -174,6 +184,20 @@ def check_unit(unit: dict, manifest: dict, h5py) -> UnitResult:
         if not unit["required"]:
             return UnitResult(unit, STATUS_ABSENT, ABSENT_MESSAGE.get(kind, "optional"))
         return UnitResult(unit, STATUS_MISSING, "the file does not exist", failed=True)
+    result = _check_contents(unit, manifest, h5py, path)
+    # The size is read after _check_contents() has closed the file (as production_data.record() does): the size of the
+    # file as it is on disk. os.stat() follows a symbolic link, so a linked file counts with the size of its target.
+    try:
+        result.size_bytes = os.stat(path).st_size
+    except OSError:
+        pass  # deleted or unreadable since the check opened it: the summary then shows no size, nothing else changes
+    return result
+
+
+def _check_contents(unit: dict, manifest: dict, h5py, path: str) -> UnitResult:
+    """Check the contents of the HDF5 file at `path`, which exists, against `unit` of `manifest`; return its
+    UnitResult (without size_bytes, which check_unit() adds). Never raises for a problem of the file itself."""
+    kind = unit["kind"]
 
     def invalid(message: str) -> UnitResult:
         """The file is there, but it is not the one the unit expects."""
@@ -240,12 +264,34 @@ def _status_text(result: UnitResult) -> str:
     return "FAILED" if result.failed else result.status
 
 
+def _data_text(results: list) -> str:
+    """The text of the summary's "Data       :" line: the total size of the files of `results` that have a size (those
+    that exist), their number and, in parentheses, the size per kind in the order of h5_manifest.KINDS, e.g.
+    "4.49 GB in 2 file(s) (eigenvectors 3.22 GB, perambulators 1.27 GB)". "0 B in 0 file(s)" when no file exists."""
+    sized = [result for result in results if result.size_bytes is not None]
+    total = sum(result.size_bytes for result in sized)
+    text = f"{devel_data.format_size(total)} in {len(sized)} file(s)"
+    per_kind = {}
+    for result in sized:
+        per_kind[result.unit["kind"]] = per_kind.get(result.unit["kind"], 0) + result.size_bytes
+    # A kind the manifest does not know (none today) would come after those of KINDS, not be dropped.
+    kinds = [kind for kind in h5_manifest.KINDS if kind in per_kind]
+    kinds += sorted(kind for kind in per_kind if kind not in h5_manifest.KINDS)
+    if kinds:
+        text += " (" + ", ".join(f"{kind} {devel_data.format_size(per_kind[kind])}" for kind in kinds) + ")"
+    return text
+
+
 def summarize(manifest_path: str, results: list, production: str = "") -> str:
     """Return the summary of a check: a block of lines for stdout and the job's run log.
 
     It starts with a blank line and "--- H5 check (wiki/HDF5-files.md) ---", then "Manifest   :" (read by
-    analyze_perambulators.py --jobid), the counts, one line per file and, for a production job, the "Production :"
-    line of the record (`production`), and ends with the "Status     :" of the whole check.
+    analyze_perambulators.py --jobid), the counts, and one line per file: its status, its label, its size on disk
+    (right-aligned, blank for a file that does not exist), its path and, if any, " - " and the message. Then
+    "Data       :", the total size of the files that exist and the size per kind (in the order of h5_manifest.KINDS),
+    e.g. "Data       : 4.49 GB in 2 file(s) (eigenvectors 3.22 GB, perambulators 1.27 GB)"; for a production job the
+    "Production :" line of the record (`production`); and last the "Status     :" of the whole check. The sizes come
+    from the results (UnitResult.size_bytes); this function reads no file.
     """
     failed = [result for result in results if result.failed]
     counts = {}
@@ -259,12 +305,17 @@ def summarize(manifest_path: str, results: list, production: str = "") -> str:
         "Files      : " + ", ".join(f"{counts[name]} {name}" for name in order if name in counts),
     ]
     width = max((len(h5_manifest.unit_label(result.unit)) for result in results), default=0)
-    for result in results:
+    # The size column: "" for a file without a size (it does not exist), so that the paths stay aligned; as wide as
+    # the widest size shown.
+    sizes = ["" if r.size_bytes is None else devel_data.format_size(r.size_bytes) for r in results]
+    size_width = max((len(size) for size in sizes), default=0)
+    for result, size in zip(results, sizes):
         label = h5_manifest.unit_label(result.unit) + ("" if result.unit["required"] else " (optional)")
-        line = f"  {_status_text(result):<10} {label:<{width + 11}} {result.unit['output']}"
+        line = f"  {_status_text(result):<10} {label:<{width + 11}} {size:>{size_width}}  {result.unit['output']}"
         if result.message:
             line += f" - {result.message}"
         lines.append(line)
+    lines.append("Data       : " + _data_text(results))
     if production:
         lines.append(f"Production : {production}")
     lines.append("Status     : " + (f"FAILED ({len(failed)} file(s))" if failed else "ok"))

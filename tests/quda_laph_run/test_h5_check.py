@@ -16,9 +16,10 @@ What is tested
     kind; a missing file (required: a failure; optional: "absent"); an incomplete file (a failure, except in testing
     mode); files that are not the expected ones (another layout_version, data set, shape, ensemble, config, source
     time, insertion times, Dirac matrices or q^2max; not HDF5 at all); a file of the earlier conversion (its
-    converter_version is read as its layout_version);
-  - run(): the summary (with the "Manifest   :" line the analysis reads), the run log it is appended to, the exit
-    codes, a manifest of another version or none at all;
+    converter_version is read as its layout_version); the size on disk of every file that exists (size_bytes);
+  - run(): the summary (with the "Manifest   :" line the analysis reads, the size column of the file lines and the
+    "Data       :" line of the total size per kind), the run log it is appended to, the exit codes, a manifest of
+    another version or none at all;
   - the record of production files: written when every file is in order ("new" for the files of this job, by their
     slurm_job_id, "existing" for the others), not twice, not when a file failed (record_manifest() then records the
     good ones), a log of format 1 never appended to;
@@ -60,7 +61,7 @@ try:
 except ImportError:  # the whole file is skipped below
     h5py = np = None
 
-from scripts import h5_check, h5_manifest  # noqa: E402  (import after the sys.path change above)
+from scripts import devel_data, h5_check, h5_manifest, job_lookup  # noqa: E402  (import after the sys.path change above)
 
 import check_h5_files  # noqa: E402  (quda-laph-run/check_h5_files.py, on sys.path above)
 
@@ -266,6 +267,30 @@ class CheckUnitTest(CheckTestCase):
                    converted_at="2026-06-01T12:00:00")  # fmt: skip
         self.assertEqual(self.check(unit).status, "ok")
 
+    def test_the_size_on_disk_of_every_file_that_exists(self):
+        # size_bytes is the file's size on disk, whatever its status (ok, incomplete, invalid, not HDF5 at all); a
+        # file that does not exist (missing or absent) has none.
+        peram, gen = self.unit("perambulators", 0), self.unit("gen_perambulators", 0)
+        eigvecs = self.unit("eigenvectors")
+        write_unit(peram, self.manifest, missing=5)  # incomplete
+        write_unit(gen, self.manifest, snk_time=2)  # invalid
+        Path(eigvecs["output"]).write_bytes(b"not HDF5")  # invalid, cannot be read
+        write_unit(self.unit("smeared_gauge_field"), self.manifest)  # ok
+        for kind, tsrc, status in (("perambulators", 0, "incomplete"), ("gen_perambulators", 0, "invalid"),
+                                   ("eigenvectors", None, "invalid"), ("smeared_gauge_field", None, "ok")):  # fmt: skip
+            with self.subTest(kind=kind):
+                unit = self.unit(kind, tsrc)
+                result = self.check(unit)
+                self.assertEqual(result.status, status)
+                self.assertEqual(result.size_bytes, os.path.getsize(unit["output"]))
+                self.assertGreater(result.size_bytes, 0)
+        for kind, tsrc, status in (("eigenvalues", None, "absent"), ("perambulators", 3, "absent")):
+            with self.subTest(kind=kind, tsrc=tsrc):
+                result = self.check(self.unit(kind, tsrc))
+                self.assertEqual((result.status, result.size_bytes), (status, None))
+        os.remove(peram["output"])
+        self.assertEqual((self.check(peram).status, self.check(peram).size_bytes), ("missing", None))
+
     def test_the_layout_versions_are_quda_laphs(self):
         # LaphH5Layout::layoutVersion: 1 for the smeared gauge field (no converted form), 2 for eigenvectors,
         # eigenvalues and perambulators, 3 for generalized perambulators (the momenta of the current).
@@ -293,6 +318,39 @@ class RunTest(CheckTestCase):
         self.assertTrue(stdout.endswith("Status     : ok\n"))
         # The same summary is appended to the run log, where analyze_perambulators.py --jobid finds the manifest.
         self.assertEqual(run_log.read_text(), "header\n" + stdout)
+        self.assertEqual(job_lookup.manifest_of_run_log(run_log), self.tmp / "h5_check" / "manifest.json")
+
+    def test_the_sizes_of_the_files(self):
+        # Every file line has the file's size on disk between its label and its path: right-aligned to the widest
+        # size and two spaces before the path, blank for a file that does not exist (so the paths stay aligned). The
+        # "Data       :" line, just before "Status     :", has the total and the size per kind, in the order of
+        # h5_manifest.KINDS (the absent eigenvalues are left out).
+        self.write_all(skip=("eigenvalues",))
+        os.remove(self.unit("perambulators", 3)["output"])
+        _, stdout, _ = self.run_check()
+        fmt = devel_data.format_size
+        on_disk = [unit for unit in self.manifest["units"] if os.path.exists(unit["output"])]
+        width = max(len(fmt(os.path.getsize(unit["output"]))) for unit in on_disk)
+        for unit in self.manifest["units"]:
+            with self.subTest(unit=h5_manifest.unit_label(unit)):
+                size = fmt(os.path.getsize(unit["output"])) if unit in on_disk else ""
+                self.assertIn(f" {size:>{width}}  {unit['output']}", stdout)
+        per_kind = {}
+        for unit in on_disk:
+            per_kind[unit["kind"]] = per_kind.get(unit["kind"], 0) + os.path.getsize(unit["output"])
+        total = sum(per_kind.values())
+        kinds = ("smeared_gauge_field", "eigenvectors", "perambulators", "gen_perambulators")
+        expected = (f"Data       : {fmt(total)} in {len(on_disk)} file(s) ("
+                    + ", ".join(f"{kind} {fmt(per_kind[kind])}" for kind in kinds) + ")\nStatus     : ok\n")  # fmt: skip
+        self.assertTrue(stdout.endswith(expected), stdout)
+
+    def test_the_sizes_when_no_file_exists(self):
+        # Nothing on disk: no line has a size, and the "Data       :" line counts nothing.
+        _, stdout, _ = self.run_check()
+        self.assertIn("Data       : 0 B in 0 file(s)\n", stdout)
+        for line in stdout.splitlines():
+            if line.startswith("  "):  # a file line: status, label (letters, digits of the times), path
+                self.assertNotRegex(line, r"\d+(\.\d+)? (B|kB|MB|GB|TB) ")
 
     def test_a_failed_file_fails_the_check(self):
         self.write_all(skip=("smeared_gauge_field",))
