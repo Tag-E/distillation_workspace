@@ -2,8 +2,8 @@
   ==============================================================================================
   task_smear_quark_field.xml.jinja - quda_laph task SMEAR_QUARK_FIELD
   ==============================================================================================
-  Macro only: importing this file writes nothing. Second task of every perams and gen_perams
-  job: computes the LapH eigenvectors of the smeared gauge field and stores them, with their
+  Macro only: importing this file writes nothing. Second task of every job that runs the
+  smearing: computes the LapH eigenvectors of the smeared gauge field and stores them, with their
   eigenvalues, in ONE HDF5 file named by job.smeared_quark_file_stub (placeholders filled in;
   quda_laph calls the tag a stub, but appends only .h5, unless the name ends in .h5 or .hdf5).
   quda_laph skips the work when that file already exists. Conventions: see the header of
@@ -17,7 +17,9 @@
   exists already), and never overwrites it.
 
   The job's optional smear_quark_field block sets the task's optional <Verbosity> and
-  <PrintEigenvalues/>.
+  <PrintEigenvalues/>. <SmearedGaugeFileName> is written only when the job names the file: the
+  task then reads the smeared field from it if it is not in memory; without it, the field of
+  SMEAR_GAUGE_FIELD (just before, in the same job) is in memory.
 #}
 {% import "input_file_xml_imports/info_blocks.xml.jinja" as info %}
 
@@ -27,7 +29,9 @@
   <Name>SMEAR_QUARK_FIELD</Name>
   {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=false) }}
   {{ info.gluon_stout_smearing_info(ensemble) }}
+  {% if job.get("smeared_gauge_file_name") %}
   <SmearedGaugeFileName>{{ job.smeared_gauge_file_name }}</SmearedGaugeFileName>
+  {% endif %}
   {{ info.quark_laph_smearing_info(ensemble) }}
   <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
   <LaphEigenvaluesFileName>{{ job.laph_eigenvalues_file_name }}</LaphEigenvaluesFileName>

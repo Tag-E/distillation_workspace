@@ -44,7 +44,7 @@ not look at the build again.
 | `run_jobs.py` | submits every job generated for a yaml | yes |
 | `analyze_perambulators.py`, `scripts/peram_analysis.sh` | the [perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): plots of the pion correlator of each perambulator file, by hand or at the end of a job | yes |
 | `clean_devel_data.py`, `scripts/devel_data.py` | the record of what development runs produce, and its deletion (see [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data)) | yes |
-| `check_h5_files.py`, `scripts/h5_check.py`, `scripts/h5_check.sh`, `scripts/h5_manifest.py` | the check of the HDF5 files at the end of every `perams` and `gen_perams` job, and the list of the files each job writes (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)); `scripts/h5_conversion.sh` only for jobs of workspace commit `6816368` and before | yes |
+| `check_h5_files.py`, `scripts/h5_check.py`, `scripts/h5_check.sh`, `scripts/h5_manifest.py` | the check of the HDF5 files at the end of every job, and the list of the files each job writes (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-check-at-the-end-of-a-job)); `scripts/h5_conversion.sh` only for jobs of workspace commit `6816368` and before | yes |
 | `scripts/production_data.py` | the record of the HDF5 files of production runs (see [The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files)) | yes |
 | `scripts/schema.py` | loading and validation of the yaml, names of the generated files | yes |
 | `scripts/render.py` | fills the templates | yes |

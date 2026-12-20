@@ -242,25 +242,65 @@ class GoldenOutputTest(unittest.TestCase):
 
 
 class ExampleYamlTest(unittest.TestCase):
-    """run_details/example.yaml documents every option, so it must always render."""
+    """The example yamls of run_details/ (schema.EXAMPLE_YAMLS) are templates people copy, so they must always render.
 
-    def test_example_yaml_renders_for_every_job(self):
+    example.yaml documents every option of the perams and gen_perams jobs; example_compute_eigvec.yaml and
+    example_compute_genper.yaml are the two jobs of the production workflow
+    (wiki/Job-types.md#the-two-jobs-of-production).
+    """
+
+    def rendered_tasks(self, file_name: str) -> list:
+        """Validate run_details/<file_name> and render the input XML of each of its jobs for config 2000; return
+        (job, [the names of its tasks, in order], the XML text) per job."""
         backend = _render_backend()
-        example_path = RUN_PACKAGE_DIR / "run_details" / "example.yaml"
+        example_path = RUN_PACKAGE_DIR / "run_details" / file_name
         config = schema.load_yaml(example_path)
-        # The example ships with the CHANGE_ME placeholder, which validate_config() refuses on
-        # purpose; put a real-looking account in, in memory only.
+        # The examples ship with the CHANGE_ME placeholder, which validate_config() refuses on purpose; put a
+        # real-looking account in, in memory only.
         config["cluster"]["account"] = "testproj"
         with contextlib.redirect_stdout(io.StringIO()):
             schema.validate_config(config, example_path)
+        result = []
         for job in config["jobs"]:
-            with self.subTest(job_type=job["type"]):
-                resolved = path_policy.resolve_job(config, job, 2000, GENERATED_AT)
-                xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000)
-                self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
-                # Every placeholder was filled in, except {tsrc} and {tsnk}, which quda_laph fills in itself (in
-                # the stubs of the (generalized) perambulators): no other "{" can be left in the XML.
-                self.assertNotIn("{", xml_text.replace("{tsrc}", "").replace("{tsnk}", ""))
+            resolved = path_policy.resolve_job(config, job, 2000, GENERATED_AT)
+            xml_text = backend.render_input_xml(resolved.config, resolved.job, 2000)
+            root = ET.fromstring(xml_text.split("\n", 1)[1])  # without the <?xml ...?> line
+            result.append((job, [task.findtext("Name") for task in root.findall("Task")], xml_text))
+        return result
+
+    def test_every_example_renders_for_every_job(self):
+        for file_name in schema.EXAMPLE_YAMLS:
+            for job, _, xml_text in self.rendered_tasks(file_name):
+                with self.subTest(example=file_name, job_type=job["type"]):
+                    self.assertTrue(xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<QudaLaph>'))
+                    # Every placeholder was filled in, except {tsrc} and {tsnk}, which quda_laph fills in itself (in
+                    # the stubs of the (generalized) perambulators): no other "{" can be left in the XML.
+                    self.assertNotIn("{", xml_text.replace("{tsrc}", "").replace("{tsnk}", ""))
+
+    def test_the_two_jobs_of_production(self):
+        # Job 1: the smearing alone, without a smeared gauge file. Job 2: the generalized perambulator task alone,
+        # reading the eigenvector file that job 1 writes, with the smearing parameters job 1 used.
+        ((eigvecs, eigvecs_tasks, eigvecs_xml),) = self.rendered_tasks("example_compute_eigvec.yaml")
+        ((genper, genper_tasks, genper_xml),) = self.rendered_tasks("example_compute_genper.yaml")
+        self.assertEqual(eigvecs["type"], "eigvecs")
+        self.assertEqual(eigvecs_tasks, ["SMEAR_GAUGE_FIELD", "SMEAR_QUARK_FIELD"])
+        self.assertNotIn("<SmearedGaugeFileName>", eigvecs_xml)
+        self.assertEqual(genper_tasks, ["LAPH_GENER_PERAMBULATORS"])
+        stub = "/p/scratch/testproj/doe1/production/h5_data/ens-name/eigenvectors/cfg2000/eigenvector_ensens-name_cfg2000.h5"
+        for xml_text in (eigvecs_xml, genper_xml):
+            self.assertIn(f"<SmearedQuarkFileStub>{stub}</SmearedQuarkFileStub>", xml_text)
+        # The parts of the smearing and of the configuration that quda_laph compares with the eigenvector file are
+        # the same in both jobs.
+        roots = [ET.fromstring(xml_text.split("\n", 1)[1]) for xml_text in (eigvecs_xml, genper_xml)]
+        for block in ("GluonStoutSmearingInfo", "QuarkLaphSmearingInfo", "GaugeConfigurationInfo/EnsembleName",
+                      "GaugeConfigurationInfo/ConfigNumber"):  # fmt: skip
+            with self.subTest(block=block):
+                # The first such block of each input (iter() walks the whole tree), as (tag, text) of its contents.
+                first = [next(root.iter(block.split("/")[0])) for root in roots]
+                if "/" in block:
+                    first = [element.find(block.split("/")[1]) for element in first]
+                contents = [[(e.tag, (e.text or "").strip()) for e in element.iter()] for element in first]
+                self.assertEqual(contents[0], contents[1])
 
 
 class EigenvalueXmlTest(unittest.TestCase):
@@ -345,13 +385,16 @@ class TestingModeXmlTest(unittest.TestCase):
             # iter() walks the whole tree, so no <TestingMode> anywhere.
             self.assertEqual(list(root.iter("TestingMode")), [])
             for task in root.findall("Task"):
-                # Each job of production.yaml has one computation without selection keys: the perams one with
-                # source time 24, the gen_perams one 0 -> 12. It must hold the tags of its times and nothing else.
+                # Each perambulator job of production.yaml has one computation without selection keys: the perams one
+                # with source time 24, the gen_perams ones 0 -> 12 and (without smearing) 4 -> 16. It must hold the
+                # tags of its times and nothing else.
                 name = task.findtext("Name")
+                source_times = [c.findtext("SourceTime") for c in task.findall("ComputationSet/Computation")]
                 if name == "LAPH_QUARK_PERAMBULATORS":
                     bare_source_time, expected_tags = "24", ["SourceTime"]
                 elif name == "LAPH_GENER_PERAMBULATORS":
-                    bare_source_time, expected_tags = "0", ["SinkTime", "SourceTime"]
+                    bare_source_time = "0" if "0" in source_times else "4"
+                    expected_tags = ["SinkTime", "SourceTime"]
                     # No insertion_gammas in the yaml: no <InsertionGammas>, quda_laph uses its 16 defaults.
                     self.assertIsNone(task.find("ComputationSet/InsertionGammas"))
                 else:  # the smearing tasks

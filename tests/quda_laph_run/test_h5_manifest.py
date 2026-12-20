@@ -189,6 +189,28 @@ class ManifestTest(unittest.TestCase):
         # Without placeholders, a generalized stub gets _tsrc<t>_tsnk<t>.
         self.assertEqual(pairs[(40, 2)]["output"], "/runs/cfg0007/gp2_7_tsrc40_tsnk2.h5")
 
+    def test_the_two_jobs_of_production(self):
+        # production.yaml's eigvecs job (jobs[2]): the eigenvectors and the eigenvalues, and no smeared gauge field
+        # (left out: not written). Its gen_perams job without smearing (jobs[3]): only what it computes - the
+        # generalized and ordinary perambulators -, not the eigenvector file it reads.
+        home = "/p/scratch/testproj/doe1/production/h5_data/A653"
+        eigvecs = manifest_for(load_fixture("production"), 2, 100)
+        self.assertEqual(eigvecs["job_type"], "eigvecs")
+        self.assertEqual([(unit["kind"], unit["output"], unit["required"]) for unit in eigvecs["units"]], [
+            ("eigenvectors", f"{home}/eigenvectors/cfg100/eigenvector_ensA653_cfg100.h5", True),
+            ("eigenvalues", f"{home}/eigenvalues/cfg100/eigenvalue_ensA653_cfg100.h5", False),
+        ])  # fmt: skip
+        genper = manifest_for(load_fixture("production"), 3, 100)
+        units = [(unit["kind"], unit.get("tsrc"), unit.get("tsnk")) for unit in genper["units"]]
+        self.assertEqual(units, [("perambulators", 4, None), ("perambulators", 16, None), ("gen_perambulators", 4, 16)])
+        # The production log is named by both, as by every production job.
+        log = "repo/quda-laph-run/production_data.csv"
+        for index in (2, 3):
+            with self.subTest(job=index):
+                self.assertIn(
+                    "production_log", manifest_for(load_fixture("production"), index, 100, production_log=log)
+                )
+
     def test_relative_paths_are_made_absolute(self):
         manifest = manifest_for(load_fixture("full"), 0, 2000, run_dir=Path("/scratch/full/cfg2000"))
         outputs = {unit["kind"]: unit["output"] for unit in manifest["units"]}
@@ -322,7 +344,7 @@ class ManifestTest(unittest.TestCase):
         other["name"] = "other"
         other["gen_perambulator_tasks"][0]["computation_set"]["insertion_gammas"] = ["gamma5"]
         config["jobs"].append(other)
-        conflicts = h5_manifest.conflicting_outputs([gen, unchecked_manifest(config, 2, 2000)])
+        conflicts = h5_manifest.conflicting_outputs([gen, unchecked_manifest(config, len(config["jobs"]) - 1, 2000)])
         self.assertEqual(len(conflicts), 2)  # both pairs of the task
         self.assertIn("two different lists of Dirac matrices", conflicts[0][1])
         self.assertIn("in gen_perams_cfg2000", conflicts[0][1])
@@ -503,8 +525,11 @@ class RenderedScriptTest(unittest.TestCase):
                         handle.flush()
                         result = subprocess.run(["bash", "-n", handle.name], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    checks = job["type"] in ("perams", "gen_perams")
+                    # Every job type checks its HDF5 files; only the jobs that write perambulators get the analysis.
+                    checks = job["type"] in path_policy.H5_CHECKED_JOB_TYPES
+                    self.assertTrue(checks)
                     self.assertEqual("run_h5_check" in script, checks)
+                    self.assertEqual("run_perambulator_analysis" in script, job["type"] != "eigvecs")
                     self.assertNotIn("run_h5_conversion", script)
                     self.assertTrue(script.rstrip().endswith("exit $JOB_EXIT" if checks else "exit $SRUN_EXIT"))
                     if checks:

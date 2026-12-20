@@ -96,13 +96,19 @@ REQUIRED_ENSEMBLE_BLOCK_KEYS = {
 }
 
 # ensemble.eigensolver: settings of the eigensolver that computes the LapH eigenvectors, written to
-# <LaphEigenSolverInfo>. Only the SMEAR_QUARK_FIELD task reads them, and only these job types run
-# that task, so the block is required only when the yaml has such a job. All six keys are
+# <LaphEigenSolverInfo>. Only the SMEAR_QUARK_FIELD task reads them, so the block is required only
+# when the yaml has a job that runs the smearing (path_policy.runs_smearing()). All six keys are
 # written unconditionally, so all six are required.
-EIGENSOLVER_JOB_TYPES = ("perams", "gen_perams")
 
-# The job types of a run_details yaml (each job's `type`), in the order the messages name them.
-JOB_TYPES = ("perams", "gen_perams")
+# The job types of a run_details yaml (each job's `type`), in the order the messages name them:
+#   eigvecs     SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD only: the LapH eigenvectors and eigenvalues of a config
+#   perams      the smearing (unless run_smearing is false), then LAPH_QUARK_PERAMBULATORS tasks
+#   gen_perams  the smearing (unless run_smearing is false), then LAPH_GENER_PERAMBULATORS tasks
+JOB_TYPES = ("eigvecs", "perams", "gen_perams")
+
+# The keys of a job that belong to its smearing tasks: a job without the smearing (run_smearing false) may not have
+# them, since nothing would read them - left in the yaml they would suggest a smearing that never happens.
+SMEARING_ONLY_KEYS = ("smeared_gauge_file_name", "laph_eigenvalues_file_name", "smear_gauge_field", "smear_quark_field")
 
 # The job types that no longer exist, mapped to the message that refuses them. checks and merge jobs ran quda_laph's
 # LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS, which the fork removed after its commit 73138ba (the HDF5
@@ -161,19 +167,25 @@ def load_yaml(path: Path) -> dict:
         return yaml.safe_load(f) or {}
 
 
+# The example yamls that the repository ships in run_details/ (tracked, see .gitignore): everything in one yaml, and
+# the two jobs of the production workflow. They are templates to copy, never a run of their own.
+EXAMPLE_YAMLS = ("example.yaml", "example_compute_eigvec.yaml", "example_compute_genper.yaml")
+
+
 def resolve_yaml_path(explicit: Optional[Path], run_details_dir: Path) -> Path:
     """Return the yaml file to use: `explicit` (the --yaml argument, None when not given) if set.
 
-    Otherwise picks the only *.yaml in `run_details_dir`, never example.yaml itself. Exits with
+    Otherwise picks the only *.yaml in `run_details_dir`, never one of the shipped examples (EXAMPLE_YAMLS). Exits with
     a message if there is no candidate, or more than one: guessing could run the wrong ensemble.
     """
     if explicit:
         return explicit
-    candidates = sorted(p for p in run_details_dir.glob("*.yaml") if p.name != "example.yaml")
+    candidates = sorted(p for p in run_details_dir.glob("*.yaml") if p.name not in EXAMPLE_YAMLS)
     if not candidates:
         print(
             f"No yaml file found in {run_details_dir}.\n"
-            "Copy run_details/example.yaml, fill in your account/ensemble/paths, and re-run.",
+            "Copy run_details/example.yaml (or the two production examples, example_compute_eigvec.yaml and\n"
+            "example_compute_genper.yaml), fill in your account/ensemble/paths, and re-run.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1372,18 +1384,20 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
         return path_policy.h5_file_name(path_policy.comparable(path_field.value, values))
 
     for index, job in enumerate(config["jobs"]):
-        if job["type"] not in EIGENSOLVER_JOB_TYPES:
+        # Only a job that runs the smearing writes the eigenvalues.
+        if not path_policy.runs_smearing(job):
             continue
-        # The job's path fields by their content. A job has exactly one field of each of these three contents (the
-        # perambulator stubs, of which there may be several, are not looked at). PathField.value gives the default
-        # of a key that is left out, so a default eigenvalue path is checked like a written one.
+        # The job's path fields by their content. A job has at most one field of each of these three contents (the
+        # perambulator stubs, of which there may be several, are not looked at; the smeared gauge field only if the
+        # yaml names it). PathField.value gives the default of a key that is left out, so a default eigenvalue path
+        # is checked like a written one.
         fields = {field.spec.content: field for field in path_policy.iter_job_path_fields(job, f"jobs[{index}]")}
-        eigenvalues, stub, gauge = fields["eigenvalues"], fields["eigenvectors"], fields["smeared_gauge"]
+        eigenvalues, stub, gauge = fields["eigenvalues"], fields["eigenvectors"], fields.get("smeared_gauge")
         eigenvalues_path = file_of(eigenvalues)
         stub_path = file_of(stub)
 
-        # Rule 1: not the smeared gauge file ...
-        if eigenvalues_path == file_of(gauge):
+        # Rule 1: not the smeared gauge file (if the job writes one) ...
+        if gauge is not None and eigenvalues_path == file_of(gauge):
             _fail(
                 yaml_path,
                 f"{eigenvalues.description} ({eigenvalues.value!r}) is the same file as {gauge.label} - quda_laph "
@@ -1410,8 +1424,38 @@ def _check_eigenvalue_files(config: dict, yaml_path: Path) -> None:
             )
 
 
+def _validate_smearing_keys(job: dict, where: str, yaml_path: Path) -> None:
+    """Fail unless the keys of a job's smearing fit whether it runs the smearing (path_policy.runs_smearing()).
+
+    `run_smearing` (perams and gen_perams jobs only, optional, default true) must be a real boolean: a quoted "false"
+    would read as true. An eigvecs job has no such key: it is nothing but its smearing. A job with run_smearing false
+    may not have the keys of SMEARING_ONLY_KEYS: it runs no SMEAR_GAUGE_FIELD and no SMEAR_QUARK_FIELD, so no smeared
+    gauge field, eigenvalue file or smearing setting of the yaml would be used, and a yaml that names them would not
+    do what it says. Its smeared_quark_file_stub names the eigenvector file it reads.
+    """
+    if "run_smearing" in job:
+        if job["type"] not in path_policy.PERAMBULATOR_JOB_TYPES:
+            _fail(
+                yaml_path,
+                f"{where}: an {job['type']} job has no 'run_smearing': it always runs the smearing (SMEAR_GAUGE_FIELD "
+                "and SMEAR_QUARK_FIELD), which is all it does - remove the key",
+            )
+        if not isinstance(job["run_smearing"], bool):
+            _fail(yaml_path, f"{where}.run_smearing must be a boolean (true/false), got {job['run_smearing']!r}")
+    if path_policy.runs_smearing(job):
+        return
+    for key in SMEARING_ONLY_KEYS:
+        if key in job:
+            _fail(
+                yaml_path,
+                f"{where}.{key}: the job has run_smearing false, so it runs no smearing task and would not use this "
+                "key - remove it (the job reads the eigenvectors of smeared_quark_file_stub, written by an eigvecs "
+                "job) - see wiki/Job-types.md#the-two-jobs-of-production",
+            )
+
+
 def _validate_smear_gauge_field(job: dict, where: str, yaml_path: Path) -> None:
-    """Fail unless the optional `smear_gauge_field` block of a perams or gen_perams job is usable.
+    """Fail unless the optional `smear_gauge_field` block of a job that runs the smearing is usable.
 
     It holds one optional key, remove_unsmeared_gauge_field: a real boolean (a quoted "false" would count as true).
     When true, the SMEAR_GAUGE_FIELD task gets the flag <RemoveUnsmearedGaugeField/> (quda_laph commit 3710ed8, ported
@@ -1435,7 +1479,7 @@ def _validate_smear_gauge_field(job: dict, where: str, yaml_path: Path) -> None:
 def _require_eigensolver(config: dict, where: str, job_type: str, yaml_path: Path) -> None:
     """Fail unless ensemble.eigensolver holds every key that SMEAR_QUARK_FIELD needs.
 
-    Called for each job of a type in EIGENSOLVER_JOB_TYPES (perams, gen_perams). Their
+    Called for each job that runs the smearing (path_policy.runs_smearing()). Its
     SMEAR_QUARK_FIELD task computes the LapH eigenvectors with these settings, which the
     template writes into <LaphEigenSolverInfo> (all of REQUIRED_EIGENSOLVER_KEYS, always). The
     message names the job that needs the block, so that it says why the block is required.
@@ -1559,7 +1603,8 @@ def validate_config(config: dict, yaml_path: Path) -> None:
     """Check a loaded run_details yaml before anything is generated or submitted.
 
     Covers the cluster/paths/ensemble keys every job needs (down to the keys inside the ensemble's gluon_stout_smearing,
-    quark_laph_smearing and action blocks, plus the eigensolver block when a perams or gen_perams job needs it), that
+    quark_laph_smearing and action blocks, plus the eigensolver block when a job runs the smearing), each job's
+    smearing keys (run_smearing, and no smearing key in a job without it; see _validate_smearing_keys()), that
     cluster.account names a real budget (not missing, empty or the CHANGE_ME placeholder - see
     _validate_cluster_account()), that cluster.userid is a login name, that paths.production and the optional
     testing_mode are booleans and not both true, that no key of the earlier HDF5 conversion that would change where data
@@ -1686,16 +1731,18 @@ def validate_config(config: dict, yaml_path: Path) -> None:
 
         _validate_job_slurm(job, extents, i, yaml_path)
 
-        # perams/gen_perams jobs compute the LapH eigenvectors: they need ensemble.eigensolver.
-        if job_type in EIGENSOLVER_JOB_TYPES:
+        # The smearing: run_smearing, and the keys that only a job with the smearing may have. A job that runs it
+        # computes the LapH eigenvectors, so it needs ensemble.eigensolver. Every job names the eigenvector file,
+        # which it writes (with the smearing) or reads (without). The smeared gauge field is optional: left out, it is
+        # not written (path_policy.FieldSpec.may_be_absent).
+        _validate_smearing_keys(job, where, yaml_path)
+        if path_policy.runs_smearing(job):
             _require_eigensolver(config, where, job_type, yaml_path)
             _validate_smear_gauge_field(job, where, yaml_path)
+        require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")
 
         if job_type == "gen_perams":
-            # Like perams, the job smears the gauge and quark fields first (the same two
-            # stubs), then runs one LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry.
-            require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
-            require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")
+            # One LAPH_GENER_PERAMBULATORS task per gen_perambulator_tasks entry, after the smearing (if any).
             require(job, "gen_perambulator_tasks", yaml_path, label=f"{where}.gen_perambulator_tasks")
             if not job["gen_perambulator_tasks"]:
                 _fail(yaml_path, f"{where}: 'gen_perambulator_tasks' must be a non-empty list")
@@ -1710,9 +1757,8 @@ def validate_config(config: dict, yaml_path: Path) -> None:
                     spatial_extents=extents[:3],
                     production=production,
                 )
-        else:
-            require(job, "smeared_gauge_file_name", yaml_path, label=f"{where}.smeared_gauge_file_name")
-            require(job, "smeared_quark_file_stub", yaml_path, label=f"{where}.smeared_quark_file_stub")
+        elif job_type == "perams":
+            # One LAPH_QUARK_PERAMBULATORS task per perambulator_tasks entry, after the smearing (if any).
             require(job, "perambulator_tasks", yaml_path, label=f"{where}.perambulator_tasks")
             if not job["perambulator_tasks"]:
                 _fail(yaml_path, f"{where}: 'perambulator_tasks' must be a non-empty list")

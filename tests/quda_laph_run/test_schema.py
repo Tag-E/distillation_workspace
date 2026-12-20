@@ -195,7 +195,8 @@ class JobTypesTest(unittest.TestCase):
                                                                     "npartitions": [1, 1, 1, 1]}})  # fmt: skip
                 message = validation_error(config)
                 self.assertIsNotNone(message)
-                self.assertIn(f"jobs[2]: 'type: {job_type}' is no longer a job type: quda_laph removed {task} after "
+                self.assertIn(f"jobs[{len(config['jobs']) - 1}]: 'type: {job_type}' is no longer a job type: "
+                              f"quda_laph removed {task} after "
                               "its commit 73138ba, and workspace commit 5f70b9d", message)  # fmt: skip
                 self.assertIn("wiki/Job-types.md#removed-job-types", message)
 
@@ -203,8 +204,88 @@ class JobTypesTest(unittest.TestCase):
         config = load_fixture("full")
         config["jobs"][0]["type"] = "peram"
         self.assertEqual(
-            validation_error(config), f"{YAML_PATH}: jobs[0]: 'type' must be one of 'perams', 'gen_perams'"
+            validation_error(config), f"{YAML_PATH}: jobs[0]: 'type' must be one of 'eigvecs', 'perams', 'gen_perams'"
         )
+
+
+class SmearingTest(unittest.TestCase):
+    """The smearing of a job (path_policy.runs_smearing()): an eigvecs job always runs it; a perams or gen_perams job
+    unless run_smearing is false, and then it may not have the keys of the smearing. full.yaml's jobs[2] is an
+    eigvecs job, jobs[3] a perams job with run_smearing false."""
+
+    def assert_refused(self, config: dict, *fragments: str) -> None:
+        message = validation_error(config)
+        self.assertIsNotNone(message, "the yaml was accepted")
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+
+    def test_the_fixtures_with_both_jobs_are_accepted(self):
+        for fixture in ("full", "production"):
+            with self.subTest(fixture=fixture):
+                self.assertIsNone(validation_error(load_fixture(fixture)))
+
+    def test_run_smearing_must_be_a_boolean(self):
+        for value in ("false", 0, None):
+            with self.subTest(value=value):
+                config = load_fixture("full")
+                config["jobs"][3]["run_smearing"] = value
+                self.assert_refused(config, "jobs[3].run_smearing must be a boolean (true/false)", repr(value))
+
+    def test_an_eigvecs_job_has_no_run_smearing(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                config = load_fixture("full")
+                config["jobs"][2]["run_smearing"] = value
+                self.assert_refused(config, "jobs[2]: an eigvecs job has no 'run_smearing'")
+
+    def test_a_job_without_smearing_has_no_smearing_keys(self):
+        values = {
+            "smeared_gauge_file_name": "sg_{cfg}",
+            "laph_eigenvalues_file_name": "ev_{cfg}",
+            "smear_gauge_field": {"remove_unsmeared_gauge_field": True},
+            "smear_quark_field": {"verbosity": "low"},
+        }
+        for key in schema.SMEARING_ONLY_KEYS:
+            with self.subTest(key=key):
+                config = load_fixture("full")
+                config["jobs"][3][key] = values[key]
+                self.assert_refused(config, f"jobs[3].{key}: the job has run_smearing false",
+                                    "wiki/Job-types.md#the-two-jobs-of-production")  # fmt: skip
+                # The same key is fine where the job runs the smearing (with the eigenvalue file of the eigvecs job,
+                # whose eigenvector file it then shares: one eigenvalue file per eigenvector file).
+                config["jobs"][3]["run_smearing"] = True
+                config["jobs"][3]["laph_eigenvalues_file_name"] = config["jobs"][2]["laph_eigenvalues_file_name"]
+                self.assertIsNone(validation_error(config))
+
+    def test_every_job_needs_its_eigenvector_file(self):
+        for index in (2, 3):
+            with self.subTest(job=index):
+                config = without(load_fixture("full"), ("jobs", index, "smeared_quark_file_stub"))
+                self.assert_refused(config, f"missing required key 'jobs[{index}].smeared_quark_file_stub'")
+
+    def test_the_smeared_gauge_file_is_optional(self):
+        # Left out in every job that runs the smearing: accepted (no file is written).
+        config = load_fixture("full")
+        for job in config["jobs"]:
+            job.pop("smeared_gauge_file_name", None)
+        self.assertIsNone(validation_error(config))
+        render_every_file(config)
+        # Given, it must be a path like any other.
+        config["jobs"][2]["smeared_gauge_file_name"] = ""
+        self.assert_refused(config, "jobs[2].smeared_gauge_file_name must be a non-empty path")
+
+    def test_the_eigensolver_is_needed_only_with_the_smearing(self):
+        # Only the jobs without smearing: no eigensolve runs, the block may be left out.
+        config = load_fixture("full")
+        config["jobs"] = [config["jobs"][3]]
+        del config["ensemble"]["eigensolver"]
+        self.assertIsNone(validation_error(config))
+        render_every_file(config)
+        # An eigvecs job needs it.
+        config = load_fixture("full")
+        config["jobs"] = [config["jobs"][2]]
+        del config["ensemble"]["eigensolver"]
+        self.assert_refused(config, "missing required key 'ensemble.eigensolver' - needed by jobs[0] (eigvecs job)")
 
 
 class EigensolverTest(unittest.TestCase):
@@ -276,6 +357,21 @@ def node_at(config: dict, path: tuple):
     """Return the value at `path` (a tuple of keys and list indices) inside `config`."""
     for part in path:
         config = config[part]
+    return config
+
+
+def gen_computation_sets(config: dict) -> list:
+    """Return the computation_set of every gen_perams task of `config`. production.yaml's two gen_perams jobs write one
+    generalized-perambulator stub, which holds one q^2max: a test that changes it changes it in all of them."""
+    return [task["computation_set"] for job in config["jobs"] if job["type"] == "gen_perams"
+            for task in job["gen_perambulator_tasks"]]  # fmt: skip
+
+
+def set_momentum(config: dict, value) -> dict:
+    """Set insertion_momentum_squared_max to `value` in every gen_perams task of `config` (see gen_computation_sets());
+    return `config`."""
+    for computation_set in gen_computation_sets(config):
+        computation_set[MOMENTUM_KEY] = value
     return config
 
 
@@ -493,8 +589,11 @@ class InsertionMomentumTest(TestingModeTest):
             f"{GEN_CS_LABEL}: missing required key '{MOMENTUM_KEY}' - it is required in production mode",
             "wiki/Generalized-perambulators.md#momenta-of-the-current",
         )
-        # Outside production it may be left out: quda_laph's default, 0 (zero momentum only).
+        # Outside production it may be left out: quda_laph's default, 0 (zero momentum only) - in every task of the
+        # stub, since a left-out key counts as 0.
         config["paths"]["production"] = False
+        for computation_set in gen_computation_sets(config):
+            computation_set.pop(MOMENTUM_KEY, None)
         self.assert_valid(config)
         self.assertEqual(schema.insertion_momentum_squared_max(node_at(config, PROD_GEN_CS)), 0)
         self.assertEqual(schema.insertion_momentum_squared_max(node_at(load_fixture("production"), PROD_GEN_CS)), 6)
@@ -504,9 +603,7 @@ class InsertionMomentumTest(TestingModeTest):
         for testing in (False, True):
             for value in (0, 1, 6):
                 with self.subTest(testing=testing, value=value):
-                    config = production_off(testing)
-                    node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = value
-                    self.assert_valid(config)
+                    self.assert_valid(set_momentum(production_off(testing), value))
 
     def test_wrong_values_are_refused(self):
         # A yaml bool is refused although Python counts True as 1; so are negative numbers, floats and strings.
@@ -519,10 +616,8 @@ class InsertionMomentumTest(TestingModeTest):
     def test_aliasing_is_refused_per_direction(self):
         # The components run up to nmax = floor(sqrt(q^2max)), and quda_laph needs 2 nmax < L in X, Y and Z: on the
         # 24^3 lattice nmax <= 11, i.e. q^2max <= 143 (= 12^2 - 1).
-        config = load_fixture("production")
-        node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 143
-        self.assert_valid(config)
-        node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 144
+        self.assert_valid(set_momentum(load_fixture("production"), 143))
+        config = set_momentum(load_fixture("production"), 144)
         self.assert_refused(config, "= 144 is too large for the lattice", "direction X of extent 24",
                             "quda_laph needs 2 * 12 < 24")  # fmt: skip
         # Each spatial direction on its own (the time extent does not matter): Z of extent 8 allows nmax <= 3.
@@ -530,10 +625,8 @@ class InsertionMomentumTest(TestingModeTest):
             with self.subTest(extents=extents):
                 config = load_fixture("production")
                 config["ensemble"]["lattice_extents"] = extents  # the jobs' npartitions still divide them
-                node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 15  # nmax 3: fine
-                self.assert_valid(config)
-                node_at(config, PROD_GEN_CS)[MOMENTUM_KEY] = 16  # nmax 4: 2 * 4 >= 8
-                self.assert_refused(config, f"direction {direction} of extent 8")
+                self.assert_valid(set_momentum(config, 15))  # nmax 3: fine
+                self.assert_refused(set_momentum(config, 16), f"direction {direction} of extent 8")  # 2 * 4 >= 8
 
     def test_one_value_per_generalized_stub(self):
         # Two tasks writing the same stub with different q^2max: the momenta are part of the headers, so quda_laph
@@ -849,7 +942,8 @@ class GenPairsPerFileTest(unittest.TestCase):
         config["jobs"].append(other)
         message = validation_error(config)
         self.assertIsNotNone(message)
-        self.assertIn("jobs[2].gen_perambulator_tasks[0].computation_set.computations[0] computes the pair 0 -> 12",
+        self.assertIn(f"jobs[{len(config['jobs']) - 1}].gen_perambulator_tasks[0].computation_set.computations[0] "
+                      "computes the pair 0 -> 12",
                       message)  # fmt: skip
         self.assertIn("with the Dirac matrices ['gamma5']", message)
         # With its own stub, the second job writes other files: accepted.

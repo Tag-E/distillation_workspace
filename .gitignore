@@ -107,6 +107,8 @@
 !/quda-laph-run/run_details/
 /quda-laph-run/run_details/*
 !/quda-laph-run/run_details/example.yaml
+!/quda-laph-run/run_details/example_compute_eigvec.yaml
+!/quda-laph-run/run_details/example_compute_genper.yaml
 
 # devel_data/ (the record of the development runs and the deletion logs of clean_devel_data.py, see
 # wiki/Devel-data.md) is generated output too, caught by the same /quda-laph-run/* rule, with no exception added

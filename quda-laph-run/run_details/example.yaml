@@ -27,9 +27,10 @@
 #     /p/scratch/{account}/{userid}/production
 # paths.output_dir (the run directories <output_dir>/cfg<NNNN>/):
 #     {homefolder}/run_folders/{ensemble_name}
-# smeared_gauge_file_name of perams and gen_perams jobs (the smeared gauge field):
+# smeared_gauge_file_name (the smeared gauge field; optional: left out, no file is written):
 #     {homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5
-# smeared_quark_file_stub of perams and gen_perams jobs (the LapH eigenvectors, ONE file per config):
+# smeared_quark_file_stub of every job (the LapH eigenvectors, ONE file per config; read by a job with
+# run_smearing false):
 #     {homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5
 # laph_eigenvalues_file_name of perams and gen_perams jobs (the LapH eigenvalues, one file per config):
 #     {homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5
@@ -53,6 +54,12 @@
 #
 # The only path left free in production is paths.gauge_config_file: the gauge configuration is an
 # input, read where it already is. See wiki/The-run_details-yaml.md#production-mode.
+#
+# The production workflow splits each config into two jobs, kept in two yaml files:
+# run_details/example_compute_eigvec.yaml (an eigvecs job: the LapH eigenvectors and eigenvalues) and
+# run_details/example_compute_genper.yaml (a gen_perams job with run_smearing: false, run afterwards:
+# the generalized and ordinary perambulators from the saved eigenvectors). See
+# wiki/Job-types.md#the-two-jobs-of-production.
 # ====================================================================================================
 
 # Example run_details file. Copy this to e.g. run_details/my_run.yaml, fill in the
@@ -62,11 +69,14 @@
 # Anything under run_details/ except this example is git-ignored - real account names,
 # ensemble names, and data paths never need to touch GitHub.
 #
-# This file exercises both job types, perams and gen_perams, so it also doubles as a concrete
-# worked example. Its jobs compute the full set (the default, testing_mode false); the subset
-# selections that need testing_mode: true are shown as comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the
-# inverter's tolerance/max_iterations/nkrylov and most multigrid settings):
-# wiki/The-run_details-yaml.md and wiki/Job-types.md list every key.
+# This file puts everything into one yaml: a perams and a gen_perams job that each run the smearing
+# themselves (SMEAR_GAUGE_FIELD, SMEAR_QUARK_FIELD) before their perambulator tasks, so a config needs
+# no other job. It doubles as a concrete worked example of their options. Its jobs compute the full set
+# (the default, testing_mode false); the subset selections that need testing_mode: true are shown as
+# comments. A few optional keys are not used here (a job's `name`, slurm.job_name, the inverter's
+# tolerance/max_iterations/nkrylov and most multigrid settings): wiki/The-run_details-yaml.md and
+# wiki/Job-types.md list every key. The eigvecs job type and run_smearing: false are shown in the two
+# workflow examples named above.
 #
 # Every path this file writes follows the PRODUCTION LAYOUT above, also with production: false:
 # the run directories, the smeared gauge field, the eigenvectors and eigenvalues, the (generalized)
@@ -204,7 +214,7 @@ ensemble:
     fermion_time_bc: antiperiodic
     exponential_clover: false  # optional, default false; true = exponentiated SW clover term
   # Settings of the eigensolver that computes the LapH eigenvectors (all six keys). Required by
-  # the perams and gen_perams jobs, whose SMEAR_QUARK_FIELD task runs it.
+  # every job that runs the smearing (all of this file), whose SMEAR_QUARK_FIELD task runs it.
   eigensolver:
     residual_tolerance: 1.0e-12
     max_iterations: 200
@@ -227,9 +237,14 @@ jobs:
     # per ensemble, kind and config number, created by generate_jobs.py for every config number, with
     # the ensemble and the config number (and, for perambulators, the flavor) repeated in the file
     # names. A relative path would put the files into the job's run directory instead (e.g.
-    # smeared_gauge_field_{cfg}.h5). The smeared gauge field and the eigenvectors are one file each
-    # (quda_laph calls the eigenvector tag a stub, but appends nothing but .h5 when it is missing).
-    smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
+    # eigenvector_{cfg}.h5). The eigenvectors are one file (quda_laph calls the tag a stub, but appends
+    # nothing but .h5 when it is missing).
+    #
+    # Optional: the HDF5 file of the stout-smeared gauge field. Left out (as here), quda_laph keeps the
+    # field in memory for the eigensolve and writes no file: no job reads it, a rerun smears again
+    # (cheaply), and it takes about 1 GB per config at 32^3 x 64. Uncomment to keep it (the path shown is
+    # the production layout's).
+    # smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
     smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     # Optional: the HDF5 file of the LapH eigenvalues of -Laplacian (T x nev numbers: one spectrum per
     # time slice; <LaphEigenvaluesFileName>). The eigenvector file holds the same numbers; this one is
@@ -303,18 +318,19 @@ jobs:
     # quda-laph-build/ builds. See wiki/Generalized-perambulators.md.
     #
     # The job first runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD, exactly like `perams`.
-    # Both skip their work when their output files already exist, so using the same two
-    # smeared paths as the perams job above (as the production layout does) reuses that job's
-    # smeared gauge field and LapH eigenvectors (and its eigenvalue file) instead of recomputing
-    # them. If neither job has run yet for a config, don't run both at the same time: one could
-    # start reading the smeared files while the other is still writing them.
+    # SMEAR_QUARK_FIELD skips the eigensolve when the eigenvector file exists already, so using
+    # the same eigenvector stub as the perams job above (as the production layout does) reuses
+    # that job's LapH eigenvectors (and its eigenvalue file) instead of recomputing them. If
+    # neither job has run yet for a config, don't run both at the same time: one could start
+    # reading the eigenvector file while the other is still writing it. (With run_smearing: false,
+    # the job would run no smearing task at all and only read the eigenvector file: see
+    # run_details/example_compute_genper.yaml.)
     slurm:
       nodes: 4
       gpus_per_node: 4
       time: "04:00:00"
       npartitions: [2, 2, 2, 2]
       gpu_monitor: false
-    smeared_gauge_file_name: "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
     smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     # The same eigenvalue file as the perams job: they share the eigenvector stub.
     laph_eigenvalues_file_name: "{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5"

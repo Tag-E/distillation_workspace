@@ -1,7 +1,7 @@
 """The manifest of a job's HDF5 files: which files quda_laph writes, and what the check at the end of the job expects.
 
 quda_laph (commit 3710ed8 or later of the fork) writes all its output in HDF5 (wiki/HDF5-files.md). At the end of
-every perams and gen_perams job, the job script runs quda-laph-run/check_h5_files.py (scripts/h5_check.py), which
+every job, the job script runs quda-laph-run/check_h5_files.py (scripts/h5_check.py), which
 checks those files: that each exists, has the expected layout, and is complete. Which files a job writes is decided
 HERE, at generation time, from the resolved job, and written into the job script as a small JSON document - the
 manifest - so that the check needs neither the yaml nor pyyaml on the compute node, and a job is always checked
@@ -11,7 +11,7 @@ job's perambulator files in the same manifest.
 A manifest is a JSON object:
 
     manifest_version   MANIFEST_VERSION (readers accept the versions of READABLE_MANIFEST_VERSIONS)
-    job_name           e.g. "perams_cfg2000"; job_type "perams" or "gen_perams"
+    job_name           e.g. "perams_cfg2000"; job_type "eigvecs", "perams" or "gen_perams"
     ensemble, cfg      ensemble.name and the config number
     lattice_extents    [X, Y, Z, T];  nev  the number of LapH eigenvectors
     cpu_precision      ensemble.cpu_precision: the precision of the smeared gauge field and the eigenvectors
@@ -43,9 +43,14 @@ and every unit is an object with
                (insertion_momentum_list(), unit_momenta())
 
 The units of a job:
-  - smeared_gauge_field: one, the job's smeared_gauge_file_name;
-  - eigenvectors: one, the job's smeared_quark_file_stub (ONE file, holding their eigenvalues too);
-  - eigenvalues: one, the job's laph_eigenvalues_file_name, not required (see `required`);
+  - if it runs the smearing (path_policy.runs_smearing(): every eigvecs job, and a perams or gen_perams job unless
+    its run_smearing is false):
+      - smeared_gauge_field: one, the job's smeared_gauge_file_name - only if the yaml names it (left out, quda_laph
+        keeps the field in memory and writes no file);
+      - eigenvectors: one, the job's smeared_quark_file_stub (ONE file, holding their eigenvalues too);
+      - eigenvalues: one, the job's laph_eigenvalues_file_name, not required (see `required`);
+    a job without the smearing only reads the eigenvector file, which is not a unit of its own: the check covers what
+    a job writes;
   - perams: one perambulator unit per source_time of its computations, from the task's file_list;
   - gen_perams: per computation, one generalized-perambulator unit for (source_time, sink_time) from the task's
     file_list, and two perambulator units from its perambulator_file_list: source_time (required) and sink_time
@@ -229,7 +234,7 @@ def build_manifest(resolved, name: str, run_dir, *, production_log: Optional[str
             (production_data.log_path()). It becomes the manifest's "production_log" only if the yaml's
             paths.production is true: then the check records the job's HDF5 files there. None: no record.
 
-    None is returned when the job is not a perams or gen_perams job (path_policy.H5_CHECKED_JOB_TYPES). Raises
+    None is returned when the job's type is not checked (path_policy.H5_CHECKED_JOB_TYPES: today every type). Raises
     H5ManifestError if one file would be written as two different kinds, or one generalized-perambulator pair is
     listed with two different lists of Dirac matrices, q^2max or sets of insertion times (see merge()). Only for a
     yaml that passed schema.validate_config().
@@ -278,19 +283,22 @@ def build_manifest(resolved, name: str, run_dir, *, production_log: Optional[str
                         "quda_laph cannot write both into one file - give the second computation its own stub"
                     )
 
-    add({"kind": KIND_SMEARED_GAUGE_FIELD, "output": file_of(job["smeared_gauge_file_name"]), "required": True})
-    add({"kind": KIND_EIGENVECTORS, "output": file_of(job["smeared_quark_file_stub"]), "required": True})
-    # The LapH eigenvalues (resolve_job() has filled in the default of a left-out key). Not required: quda_laph writes
-    # the file only when it runs the eigensolve, which it skips when the eigenvector file exists already (e.g. computed
-    # by an earlier job) - the check then reports the unit "absent" instead of failing the job.
-    add({"kind": KIND_EIGENVALUES, "output": file_of(job["laph_eigenvalues_file_name"]), "required": False})
+    if path_policy.runs_smearing(job):
+        # The smeared gauge field, only if the yaml names a file for it (path_policy.FieldSpec.may_be_absent).
+        if "smeared_gauge_file_name" in job:
+            add({"kind": KIND_SMEARED_GAUGE_FIELD, "output": file_of(job["smeared_gauge_file_name"]), "required": True})
+        add({"kind": KIND_EIGENVECTORS, "output": file_of(job["smeared_quark_file_stub"]), "required": True})
+        # The LapH eigenvalues (resolve_job() has filled in the default of a left-out key). Not required: quda_laph
+        # writes the file only when it runs the eigensolve, which it skips when the eigenvector file exists already
+        # (e.g. computed by an earlier job) - the check then reports the unit "absent" instead of failing the job.
+        add({"kind": KIND_EIGENVALUES, "output": file_of(job["laph_eigenvalues_file_name"]), "required": False})
     if job["type"] == "perams":
         for task in job["perambulator_tasks"]:
             stub = task["file_list"]["file_name_stub"]
             for computation in task["computation_set"]["computations"]:
                 tsrc = computation["source_time"]
                 add({"kind": KIND_PERAMBULATORS, "tsrc": tsrc, "output": file_of(stub, tsrc=tsrc), "required": True})
-    else:  # gen_perams
+    elif job["type"] == "gen_perams":
         for task in job["gen_perambulator_tasks"]:
             gen_stub = task["file_list"]["file_name_stub"]
             peram_stub = task["perambulator_file_list"]["file_name_stub"]

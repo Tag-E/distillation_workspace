@@ -1,6 +1,6 @@
 """Check the HDF5 files that one quda_laph job wrote, and record a production job's files.
 
-This is the code behind quda-laph-run/check_h5_files.py, which every perams and gen_perams job runs right after
+This is the code behind quda-laph-run/check_h5_files.py, which every job runs right after
 quda_laph (jinja_templates/slurm_job.sh.jinja, scripts/h5_check.sh). quda_laph (commit 3710ed8 or later of the fork)
 writes all its output in HDF5 itself (wiki/HDF5-files.md), so nothing is converted any more: this module only reads
 the files back. Which files the job writes comes from its manifest (scripts/h5_manifest.py): one "unit" per file.

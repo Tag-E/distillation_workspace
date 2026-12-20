@@ -16,7 +16,11 @@
 #   - relative file names and stubs without ".h5" and without {tsrc}/{tsnk}: quda_laph appends ".h5", and
 #     "_tsrc<t>" ("_tsrc<t>_tsnk<t>") to the stubs of the (generalized) perambulators (the HDF5 files of the
 #     manifests show the names);
-#   - smear_gauge_field.remove_unsmeared_gauge_field true in the perams job (<RemoveUnsmearedGaugeField/>).
+#   - smear_gauge_field.remove_unsmeared_gauge_field true in the perams job (<RemoveUnsmearedGaugeField/>);
+#   - the two jobs of production (here outside production, with relative paths): an eigvecs job without
+#     smeared_gauge_file_name (no <SmearedGaugeFileName>, no smeared gauge field in its manifest) and with its own
+#     eigenvector stub, and a perams job with run_smearing false that reads that stub (no smearing task, the
+#     eigenvector file not in its manifest).
 #
 # The paths below never have to exist: the test only renders text from them.
 # Changing a VALUE here changes the expected output, so after an intentional change rerun
@@ -173,3 +177,38 @@ jobs:
             - {source_time: 0, sink_time: 12, insertion_time_min: 2, insertion_time_max: 10, index_min: 0, index_max: 15}
             # Another pair: the file of one pair holds one set of insertion times (quda_laph refuses a second set).
             - {source_time: 0, sink_time: 14, insertion_times: [2, 4, 6, 8, 10], index_min: 16, index_max: 31}
+
+  # The two jobs of production: the eigenvectors and eigenvalues of a config, then the perambulators from them.
+  - type: eigvecs
+    slurm:
+      nodes: 1
+      gpus_per_node: 4
+      time: "01:00:00"
+      npartitions: [1, 1, 2, 2]
+    # No smeared_gauge_file_name: the smeared field stays in memory, and no file is written.
+    smeared_quark_file_stub: eigvecs_job_eigenvectors_{cfg}
+    laph_eigenvalues_file_name: eigvecs_job_eigenvalues_{cfg}
+    smear_quark_field:
+      verbosity: low
+
+  - type: perams
+    name: perams_from_eigvecs
+    run_smearing: false
+    slurm:
+      nodes: 4
+      gpus_per_node: 4
+      time: "02:00:00"
+      npartitions: [2, 2, 2, 2]
+    # The eigenvector file of the eigvecs job: read, not written.
+    smeared_quark_file_stub: eigvecs_job_eigenvectors_{cfg}
+    perambulator_tasks:
+      - file_list:
+          file_name_stub: quark_perambs_from_eigvecs_{cfg}
+        inverter:
+          name: GCR_MULTIGRID
+        computation_set:
+          num_sinks_before_project: 4
+          num_sinks_in_project_batch: 4
+          num_eigs_in_project_batch: 4
+          computations:
+            - {source_time: 20}

@@ -41,11 +41,16 @@ and everything the tools do with paths goes through it:
     ends in ".h5" or ".hdf5", and in a perambulator stub {tsrc} (and {tsnk}) are replaced by the times, or
     "_tsrc<t>" ("_tsrc<t>_tsnk<t>") is appended when the stub has no placeholder.
 
-  - **The LapH eigenvalue file.** The SMEAR_QUARK_FIELD task of perams and gen_perams jobs also writes the
-    eigenvalues of the Laplacian into a small file of their own, whose name is the tag <LaphEigenvaluesFileName>
-    (the per-job key laph_eigenvalues_file_name; the eigenvector file holds the same numbers). Unlike every other
-    path key of a job, it is optional: left out, it gets its PRODUCTION_LAYOUT entry as its default, like the job
-    files (FieldSpec.layout_default).
+  - **The smearing.** An eigvecs job, and a perams or gen_perams job unless its `run_smearing` is false
+    (runs_smearing()), runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD: it WRITES the eigenvector file and the LapH
+    eigenvalue file, and the smeared gauge field if smeared_gauge_file_name is given. A job without the smearing only
+    READS the eigenvector file, written by an earlier job (job_path_specs()).
+
+  - **The LapH eigenvalue file.** The SMEAR_QUARK_FIELD task also writes the eigenvalues of the Laplacian into a
+    small file of their own, whose name is the tag <LaphEigenvaluesFileName> (the per-job key
+    laph_eigenvalues_file_name; the eigenvector file holds the same numbers). It is optional: left out, it gets its
+    PRODUCTION_LAYOUT entry as its default, like the job files (FieldSpec.layout_default). The smeared gauge field
+    (smeared_gauge_file_name) is optional without a default: left out, no file is written (FieldSpec.may_be_absent).
 
   - **Folders.** generate_jobs.py creates the folder of every ABSOLUTE path a job writes to, the job files included
     (directories_to_create(), create_directories()), and submit_job.sh creates the folder of every RELATIVE one
@@ -53,8 +58,9 @@ and everything the tools do with paths goes through it:
     creates the missing folders of its HDF5 files itself, but a folder that cannot be created is better found at
     generation time than after the queue wait. A folder that holds {tsrc} or {tsnk} (e.g. .../tsrc{tsrc}/) stands for
     one folder per time: only the part of the path before it is created here, and quda_laph creates the rest
-    (static_folder()). The gauge configuration, which a job only
-    reads, must already exist (missing_gauge_configs()).
+    (static_folder()). The gauge configuration, which a job only reads, must already exist (missing_gauge_configs());
+    a missing eigenvector file of a job without smearing is only warned about (missing_eigenvector_files()), since
+    the job that writes it may still wait in the queue.
 
   - **Production layout.** With paths.production true, every path a job writes - the run directories
     (paths.output_dir), the smeared gauge field, the eigenvectors, the eigenvalues, the (generalized) perambulators
@@ -62,7 +68,7 @@ and everything the tools do with paths goes through it:
     which a job only reads, are left free: that is paths.gauge_config_file. Every job type is allowed (until
     workspace commit 5f70b9d, the checks and merge jobs of that time were not).
 
-How the path fields are described: PATHS_FIELDS (the `paths` section) and JOB_PATH_FIELDS (per job type) list each
+How the path fields are described: PATHS_FIELDS (the `paths` section) and job_path_specs() (per job) list each
 one with its *content* (what the files hold, e.g. "perambulators") and its *access* (whether a job READs or WRITEs
 it). iter_path_fields() walks these tables over a loaded yaml. A new path key is added by adding one line to a
 table; the templates then receive it already filled in (resolve_job()).
@@ -117,11 +123,12 @@ from typing import Optional
 # that a file still says what it holds once it is copied out of its folder. The config folders are named cfg<cfg>
 # with the config number as it is (cfg42), like the job files; only the run directories are zero-padded (cfg0042).
 #
-# With paths.production true, every path field whose content (see PATHS_FIELDS and JOB_PATH_FIELDS below) is a
+# With paths.production true, every path field whose content (see PATHS_FIELDS and job_path_specs() below) is a
 # key of this table must resolve to the same path as the template given here. Every path a production job writes
-# has an entry, and so has the home folder; only the inputs, which a job only reads (paths.gauge_config_file), are
-# free. tests/quda_laph_run/test_path_policy.py (at the root of the repository) checks this: a new path key that
-# perams or gen_perams jobs write needs an entry here too.
+# has an entry, and so has the home folder; so has the eigenvector file that a job without smearing only reads (it is
+# the file of the eigvecs job of its config). Only the gauge configuration (paths.gauge_config_file), an input that no
+# job writes, is free. tests/quda_laph_run/test_path_policy.py (at the root of the repository) checks this: a new path
+# key that jobs write needs an entry here too.
 #
 # The templates use the placeholders listed in PLACEHOLDERS. The comparison is made after filling in {homefolder},
 # {account}, {userid}, {ensemble_name} and {flavor} and normalizing both sides (os.path.normpath: no doubled or
@@ -147,17 +154,20 @@ PRODUCTION_LAYOUT = {
     # paths.output_dir: the folder of the run directories. Each config gets its own run directory
     # <output_dir>/cfg<NNNN>/ (schema.run_dir_name(), zero-padded), the working directory of its jobs.
     "run_dirs": "{homefolder}/run_folders/{ensemble_name}",
-    # smeared_gauge_file_name of perams and gen_perams jobs: the stout-smeared gauge field (one file).
+    # smeared_gauge_file_name of the jobs that run the smearing (path_policy.runs_smearing()): the stout-smeared gauge
+    # field (one file). Optional: left out, the field stays in memory and no file is written (it costs disk space, and
+    # no job reads it); given, in production, it must be this path.
     "smeared_gauge": (
         "{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/"
         "smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5"
     ),
-    # smeared_quark_file_stub of perams and gen_perams jobs: the ONE file of the LapH eigenvectors (and their
-    # eigenvalues). quda_laph calls the tag a stub, but it names one file (h5_file_name()).
+    # smeared_quark_file_stub of every job: the ONE file of the LapH eigenvectors (and their eigenvalues), written by a
+    # job that runs the smearing, read by one that does not. quda_laph calls the tag a stub, but it names one file
+    # (h5_file_name()).
     "eigenvectors": (
         "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
     ),
-    # laph_eigenvalues_file_name of perams and gen_perams jobs: the ONE file of the LapH eigenvalues (tag
+    # laph_eigenvalues_file_name of the jobs that run the smearing: the ONE file of the LapH eigenvalues (tag
     # <LaphEigenvaluesFileName>). It is the eigenvector path above with eigenvector(s) -> eigenvalue(s), in the folder
     # and in the file name. Also the default of the key when it is left out (FieldSpec.layout_default).
     "eigenvalues": (
@@ -206,8 +216,8 @@ PRODUCTION_LAYOUT = {
 }
 
 # The job types whose HDF5 files are checked at the end of the job (scripts/h5_check.py): every job type, since each
-# writes the smeared gauge field, the eigenvectors or the (generalized) perambulators.
-H5_CHECKED_JOB_TYPES = ("perams", "gen_perams")
+# writes the eigenvectors or the (generalized) perambulators.
+H5_CHECKED_JOB_TYPES = ("eigvecs", "perams", "gen_perams")
 
 
 # =================================================================================================================
@@ -389,7 +399,7 @@ FOLDER = "folder"  # a folder itself
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """One path key of the yaml, as listed in PATHS_FIELDS and JOB_PATH_FIELDS.
+    """One path key of the yaml, as listed in PATHS_FIELDS and the job tables (job_path_specs()).
 
     key        dotted key inside its section or job; "name[]" means every entry of the list `name`
     content    what the files hold - the key of PRODUCTION_LAYOUT that constrains this field in production
@@ -406,10 +416,16 @@ class FieldSpec:
                True for a key of a JOB that may be left out, its PRODUCTION_LAYOUT entry being used instead: the LapH
                eigenvalue file (laph_eigenvalues_file_name). Apart from being optional it is an ordinary job path:
                the same placeholders as the other data paths of a job, and it may be relative to the run directory.
+    may_be_absent
+               True for a key of a JOB that may be left out WITHOUT a default: the file is then not written at all.
+               That is the smeared gauge field (smeared_gauge_file_name), which quda_laph keeps in memory for the
+               eigensolve and writes to a file only when the tag is given. A left-out key of this kind is not a path
+               field of the job (iter_job_path_fields() skips it); given, it is an ordinary job path, and in
+               production it must follow its PRODUCTION_LAYOUT entry like any other.
 
-    The job files and the keys with `layout_default` are the only OPTIONAL path keys
-    (`optional`): when one is left out, its PRODUCTION_LAYOUT entry is used instead (see `default`). Every other path
-    key is required.
+    The job files and the keys with `layout_default` are the OPTIONAL path keys with a default
+    (`optional`): when one is left out, its PRODUCTION_LAYOUT entry is used instead (see `default`). The keys with
+    `may_be_absent` are optional without a default. Every other path key is required.
     """
 
     key: str
@@ -419,6 +435,7 @@ class FieldSpec:
     job_file: bool = False
     unit_placeholders: tuple = ()
     layout_default: bool = False
+    may_be_absent: bool = False
 
     @property
     def optional(self) -> bool:
@@ -461,8 +478,11 @@ PATHS_FIELDS = (
     FieldSpec("output_dir", "run_dirs", WRITE, FOLDER),
 ) + JOB_FILE_FIELDS
 
-# The path keys of each job type. Every key listed here is required by scripts/schema.py's per-type checks, which
-# run before these tables are walked - except laph_eigenvalues_file_name, which may be left out (layout_default).
+# The path keys of each job, in two parts: those of its smearing, which depend on whether the job runs the smearing
+# tasks (runs_smearing()), and those of its perambulator tasks, which depend on its type (TASK_PATH_FIELDS).
+# job_path_specs() puts them together. Every key listed here is required by scripts/schema.py's per-type checks, which
+# run before these tables are walked - except laph_eigenvalues_file_name, which may be left out (layout_default), and
+# smeared_gauge_file_name, which may be left out and is then not written (may_be_absent).
 #
 # The data files are HDF5 files that quda_laph names after these values (h5_file_name()): the smeared gauge field,
 # the eigenvectors (smeared_quark_file_stub names ONE file) and the eigenvalues are one file each; a file_name_stub
@@ -471,19 +491,52 @@ PATHS_FIELDS = (
 # any other stub), hence the different unit_placeholders.
 _PERAMB_STUB = ("tsrc",)
 _GEN_PERAMB_STUB = ("tsrc", "tsnk")
-JOB_PATH_FIELDS = {
+
+# The job types with perambulator tasks (LAPH_QUARK_PERAMBULATORS, LAPH_GENER_PERAMBULATORS): they write perambulator
+# files (which the perambulator analysis reads), their action may need the exponentiated clover term, and they run the
+# smearing tasks SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD first unless their `run_smearing` is false. An eigvecs job has
+# no perambulator task, and always runs the smearing: it is all it does.
+PERAMBULATOR_JOB_TYPES = ("perams", "gen_perams")
+
+
+def runs_smearing(job: dict) -> bool:
+    """Return True if `job` (an entry of `jobs`) runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD before its other tasks.
+
+    An eigvecs job always does: the two tasks are the whole job, which computes the LapH eigenvectors (and their
+    eigenvalues) of a config and writes them to their files. A perams or gen_perams job does unless its optional key
+    `run_smearing` is false: then the job only reads the eigenvector file that an eigvecs job (or an earlier job with
+    the smearing) wrote, and runs its perambulator tasks alone - the second of the two jobs per config of quda_laph's
+    production workflow (its wiki, Tasks-and-input-XML.md#production-two-jobs-per-configuration). This is the one place
+    of that rule: the yaml checks (scripts/schema.py), the paths (job_path_specs()), the templates
+    (scripts/render.py) and the manifest of the HDF5 files (scripts/h5_manifest.py) all ask here.
+    """
+    if job["type"] not in PERAMBULATOR_JOB_TYPES:
+        return True
+    return job.get("run_smearing", True) is not False
+
+
+# The paths of a job that runs the smearing tasks: it writes the eigenvectors (and their eigenvalues), and the smeared
+# gauge field only if the yaml names a file for it.
+SMEARING_PATH_FIELDS = (
+    FieldSpec("smeared_gauge_file_name", "smeared_gauge", WRITE, may_be_absent=True),
+    FieldSpec("smeared_quark_file_stub", "eigenvectors", WRITE),
+    FieldSpec("laph_eigenvalues_file_name", "eigenvalues", WRITE, layout_default=True),
+)
+
+# The paths of a perams or gen_perams job with run_smearing false: it only READS the eigenvector file, which an
+# earlier job wrote. In production it must still be the layout's eigenvector file (check_production() constrains a
+# path by its content, whatever its access), so that the job reads the file of the eigvecs job of its config.
+EIGENVECTOR_INPUT_PATH_FIELDS = (FieldSpec("smeared_quark_file_stub", "eigenvectors", READ),)
+
+# The paths of the perambulator tasks of each job type.
+TASK_PATH_FIELDS = {
+    "eigvecs": (),
     "perams": (
-        FieldSpec("smeared_gauge_file_name", "smeared_gauge", WRITE),
-        FieldSpec("smeared_quark_file_stub", "eigenvectors", WRITE),
-        FieldSpec("laph_eigenvalues_file_name", "eigenvalues", WRITE, layout_default=True),
         FieldSpec(
             "perambulator_tasks[].file_list.file_name_stub", "perambulators", WRITE, unit_placeholders=_PERAMB_STUB
         ),
     ),
     "gen_perams": (
-        FieldSpec("smeared_gauge_file_name", "smeared_gauge", WRITE),
-        FieldSpec("smeared_quark_file_stub", "eigenvectors", WRITE),
-        FieldSpec("laph_eigenvalues_file_name", "eigenvalues", WRITE, layout_default=True),
         FieldSpec(
             "gen_perambulator_tasks[].file_list.file_name_stub",
             "gen_perambulators",
@@ -498,6 +551,13 @@ JOB_PATH_FIELDS = {
         ),
     ),
 }
+
+
+def job_path_specs(job: dict) -> tuple:
+    """Return the FieldSpecs of the path keys of `job` (an entry of `jobs`): those of its smearing, or of the
+    eigenvector file it only reads when it runs no smearing (runs_smearing()), then those of its perambulator tasks."""
+    smearing = SMEARING_PATH_FIELDS if runs_smearing(job) else EIGENVECTOR_INPUT_PATH_FIELDS
+    return smearing + TASK_PATH_FIELDS[job["type"]]
 
 
 @dataclass
@@ -558,9 +618,14 @@ def _walk(node, parts: list, label: str):
 
 
 def iter_job_path_fields(job: dict, where: str):
-    """Yield a PathField for every path of `job` (a validated entry of `jobs`); `where` is e.g. "jobs[1]"."""
-    for spec in JOB_PATH_FIELDS[job["type"]]:
+    """Yield a PathField for every path of `job` (a validated entry of `jobs`); `where` is e.g. "jobs[1]".
+
+    A key that may be absent (FieldSpec.may_be_absent) and is left out is no path of the job: it is skipped.
+    """
+    for spec in job_path_specs(job):
         for label, parent, key in _walk(job, spec.key.split("."), where):
+            if spec.may_be_absent and key not in parent:
+                continue
             yield PathField(label, parent, key, spec)
 
 
@@ -979,6 +1044,27 @@ def missing_gauge_configs(resolved_jobs: list) -> list:
         if os.path.isabs(path) and not os.path.exists(path) and path not in missing:
             missing.append(path)
     return missing
+
+
+def missing_eigenvector_files(resolved_jobs: list) -> list:
+    """Return (label, file) for the eigenvector files that jobs without smearing read and that do not exist yet.
+
+    A perams or gen_perams job with run_smearing false reads the eigenvector file (smeared_quark_file_stub) of an
+    earlier job, an eigvecs job of the same config usually. If the file is not there when the job starts, quda_laph
+    stops it ("Could not load the LapH eigenvectors"). It may well be missing now and be there in time - the eigvecs
+    job may still wait in the queue - so generate_jobs.py only warns. The file is the HDF5 file quda_laph reads
+    (h5_file_name(): ".h5" appended where quda_laph appends it). Relative paths are relative to the run directory, which
+    may not exist yet, so only absolute ones are checked. Each file is listed once, with the first label that names it.
+    """
+    missing = {}
+    for resolved in resolved_jobs:
+        for path_field in iter_job_path_fields(resolved.job, resolved.where):
+            if path_field.spec.access != READ or path_field.spec.content != "eigenvectors":
+                continue
+            path = h5_file_name(path_field.value)
+            if os.path.isabs(path) and not os.path.exists(path):
+                missing.setdefault(path, f"{path_field.label} for cfg {resolved.cfg}")
+    return [(label, path) for path, label in missing.items()]
 
 
 def colliding_job_files(resolved_jobs: list) -> list:

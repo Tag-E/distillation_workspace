@@ -1,0 +1,114 @@
+# ====================================================================================================
+# PRODUCTION, JOB 1 OF 2: the LapH eigenvectors and eigenvalues of each config
+# ====================================================================================================
+# Production computes each gauge configuration in two jobs (quda_laph's wiki,
+# Tasks-and-input-XML.md#production-two-jobs-per-configuration; here wiki/Job-types.md#the-two-jobs-of-production):
+#
+#   1. this file: an `eigvecs` job, SMEAR_GAUGE_FIELD then SMEAR_QUARK_FIELD. It stout-smears the gauge
+#      field (kept in memory only: no file is written), computes the LapH eigenvectors of every time slice
+#      and writes them, with their eigenvalues, to the eigenvector file, and the eigenvalues once more to a
+#      small file of their own. At its end, the job checks both HDF5 files and records them in
+#      quda-laph-run/production_data.csv (wiki/HDF5-files.md).
+#   2. run_details/example_compute_genper.yaml: a `gen_perams` job with run_smearing: false, which reads
+#      the eigenvector file of job 1 and computes the generalized and the ordinary perambulators.
+#
+# How to run them: copy both files (e.g. to run_details/<ensemble>_eigvec.yaml and _genper.yaml), fill in
+# the CHANGE_ME values and the ensemble, and keep the two in step - the same paths.homefolder, ensemble
+# block and config numbers. Then, from quda-laph-run/:
+#   fyn run generate_jobs.py --yaml run_details/<ensemble>_eigvec.yaml
+#   fyn run run_jobs.py --yaml run_details/<ensemble>_eigvec.yaml --timestamp <as printed>
+# and, once those jobs have finished (their run logs say "Status    : success"), the same with the
+# genper yaml. generate_jobs.py warns about genper jobs whose eigenvector file does not exist yet.
+#
+# The eigenvector file must belong to the config of the job that reads it: the production layout puts the
+# config number into its path, and quda_laph (commit 2dee0d7 or later) refuses, at the start of job 2, an
+# eigenvector file whose ensemble name, config number or Markov chain number differ from the job's.
+#
+# This is a production yaml (paths.production: true): every path a job writes is fixed by the production
+# layout (the comment at the top of run_details/example.yaml, and wiki/The-run_details-yaml.md#production-mode),
+# and every key of this file is explained in run_details/example.yaml. For a test run, set production: false
+# and give paths.homefolder a folder of your own.
+# ====================================================================================================
+
+# The QUDA-wide verbosity of the generated XML (optional, default "none").
+verbosity: none
+
+cluster:
+  # Required: the budget (compute project) the core hours are billed to (#SBATCH --account).
+  account: CHANGE_ME
+  # Required: your login name on the cluster ({userid} of the paths below).
+  userid: doe1
+  partition: dc-gpu
+  time: "01:00:00"
+  openblas_threads: 16
+  omp_threads: 16
+  quda_enable_p2p: 0
+  quda_enable_gdr: 1
+  quda_enable_dslash_policy: "0,1,6,7"
+
+paths:
+  # The production home folder, as the production layout requires it.
+  homefolder: "/p/scratch/{account}/{userid}/production"
+  production: true
+  # The input gauge configuration, with {cfg}: the only path production leaves free.
+  gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
+  output_dir: "{homefolder}/run_folders/{ensemble_name}"
+  # Exactly one of cfg / cfg_range (MAX is exclusive); --cfg / --cfg-range override them. The same
+  # config numbers as in the genper yaml.
+  cfg: 2000
+  # cfg_range: {min: 2000, max: 2104, step: 4}   # -> 2000, 2004, ..., 2100
+  # The six job files (input XML, scripts, .out, .log, run logs) are left out: they take their defaults,
+  # the production layout.
+
+# The ensemble: the same block in both yaml files. The eigenvector file records the gauge configuration
+# and the two smearings, which job 2 must give again unchanged (quda_laph compares them).
+ensemble:
+  name: ens-name
+  lattice_extents: [32, 32, 32, 64]
+  file_format: SZINQIO
+  config_type: WilsonImproved
+  cpu_precision: double
+  cuda_precision: double
+  cuda_sloppy_precision: single
+  gluon_stout_smearing:
+    link_iterations: 20
+    link_staple_weight: 0.1
+  quark_laph_smearing:
+    laph_sigma_cutoff: 0.32
+    number_laph_eigvecs: 32
+  action:
+    name: WILSON_CLOVER
+    flavor: ud
+    kappa: 0.1254075746175069
+    clover_coeff: 1.0
+    fermion_time_bc: antiperiodic
+    exponential_clover: false
+  # The settings of the eigensolver of SMEAR_QUARK_FIELD (all six keys): required here, where the
+  # eigenvectors are computed.
+  eigensolver:
+    residual_tolerance: 1.0e-12
+    max_iterations: 200
+    krylov_dimension: 64
+    chebyshev_order: 8
+    max_eigenvalue: 15.0
+    cutoff_eigenvalue: 0.5
+
+jobs:
+  - type: eigvecs
+    slurm:
+      nodes: 1
+      gpus_per_node: 4
+      time: "01:00:00"
+      npartitions: [1, 1, 2, 2]
+    # The ONE file of the LapH eigenvectors of the config (with their eigenvalues), the production
+    # layout's path. Job 2 reads exactly this file.
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    # laph_eigenvalues_file_name is left out: its default is the production layout's eigenvalue file.
+    # smeared_gauge_file_name is left out too: the smeared field is not written (it is not needed).
+    # Optional: free the unsmeared gauge field after the smearing, to save memory.
+    # smear_gauge_field:
+    #   remove_unsmeared_gauge_field: true
+    # Optional: the verbosity of the eigensolve, and the eigenvalues printed into the quda_laph log.
+    smear_quark_field:
+      verbosity: low
+      print_eigenvalues: true

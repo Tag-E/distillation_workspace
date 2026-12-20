@@ -16,9 +16,10 @@ to generate and submit the jobs. No manual `cmake` invocations, no hand-edited X
   installed by one script each. They build a pinned, known-good commit by default, and on request the branch tip,
   another commit or a local checkout (for QUDA also another allow-listed branch or a fork).
 - **Jobs from one yaml file.** `quda-laph-run/` writes the quda_laph input XML and the SLURM script of every job
-  for every gauge configuration: perambulators (`perams`) and generalized perambulators (`gen_perams`). quda_laph
-  writes its output in HDF5, and every job checks its files at its end. Account names and data paths stay in a
-  git-ignored file.
+  for every gauge configuration: the LapH eigenvectors (`eigvecs`), perambulators (`perams`) and generalized
+  perambulators (`gen_perams`), in one job or in the two jobs per config of production. quda_laph writes its
+  output in HDF5, and every job checks its files at its end. Account names and data paths stay in a git-ignored
+  file.
 - **Mistakes caught before the queue.** The yaml is checked against the rules quda_laph enforces, and the
   installed quda_laph binary is probed for its version, before anything is written or submitted.
 - **A record of everything.** Every build leaves a build configuration log (commit, modules, CMake commands), and
@@ -131,7 +132,9 @@ distillation_workspace/
 │   │   ├── run_log_info.log.jinja
 │   │   └── run_log_header.log.jinja
 │   ├── run_details/
-│   │   ├── example.yaml       # documented example: copy it, don't edit it in place
+│   │   ├── example.yaml       # documented example, everything in one yaml: copy it, don't edit it in place
+│   │   ├── example_compute_eigvec.yaml  # production, job 1: the LapH eigenvectors and eigenvalues
+│   │   ├── example_compute_genper.yaml  # production, job 2: the (generalized) perambulators from them
 │   │   └── *.yaml             # your own run configs: git-ignored (account names, paths, ...)
 │   ├── jobs/                  # generated per-job folders, links to the job files: git-ignored
 │   ├── run_logs/              # copies of the per-job run logs (see wiki/Run-logs.md): git-ignored

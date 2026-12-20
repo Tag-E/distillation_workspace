@@ -18,7 +18,10 @@
 #     default is used), spelled out in full in the gen_perams job (both must be accepted);
 #   - the momenta of the current (insertion_momentum_squared_max, required in production): 6, i.e. 81 momenta,
 #     n^2 <= 6 (the counts are on quda_laph's wiki page gen_perambulator_kernels).
-# One job of each type, perams and gen_perams.
+#   - the two jobs of production: an eigvecs job (no smeared gauge field: none is written; its eigenvector and
+#     eigenvalue files are the layout's, which the perams job writes too), and a gen_perams job with run_smearing
+#     false that reads that eigenvector file (READ, still fixed by the layout) and computes another pair (4 -> 16).
+# One job of each type with the smearing, eigvecs, perams and gen_perams, and one gen_perams job without it.
 #
 # The clock placeholders and a relative stub with a space, which production no longer allows anywhere, are
 # exercised by tests/quda_laph_run/fixtures/edge.yaml instead.
@@ -121,3 +124,35 @@ jobs:
           computations:
             - {source_time: 0, sink_time: 12}
             - {source_time: 20, sink_time: 12, insertion_time_min: 12, insertion_time_max: 20, index_min: 0, index_max: 15}
+
+  # The two jobs of production: the eigenvectors and eigenvalues of a config, then the generalized perambulators from
+  # them. The eigvecs job writes no smeared gauge field.
+  - type: eigvecs
+    slurm:
+      nodes: 1
+      gpus_per_node: 4
+      npartitions: [1, 1, 2, 2]
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+
+  - type: gen_perams
+    name: genper
+    run_smearing: false
+    slurm:
+      nodes: 1
+      gpus_per_node: 4
+      npartitions: [1, 1, 2, 2]
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    gen_perambulator_tasks:
+      - file_list:
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
+        perambulator_file_list:
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+        inverter:
+          name: GCR_MULTIGRID
+        computation_set:
+          num_sinks_before_project: 8
+          num_sinks_in_project_batch: 8
+          num_eigs_in_project_batch: 8
+          insertion_momentum_squared_max: 6
+          computations:
+            - {source_time: 4, sink_time: 16}

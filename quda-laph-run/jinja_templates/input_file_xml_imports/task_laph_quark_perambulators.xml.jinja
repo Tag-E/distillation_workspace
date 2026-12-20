@@ -25,7 +25,10 @@
     {{ info.gauge_configuration_info(ensemble, gauge_file, cfg, include_fermion_time_bc=true) }}
     {{ info.gluon_stout_smearing_info(ensemble) }}
     {{ info.quark_laph_smearing_info(ensemble) }}
-    {# The LapH eigenvectors written by this job's SMEAR_QUARK_FIELD task. #}
+    {#
+      The LapH eigenvectors written by this job's SMEAR_QUARK_FIELD task, or, in a job without
+      the smearing, by an eigvecs job. quda_laph refuses a file of another configuration.
+    #}
     <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
     {{ info.quark_action_info(ensemble) }}
     {# The perambulator files this task writes. #}

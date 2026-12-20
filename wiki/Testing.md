@@ -141,8 +141,9 @@ For the three fixture yamls in `tests/quda_laph_run/fixtures/` (`full.yaml`, in 
 selections; `edge.yaml`, with the optional keys and edge cases, also in testing mode, including `{date}` and
 `{timestamp}` in the paths and a relative path with a space whose folder the submit script creates; and
 `production.yaml`, with production mode, every path of the production layout written with placeholders or spelled
-out, and only full-set computations, with and without selection keys), the test renders every generated file of
-every (config, job) pair: the input XML,
+out, and only full-set computations, with and without selection keys; `full.yaml` and `production.yaml` also hold
+the two jobs of production, an `eigvecs` job without a smeared gauge file and a job with `run_smearing: false`), the
+test renders every generated file of every (config, job) pair: the input XML,
 the SLURM script, the submit script (with the run-log header it writes), the header `run_jobs.py` writes for jobs
 of older code, and the warnings printed while rendering. Each file is titled with the path it is written to and its
 link in `jobs/<name>_timestamp<timestamp>/`. The paths are filled in as `generate_jobs.py` does it. `full.yaml` gives the six
@@ -153,7 +154,8 @@ own paths, `edge.yaml` gives them with characters the shell treats specially, an
 a failure prints the difference. Fixed fake paths, generation and submission times, hosts and job ids keep the output
 independent of where and when the test runs.
 
-It also checks that `run_details/example.yaml` renders, that `<TestingMode>true</TestingMode>` is written into
+It also checks that the three example yamls of `run_details/` render (and that the two jobs of production give
+exactly the smearing tasks, then exactly the perambulator task, with the same smearing parameters), that `<TestingMode>true</TestingMode>` is written into
 exactly the perambulator tasks in testing mode (and nowhere otherwise) and no selection tag is written that the yaml
 does not ask for, the name and content of a run-log file, and the float formatting of `xml_text()`. With every path
 spelled through a symbolic link in a temporary folder, it checks how the SLURM script gets its absolute paths, as
@@ -239,8 +241,14 @@ The rules about paths of `scripts/path_policy.py` (see
 - the rule of production mode itself: every path a `perams` or `gen_perams` job writes has its place in the
   production layout, and the only path left free is the input, `paths.gauge_config_file`. A new path key without
   a layout entry makes this test fail;
-- that `run_details/example.yaml` follows the production layout: with `production: true`, the production home
-  folder and only its `perams` and `gen_perams` jobs, it must pass the checks of production mode.
+- that `run_details/example.yaml` follows the production layout: with `production: true` and the production home
+  folder, it must pass the checks of production mode; and that the two workflow examples,
+  `example_compute_eigvec.yaml` and `example_compute_genper.yaml`, are valid production yamls as they are, with the
+  same ensemble, config numbers and eigenvector file;
+- the `eigvecs` job and `run_smearing: false`: the eigenvector file of a job without the smearing is a path it only
+  reads (no folder created, no clock placeholder, the production layout all the same), the warning about such
+  files that do not exist yet (`path_policy.missing_eigenvector_files()`, and once in `generate_jobs.py`), and the
+  smeared gauge field left out (no path, no file).
 
 ### `test_run_log.py`
 
@@ -280,8 +288,9 @@ of Dirac matrices, q²max or insertion times, refused within a job and across a 
 (a warning); the yaml rules: the keys of the earlier conversion refused (`h5_conversion`, `paths.h5_*`) or only warned
 about (the file numbers, `cluster.h5_tasks_per_node`), `{tsrc}`/`{tsnk}` only in the (generalized) perambulator
 stubs and without format spec, `cluster.h5_modules` / `cluster.analysis_modules`; that every rendered SLURM script is
-valid bash (`bash -n`), ends with the check exactly for `perams` and `gen_perams` jobs and embeds exactly the
-manifest's JSON; and that only the manifests of production jobs name the log of production files.
+valid bash (`bash -n`), ends with the check for every job (with the perambulator analysis for every job but
+`eigvecs`) and embeds exactly the manifest's JSON; the manifests of the two jobs of production (the eigenvectors
+and eigenvalues of the `eigvecs` job, only the perambulators of the job without the smearing); and that only the manifests of production jobs name the log of production files.
 
 ### `test_h5_check.py`
 

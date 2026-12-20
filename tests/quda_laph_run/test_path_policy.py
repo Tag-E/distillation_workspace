@@ -92,6 +92,10 @@ FAKE_EXPONENTIAL_CLOVER_REFUSAL = b"<ExponentialClover> needs a QUDA with the ex
 FULL_PERAMS_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
 FULL_PERAMS_STUB = ("jobs", 0, "perambulator_tasks", 0, "file_list", "file_name_stub")
 FULL_GEN_STUB = ("jobs", 1, "gen_perambulator_tasks", 0, "file_list", "file_name_stub")
+# The eigvecs job of full.yaml (jobs[2]) writes this eigenvector file; its perams job without smearing (jobs[3],
+# run_smearing false) only READS it.
+FULL_EIGVECS_JOB_STUB = ("jobs", 2, "smeared_quark_file_stub")
+FULL_READ_EIGVECS = ("jobs", 3, "smeared_quark_file_stub")
 # production.yaml's jobs: [0] perams, [1] gen_perams.
 PROD_SMEARED_GAUGE = ("jobs", 0, "smeared_gauge_file_name")
 PROD_EIGVECS = ("jobs", 0, "smeared_quark_file_stub")
@@ -311,7 +315,7 @@ class PlaceholderSyntaxTest(unittest.TestCase, CheckMixin):
 
     def test_clock_placeholders_are_refused_in_paths_that_are_only_read(self):
         # Another run of generate_jobs.py wrote those files, at another time: {date}/{timestamp} can't find them.
-        for location in (("paths", "gauge_config_file"),):
+        for location in (("paths", "gauge_config_file"), FULL_READ_EIGVECS):
             for name in path_policy.CLOCK_PLACEHOLDERS:
                 with self.subTest(location=label_of(location), placeholder=name):
                     config = set_at(load_fixture("full"), location, f"/data/{{{name}}}/x_{{cfg}}")
@@ -497,14 +501,27 @@ class ProductionTest(unittest.TestCase, CheckMixin):
         set_at(config, PROD_EIGVECS, "eigvecs_{cfg}")
         self.assert_valid(config)
 
+    def test_the_eigenvector_file_a_job_reads_follows_the_layout_too(self):
+        # production.yaml's gen_perams job without smearing (jobs[3]) READS the eigenvector file; in production it must
+        # still be the layout's, so that it is the file of the config's eigvecs job.
+        location = ("jobs", 3, "smeared_quark_file_stub")
+        config = set_at(load_fixture("production"), location, "/somewhere/else/eig_{cfg}.h5")
+        self.assert_refused(config, f"paths.production is true, so {label_of(location)} must be",
+                            path_policy.PRODUCTION_LAYOUT["eigenvectors"])  # fmt: skip
+        self.assert_valid(set_at(config, ("paths", "production"), False))
+        # The smeared gauge field may be left out (production.yaml's eigvecs job does); given, it must follow the
+        # layout like every other path a job writes.
+        config = set_at(load_fixture("production"), ("jobs", 2, "smeared_gauge_file_name"), "/somewhere/sg_{cfg}.h5")
+        self.assert_refused(config, "paths.production is true, so jobs[2].smeared_gauge_file_name must be")
+
     def test_the_layout_table_is_the_only_source_of_the_rules(self):
         # Changing PRODUCTION_LAYOUT is all it takes to change the production structure.
         new_template = "{homefolder}/eigvecs/{ensemble_name}/{cfg}/ev"
         with mock.patch.dict(path_policy.PRODUCTION_LAYOUT, {"eigenvectors": new_template}):
             self.assert_refused(load_fixture("production"), label_of(PROD_EIGVECS), repr(new_template))
             config = load_fixture("production")
-            for location in (PROD_EIGVECS, ("jobs", 1, "smeared_quark_file_stub")):
-                set_at(config, location, new_template)
+            for index in range(len(config["jobs"])):  # every job names the eigenvector file, written or read
+                set_at(config, ("jobs", index, "smeared_quark_file_stub"), new_template)
             self.assert_valid(config)
 
 
@@ -654,7 +671,7 @@ class JobFilesTest(unittest.TestCase, CheckMixin):
         collisions = dict(path_policy.colliding_job_files(resolved))
         self.assertEqual(
             collisions["/x/cfg2000.xml"],
-            [f"paths.input_xml_file of jobs[{index}] for cfg 2000" for index in range(2)],
+            [f"paths.input_xml_file of jobs[{index}] for cfg 2000" for index in range(len(config["jobs"]))],
         )
         self.assertEqual(
             collisions["/fake/scratch/full/cfg2000/perams_cfg2000.out"],
@@ -729,6 +746,31 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(perams.written_relative_dirs, ["sg/20260101_123045"])
         self.assertEqual(perams.read_absolute_dirs, [])
 
+    def test_a_job_without_smearing_only_reads_its_eigenvector_file(self):
+        # full.yaml's perams job with run_smearing false: its eigenvector stub is a READ path - its folder is never
+        # created, only checked -, and it has no smeared gauge field or eigenvalue path at all.
+        config = load_fixture("full")
+        set_at(config, FULL_READ_EIGVECS, "/data/eig/{cfg}/eigenvector")
+        reader = path_policy.resolve_job(config, config["jobs"][3], 2000, GENERATED_AT, where="jobs[3]")
+        self.assertEqual(reader.read_absolute_dirs, [(label_of(FULL_READ_EIGVECS), "/data/eig/2000")])
+        self.assertEqual(reader.written_absolute_dirs, [])
+        contents = {field.spec.content for field in path_policy.iter_job_path_fields(config["jobs"][3], "jobs[3]")}
+        self.assertEqual(contents, {"eigenvectors", "perambulators"})
+        # The eigvecs job (no smeared_gauge_file_name): its smeared gauge field is no path of the job (no file).
+        writer = path_policy.resolve_job(config, config["jobs"][2], 2000, GENERATED_AT, where="jobs[2]")
+        self.assertNotIn("smeared_gauge_file_name", writer.job)
+        contents = {field.spec.content for field in path_policy.iter_job_path_fields(config["jobs"][2], "jobs[2]")}
+        self.assertEqual(contents, {"eigenvectors", "eigenvalues"})
+
+    def test_runs_smearing(self):
+        # The one rule of the smearing: always for an eigvecs job, for the others unless run_smearing is false.
+        self.assertTrue(path_policy.runs_smearing({"type": "eigvecs"}))
+        for job_type in ("perams", "gen_perams"):
+            with self.subTest(job_type=job_type):
+                self.assertTrue(path_policy.runs_smearing({"type": job_type}))
+                self.assertTrue(path_policy.runs_smearing({"type": job_type, "run_smearing": True}))
+                self.assertFalse(path_policy.runs_smearing({"type": job_type, "run_smearing": False}))
+
     def test_output_dir_without_clock(self):
         # run_jobs.py's fallback for submit_job.sh files without a RUN_DIR line.
         config = load_fixture("full")
@@ -780,6 +822,10 @@ class FileSystemTest(unittest.TestCase):
         set_at(config, ("paths", "gauge_config_file"), str(self.tmp / "cfgs" / "cfg_{cfg}.lime"))
         set_at(config, ("paths", "output_dir"), "{homefolder}/runs")
         set_at(config, FULL_PERAMS_EIGVECS, "{homefolder}/eig/{cfg}/eigenvector")
+        # The eigvecs job writes its eigenvectors, and the perams job without smearing reads them, outside the home
+        # folder.
+        for location in (FULL_EIGVECS_JOB_STUB, FULL_READ_EIGVECS):
+            set_at(config, location, str(self.tmp / "elsewhere" / "{cfg}" / "eigenvector"))
         return config
 
     def test_directories_to_create(self):
@@ -789,13 +835,45 @@ class FileSystemTest(unittest.TestCase):
         # perams job writes (one per config number), and output_dir.
         kinds = ("input_xml", "quda_laph_log", "run_logs", "slurm_job", "slurm_out", "submit_script")
         job_file_dirs = [str(home / kind / "ens-name") for kind in kinds]
-        expected = sorted([str(home / "eig" / "2000"), str(home / "eig" / "2004"), str(home / "runs")] + job_file_dirs)
+        elsewhere = [str(self.tmp / "elsewhere" / "2000"), str(self.tmp / "elsewhere" / "2004")]  # the eigvecs job's
+        expected = sorted([str(home / "eig" / "2000"), str(home / "eig" / "2004"), str(home / "runs")] + job_file_dirs
+                          + elsewhere)  # fmt: skip
         self.assertEqual(path_policy.directories_to_create(resolved), expected)
         path_policy.create_directories(expected)
         for folder in expected:
             self.assertTrue(os.path.isdir(folder), folder)
         # Once they exist, nothing is left to create.
         self.assertEqual(path_policy.directories_to_create(resolved), [])
+
+    def test_missing_read_dirs_are_reported(self):
+        # The folder the perams job without smearing reads from: missing, and reported, unless it is about to be
+        # created (here the eigvecs job of the same yaml writes there).
+        config = self.config_in_tmp()
+        set_at(config, FULL_EIGVECS_JOB_STUB, "eigvecs_{cfg}")  # the eigvecs job writes elsewhere now
+        resolved = self.resolved_jobs(config)
+        label = label_of(FULL_READ_EIGVECS)
+        missing = path_policy.missing_read_dirs(resolved, set())
+        self.assertEqual(
+            missing, [(label, str(self.tmp / "elsewhere" / "2000")), (label, str(self.tmp / "elsewhere" / "2004"))]
+        )
+        will_exist = {str(self.tmp / "elsewhere" / "2000"), str(self.tmp / "elsewhere" / "2004")}
+        self.assertEqual(path_policy.missing_read_dirs(resolved, will_exist), [])
+
+    def test_missing_eigenvector_files(self):
+        # The eigenvector file a job without smearing reads: as quda_laph names it (".h5" appended), once per file.
+        config = self.config_in_tmp()
+        resolved = self.resolved_jobs(config)
+        label = f"{label_of(FULL_READ_EIGVECS)} for cfg"
+        files = [str(self.tmp / "elsewhere" / str(cfg) / "eigenvector.h5") for cfg in (2000, 2004)]
+        self.assertEqual(path_policy.missing_eigenvector_files(resolved),
+                         [(f"{label} 2000", files[0]), (f"{label} 2004", files[1])])  # fmt: skip
+        # Once the file of config 2000 exists, only config 2004 is reported.
+        Path(files[0]).parent.mkdir(parents=True)
+        Path(files[0]).touch()
+        self.assertEqual(path_policy.missing_eigenvector_files(resolved), [(f"{label} 2004", files[1])])
+        # A relative stub is relative to the run directory, which does not exist yet: not checked.
+        set_at(config, FULL_READ_EIGVECS, "eigvecs_job_eigenvectors_{cfg}")
+        self.assertEqual(path_policy.missing_eigenvector_files(self.resolved_jobs(config)), [])
 
     def test_missing_gauge_configs(self):
         config = self.config_in_tmp()
@@ -1045,7 +1123,8 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertEqual(xml.name, "cfg2000_perams_timestamp20260101_123045_input_xml.xml")  # spelled out once
         job_dir = self.tmp / "jobs" / "perams_cfg2000_timestamp20260101_123045"
         self.assertEqual(sorted(p.name for p in (self.tmp / "jobs").iterdir()),
-                         sorted(f"{job}_cfg{cfg}_timestamp20260101_123045" for job in ("perams", "gen_perams")
+                         sorted(f"{job}_cfg{cfg}_timestamp20260101_123045"
+                                for job in ("perams", "gen_perams", "eigvecs", "perams_from_eigvecs")
                                 for cfg in (2000, 2004)))  # fmt: skip
         links = {"in_params_perams_cfg2000.xml": xml, "in_job_perams_cfg2000.sh": slurm_job, "submit_job.sh": submit}
         self.assertEqual(sorted(p.name for p in job_dir.iterdir()), sorted(links))
@@ -1207,7 +1286,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         status, stdout, _ = self.clean("--list")
         self.assertEqual(status, 0)
         self.assertIn("[1] 20260101_123045  ", stdout)
-        self.assertIn("4 job(s), 1 submitted", stdout)
+        self.assertIn("8 job(s), 1 submitted", stdout)
         self.assertIn("[2] 20260101_123145  ", stdout)
 
         # The first generation alone: its own files go (job files, job folders, the run log and its copies), the home
@@ -1243,11 +1322,11 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         xml.write_text("edited")
 
         # One question for the whole batch, listing the files; any answer but "y" stops before writing anything.
-        # 4 jobs (2 configs x 2 templates), each with its jobs/<name>_timestamp<timestamp>/ folder and 3 generated
+        # 8 jobs (2 configs x 4 templates), each with its jobs/<name>_timestamp<timestamp>/ folder and 3 generated
         # files (no .out or .log yet: the jobs never ran).
         stdout, stderr, status = self.run_main(yaml_path, answer="n")
         self.assertEqual(status, 1)
-        self.assertEqual(stdout.count("Found 16 file(s) of jobs that were generated (or run) before:"), 1)
+        self.assertEqual(stdout.count("Found 32 file(s) of jobs that were generated (or run) before:"), 1)
         self.assertIn(f"  - {xml}\n", stdout)
         self.assertIn("a job that is still waiting in the queue would start with the new input XML", stdout)
         self.assertEqual(xml.read_text(), "edited")
@@ -1339,7 +1418,7 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
         self.assertIsNone(status, stderr)
         self.assertIn(f"Dry run: would create folder {self.home / 'runs' / '20260101'}", stdout)
         self.assertIn(f"Dry run: would write {default_job_file(self.home, 'input_xml', 2004, 'gen_perams')}", stdout)
-        self.assertIn("Dry run OK - would generate 4 job(s)", stdout)
+        self.assertIn("Dry run OK - would generate 8 job(s)", stdout)
         # The folders of jobs/ it would link from.
         self.assertIn("'gen_perams_cfg2004_timestamp20260101_123045'", stdout)
         self.assertFalse(self.home.exists())
@@ -1389,6 +1468,25 @@ class GenerateJobsEndToEndTest(unittest.TestCase):
                 self.assertIn(str(self.tmp / "cfgs" / "cfg_2004.lime"), stderr)
                 self.assertFalse(self.home.exists())
                 self.assertFalse((self.tmp / "jobs").exists())
+
+    def test_warns_about_eigenvector_files_that_do_not_exist_yet(self):
+        # A job without smearing whose (absolute) eigenvector file is missing: one warning that names the file, not a
+        # second one about its folder; the jobs are generated all the same (the eigvecs job may still be queued).
+        config = self.config()
+        set_at(config, FULL_READ_EIGVECS, str(self.tmp / "eig" / "{cfg}" / "eigenvector"))
+        stdout, stderr, status = self.run_main(self.write_yaml(config), "--dry-run")
+        self.assertIsNone(status, stderr)
+        self.assertIn("Warning: 2 eigenvector file(s) that jobs without smearing read do not exist yet:", stderr)
+        self.assertIn(f"{self.tmp / 'eig' / '2000' / 'eigenvector.h5'} ({label_of(FULL_READ_EIGVECS)} for cfg 2000)",
+                      stderr)  # fmt: skip
+        self.assertNotIn("reads from", stderr)
+        # Once the files exist, nothing is said.
+        for cfg in (2000, 2004):
+            (self.tmp / "eig" / str(cfg)).mkdir(parents=True)
+            (self.tmp / "eig" / str(cfg) / "eigenvector.h5").touch()
+        _, stderr, status = self.run_main(self.write_yaml(config), "--dry-run")
+        self.assertIsNone(status, stderr)
+        self.assertNotIn("eigenvector file(s)", stderr)
 
     def test_warns_about_another_users_id(self):
         _, stderr, status = self.run_main(self.write_yaml(self.config()), "--dry-run", login="someone")
@@ -1573,8 +1671,9 @@ class GuardTest(unittest.TestCase):
             elif isinstance(node, str) and "{" in node:
                 yield label_of(location)
 
-        # (name shown in a failure, yaml file): the fixtures, then run_details/example.yaml.
-        yamls = [(fixture, FIXTURES_DIR / f"{fixture}.yaml") for fixture in FIXTURES] + [("example", EXAMPLE_YAML)]
+        # (name shown in a failure, yaml file): the fixtures, then the example yamls of run_details/.
+        yamls = [(fixture, FIXTURES_DIR / f"{fixture}.yaml") for fixture in FIXTURES]
+        yamls += [(name, RUN_PACKAGE_DIR / "run_details" / name) for name in schema.EXAMPLE_YAMLS]
         for fixture, yaml_file in yamls:
             config = schema.load_yaml(yaml_file)
             known = {path_field.label for path_field in path_policy.iter_path_fields(config)}
@@ -1584,24 +1683,27 @@ class GuardTest(unittest.TestCase):
 
     def test_every_written_path_is_fixed_in_production(self):
         # The rule of production mode: every path a production job writes (and the home folder they are all built
-        # on) has its place in PRODUCTION_LAYOUT; only the inputs, which a job READs, are free - today that is
-        # paths.gauge_config_file alone. A new path key added to PATHS_FIELDS, or to the fields of a job type in
-        # JOB_PATH_FIELDS (every job type is allowed in production), must therefore come with a layout entry for its
-        # content, or this test fails.
-        specs = list(path_policy.PATHS_FIELDS)
+        # on) has its place in PRODUCTION_LAYOUT; so has the eigenvector file that a job without smearing only reads
+        # (the file of the eigvecs job of its config). Only the gauge configuration, an input that no job writes, is
+        # free. A new path key added to PATHS_FIELDS or to one of the job tables (every job type is allowed in
+        # production) must therefore come with a layout entry for its content, or this test fails.
+        specs = list(path_policy.PATHS_FIELDS) + list(path_policy.SMEARING_PATH_FIELDS)
+        specs += list(path_policy.EIGENVECTOR_INPUT_PATH_FIELDS)
         for job_type in schema.JOB_TYPES:
-            specs.extend(path_policy.JOB_PATH_FIELDS[job_type])
+            specs.extend(path_policy.TASK_PATH_FIELDS[job_type])
         free = []
         for spec in specs:
-            if spec.access == path_policy.READ:
-                free.append(spec.key)  # an input: it must already exist, wherever the user keeps it
+            if spec.access == path_policy.READ and spec.content not in path_policy.PRODUCTION_LAYOUT:
+                free.append(spec.key)  # an input that no job writes: it must exist, wherever the user keeps it
+                continue
+            if spec.access == path_policy.ANCHOR:
                 continue
             with self.subTest(key=spec.key, content=spec.content):
                 # assertTrue with a message of its own: assertIn would print the whole table.
                 self.assertTrue(spec.content in path_policy.PRODUCTION_LAYOUT,
-                                f"{spec.key} is written by production jobs, but PRODUCTION_LAYOUT has no "
+                                f"{spec.key} is a path of production jobs, but PRODUCTION_LAYOUT has no "
                                 f"{spec.content!r} entry for it")  # fmt: skip
-        # And the input really is just the gauge configuration: a new READ key here would deserve a second look.
+        # And the free input really is just the gauge configuration: a new one would deserve a second look.
         self.assertEqual(free, ["gauge_config_file"])
 
     def test_example_follows_the_production_layout(self):
@@ -1612,8 +1714,30 @@ class GuardTest(unittest.TestCase):
         set_at(config, ("cluster", "account"), "testproj")  # the example ships CHANGE_ME, which is refused
         set_at(config, ("paths", "production"), True)
         set_at(config, ("paths", "homefolder"), path_policy.PRODUCTION_LAYOUT["homefolder"])
-        self.assertEqual(sorted({job["type"] for job in config["jobs"]}), sorted(schema.JOB_TYPES))
+        self.assertEqual(sorted({job["type"] for job in config["jobs"]}), ["gen_perams", "perams"])
         self.assertIsNone(validation_error(config))
+
+    def test_the_two_workflow_examples_are_production_yamls(self):
+        # run_details/example_compute_eigvec.yaml and example_compute_genper.yaml are the two jobs of production: valid
+        # production yamls as they are (once the account is filled in), with the same ensemble and config numbers, and
+        # job 2 reads the eigenvector file that job 1 writes.
+        configs = []
+        for name in ("example_compute_eigvec.yaml", "example_compute_genper.yaml"):
+            config = schema.load_yaml(RUN_PACKAGE_DIR / "run_details" / name)
+            set_at(config, ("cluster", "account"), "testproj")
+            with self.subTest(example=name):
+                self.assertIs(config["paths"]["production"], True)
+                self.assertIsNone(validation_error(config))
+            configs.append(config)
+        eigvec, genper = configs
+        self.assertEqual([job["type"] for job in eigvec["jobs"]], ["eigvecs"])
+        self.assertEqual([(job["type"], job["run_smearing"]) for job in genper["jobs"]], [("gen_perams", False)])
+        self.assertNotIn("smeared_gauge_file_name", eigvec["jobs"][0])  # no smeared gauge field is written
+        # The same ensemble (but for the eigensolver, which only job 1 needs), config numbers and home folder.
+        self.assertEqual({k: v for k, v in eigvec["ensemble"].items() if k != "eigensolver"}, genper["ensemble"])
+        for key in ("homefolder", "cfg", "gauge_config_file", "output_dir"):
+            self.assertEqual(eigvec["paths"][key], genper["paths"][key], key)
+        self.assertEqual(eigvec["jobs"][0]["smeared_quark_file_stub"], genper["jobs"][0]["smeared_quark_file_stub"])
 
     def test_the_production_layout_is_listed_in_full(self):
         # PRODUCTION_LAYOUT defines the layout (and the defaults of the job files); users read it in the comment at

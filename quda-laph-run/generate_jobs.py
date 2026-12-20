@@ -20,7 +20,7 @@ Usage (plain python3, if pyyaml and jinja2 are already importable):
 
 Reads a yaml file describing an ensemble, cluster/account info, a config-number selection
 (paths.cfg or paths.cfg_range, or overridden with --cfg/--cfg-range), and a batch of job
-templates (any mix of perams and gen_perams). For every (config number, job
+templates (any mix of eigvecs, perams and gen_perams). For every (config number, job
 template) pair it writes 3 files, each rendered from a Jinja template in jinja_templates/ (see
 scripts/render.py): the quda_laph input XML, the SLURM job script, and a submit script that makes
 the shared run directory (paths.output_dir/cfg<NNNN>), submits the job script from there and
@@ -56,8 +56,11 @@ The perambulator tasks compute the full set unless the yaml's top-level testing_
 (and is refused in production mode); the script prints the mode and warns when it is on - see
 wiki/The-run_details-yaml.md#testing-mode.
 
-The SMEAR_QUARK_FIELD task of every perams and gen_perams job also saves the LapH eigenvalues into the job's
-laph_eigenvalues_file_name (by default the production-layout path).
+Every job that runs the smearing tasks (an eigvecs job, and a perams or gen_perams job unless its run_smearing is
+false) writes the LapH eigenvectors, and its SMEAR_QUARK_FIELD task also saves the LapH eigenvalues into the job's
+laph_eigenvalues_file_name (by default the production-layout path). A job without the smearing reads the eigenvector
+file of an earlier job: the script warns when an absolute one does not exist yet (the job that writes it may still
+wait in the queue) - see wiki/Job-types.md#the-two-jobs-of-production.
 
 The gen_perams tasks project the generalized perambulators onto the momenta of the inserted current, all n with
 n^2 <= insertion_momentum_squared_max (required in production); the script prints q^2max and the number of momenta.
@@ -236,15 +239,15 @@ def exponential_clover_support(config: dict, yaml_path: Path, quda_exec: Path) -
     94c6c4f, quda_laph builds against such a QUDA too, and then stops every perambulator task (perams, gen_perams)
     whose action asks for the term, when the task sets up its solver: after the job's wait in the queue and its
     smearing tasks. So the installed binary is probed (repo_paths.refuses_exponential_clover()), and:
-      - exponential_clover false or left out, or no perams or gen_perams job in the yaml: nothing to check, no
-        message;
+      - exponential_clover false or left out, or no perams or gen_perams job in the yaml (an eigvecs job runs no
+        perambulator task): nothing to check, no message;
       - the build has the term (or is older than 94c6c4f, see repo_paths.EXPONENTIAL_CLOVER_REFUSAL): one line
         saying the action uses the exponentiated term;
       - it refuses the term: refused (exit), in production and in testing alike, since the jobs could only fail.
     """
     if not config["ensemble"]["action"].get("exponential_clover", False):
         return
-    if not any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
+    if not any(job["type"] in path_policy.PERAMBULATOR_JOB_TYPES for job in config["jobs"]):
         return
     if repo_paths.refuses_exponential_clover(quda_exec):
         schema._fail(
@@ -502,7 +505,7 @@ def main():
         warn_testing_mode()
     # Whether some job's HDF5 files are checked at its end (perams and gen_perams jobs).
     checking = any(job["type"] in path_policy.H5_CHECKED_JOB_TYPES for job in config["jobs"])
-    if any(job["type"] in schema.EIGENSOLVER_JOB_TYPES for job in config["jobs"]):
+    if any(path_policy.runs_smearing(job) for job in config["jobs"]):
         print("LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task (<LaphEigenvaluesFileName>)")
     print_momenta(config)
     warn_if_other_user(config)
@@ -606,6 +609,21 @@ def main():
             "Fix paths.gauge_config_file or the config numbers (paths.cfg/cfg_range, --cfg/--cfg-range).",
         )
 
+    # The eigenvector files that jobs without the smearing read (run_smearing false): written by an eigvecs job, which
+    # may not have run yet - or may still wait in the queue -, so a missing one is only warned about. quda_laph stops
+    # such a job at its start if the file is still missing then, or if it holds the eigenvectors of another
+    # configuration (quda_laph commit 2dee0d7).
+    missing_eigenvectors = path_policy.missing_eigenvector_files(resolved_jobs)
+    if missing_eigenvectors:
+        listing = "".join(f"\n  - {path} ({label})" for label, path in missing_eigenvectors[:10])
+        more = f"\n  ... and {len(missing_eigenvectors) - 10} more" if len(missing_eigenvectors) > 10 else ""
+        print(
+            f"Warning: {len(missing_eigenvectors)} eigenvector file(s) that jobs without smearing read do not exist "
+            f"yet:{listing}{more}\nSubmit those jobs only once the eigvecs jobs that write the files have finished - "
+            "see wiki/Job-types.md#the-two-jobs-of-production.",
+            file=sys.stderr,
+        )
+
     # Files of jobs generated (or run) before: one question for all of them, unless --overwrite. With the default
     # job-file paths there are none (they hold this run's {timestamp}, as does each job's folder); see
     # existing_job_files().
@@ -638,7 +656,11 @@ def main():
         to_create = path_policy.directories_to_create(resolved_jobs)
     except path_policy.PathPolicyError as err:
         schema._fail(yaml_path, str(err))
+    # A folder that holds one of the missing eigenvector files warned about above needs no warning of its own.
+    missing_files = [path for _, path in missing_eigenvectors]
     for label, folder in path_policy.missing_read_dirs(resolved_jobs, set(to_create)):
+        if any(os.path.dirname(path) == folder for path in missing_files):
+            continue
         print(
             f"Warning: {label} reads from {folder}, which does not exist (no job of this yaml writes there) - "
             "check the path, and run the job that writes it first.",

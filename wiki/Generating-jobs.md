@@ -43,6 +43,8 @@ fyn run generate_jobs.py --yaml run_details/my_run.yaml             # write the 
 5. **Checks the exponentiated clover term**: with `exponential_clover: true`, a build against a QUDA without the
    term stops the script (see
    [the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe)).
+   It also warns about the eigenvector files that jobs with `run_smearing: false` read and that do not exist yet
+   (see [The two jobs of production](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production)).
 6. **Fills in the placeholders** of every path, for every (config number, job), checks that **no two jobs share a
    job file** (e.g. an input XML path without `{job}`: it lists the shared files and stops) and **that every
    absolute gauge configuration exists**. A missing one stops it, with the list of the missing files.

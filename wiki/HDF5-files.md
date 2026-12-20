@@ -1,7 +1,7 @@
 quda_laph writes all its output in HDF5: the smeared gauge field, the LapH eigenvectors and eigenvalues, the
 perambulators and the generalized perambulators. These files are what the data analysis reads: one file per physics
 object, with the axes in a fixed order, the conventions written into the file, and no quda_laph format to decode.
-Every `perams` and `gen_perams` job then **checks** its files at its end, in the same SLURM job: that each one
+Every job then **checks** its files at its end, in the same SLURM job: that each one
 exists, is the file the job was to write, and is complete. You do nothing for it: generate and submit the jobs as
 usual ([Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs), [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs)).
 
@@ -19,22 +19,24 @@ For a quick look at the perambulators a job wrote, the pion correlator of each f
 
 | File | yaml key | Default (the production layout) | One per |
 | --- | --- | --- | --- |
-| smeared gauge field | `smeared_gauge_file_name` | `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` | config |
+| smeared gauge field (optional) | `smeared_gauge_file_name` | `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` | config |
 | LapH eigenvectors (with their eigenvalues) | `smeared_quark_file_stub` | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` | config |
 | LapH eigenvalues | `laph_eigenvalues_file_name` | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` | config |
 | perambulators | `file_name_stub` of a perambulator file list | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` | config and source time |
 | generalized perambulators | `file_name_stub` of a `gen_perams` task's `file_list` | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` | config and (source, sink) pair |
 
-Only `laph_eigenvalues_file_name` has a default when it is left out; the other keys are required (with
-`paths.production: true`, every one of them must be the path shown, see
+`laph_eigenvalues_file_name` has a default when it is left out, and `smeared_gauge_file_name` may be left out, so that
+no smeared gauge field is written; the other keys are required (with `paths.production: true`, every path given must
+be the one shown, see
 [Production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode)).
 What each job writes - its *manifest*, which the check reads - is decided by `generate_jobs.py`, from the job's own
 computations:
 
-- every `perams` and `gen_perams` job: the smeared gauge field and the eigenvectors of its config, and the eigenvalue
-  file. quda_laph writes the eigenvalue file only when it computes the eigenvectors, so a job that found the
-  eigenvectors on disk has none: it is reported as *absent*, not as an error (the eigenvector file holds the same
-  eigenvalues);
+- every job that runs the smearing (an `eigvecs` job, and a `perams` or `gen_perams` job unless its `run_smearing`
+  is false): the eigenvectors of its config, the eigenvalue file, and the smeared gauge field if the job names it.
+  quda_laph writes the eigenvalue file only when it computes the eigenvectors, so a job that found the eigenvectors
+  on disk has none: it is reported as *absent*, not as an error (the eigenvector file holds the same eigenvalues). A
+  job without the smearing only reads the eigenvector file, which is not part of its manifest;
 - a `perams` job: the perambulators of every `source_time` of its computations;
 - a `gen_perams` job: the generalized perambulators of every (`source_time`, `sink_time`) pair, and the ordinary
   perambulators it writes alongside: those of `source_time`, and those of `sink_time`, which quda_laph writes only

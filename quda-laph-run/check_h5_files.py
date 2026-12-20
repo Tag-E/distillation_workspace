@@ -10,7 +10,7 @@
 
 quda_laph (commit 3710ed8 or later of the fork) writes all its output in HDF5 itself: the smeared gauge field, the
 LapH eigenvectors and eigenvalues, the perambulators and the generalized perambulators (wiki/HDF5-files.md). You do
-not normally call this yourself: every perams and gen_perams job runs it right after quda_laph, and writes its summary
+not normally call this yourself: every job runs it right after quda_laph, and writes its summary
 into the job's run log. It checks every file the job was generated to write (its manifest, scripts/h5_manifest.py):
 that it exists, has the layout of its kind and the job's ensemble, config and times, and is complete (scripts/
 h5_check.py says exactly what is checked). Call it by hand to check the files of a job again, e.g. after a rerun

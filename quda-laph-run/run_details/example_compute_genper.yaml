@@ -1,0 +1,118 @@
+# ====================================================================================================
+# PRODUCTION, JOB 2 OF 2: the generalized and ordinary perambulators, from the saved eigenvectors
+# ====================================================================================================
+# The second of the two jobs per config of production (wiki/Job-types.md#the-two-jobs-of-production; the
+# first is run_details/example_compute_eigvec.yaml, which explains how to run the two):
+#
+#   a `gen_perams` job with run_smearing: false. It runs no smearing task: its LAPH_GENER_PERAMBULATORS
+#   task reads the LapH eigenvectors from the eigenvector file that the eigvecs job of the same config
+#   wrote, and the unsmeared gauge field from the gauge configuration. With the same inversions it
+#   computes the generalized perambulators (one HDF5 file per pair of source and sink time) and the
+#   ordinary perambulators of its source and sink times (one HDF5 file per source time). At its end, the
+#   job checks these files and records them in quda-laph-run/production_data.csv (wiki/HDF5-files.md).
+#
+# Submit it only after the eigvecs job of its config has finished: generate_jobs.py warns about eigenvector
+# files that do not exist yet, and quda_laph stops the job at its start if the file is still missing, or if it
+# belongs to another configuration (ensemble name, config number and Markov chain number are compared, quda_laph
+# commit 2dee0d7 or later). Keep paths.homefolder, the ensemble block and the config numbers the same as in the
+# eigvec yaml: the eigenvector file records the gauge configuration and the two smearings, and quda_laph refuses
+# a file whose smearings differ from the job's.
+#
+# Separate ordinary perambulators: a perams job (LAPH_QUARK_PERAMBULATORS, here also with run_smearing: false)
+# computes the ordinary perambulators through another code path, which makes it a cross-check. It writes the
+# same perambulator files as the perambulator_file_list below (the production layout has one file per source
+# time): do not run it at the same time as this job, or the last write of a shared file wins.
+#
+# This is a production yaml (paths.production: true): every path a job writes - and the eigenvector file it
+# reads - is fixed by the production layout (the comment at the top of run_details/example.yaml, and
+# wiki/The-run_details-yaml.md#production-mode), testing_mode must be false, and every gen_perams task must
+# give insertion_momentum_squared_max. Every key of this file is explained in run_details/example.yaml. For a
+# test run, set production: false and give paths.homefolder a folder of your own.
+# ====================================================================================================
+
+# The QUDA-wide verbosity of the generated XML (optional, default "none").
+verbosity: none
+
+cluster:
+  # Required: the budget (compute project) the core hours are billed to (#SBATCH --account).
+  account: CHANGE_ME
+  # Required: your login name on the cluster ({userid} of the paths below).
+  userid: doe1
+  partition: dc-gpu
+  time: "08:00:00"
+  openblas_threads: 16
+  omp_threads: 16
+  quda_enable_p2p: 0
+  quda_enable_gdr: 1
+  quda_enable_dslash_policy: "0,1,6,7"
+
+paths:
+  # The same production home folder as the eigvec yaml.
+  homefolder: "/p/scratch/{account}/{userid}/production"
+  production: true
+  # The input gauge configuration, with {cfg}: the perambulator task reads the unsmeared field from it.
+  gauge_config_file: "/my/cfg/path/cfg_{cfg}.lime"
+  output_dir: "{homefolder}/run_folders/{ensemble_name}"
+  # The same config numbers as in the eigvec yaml.
+  cfg: 2000
+  # cfg_range: {min: 2000, max: 2104, step: 4}   # -> 2000, 2004, ..., 2100
+
+# The ensemble: the same block as in the eigvec yaml. The eigensolver block is not needed here (no
+# eigensolve runs), and may be left out.
+ensemble:
+  name: ens-name
+  lattice_extents: [32, 32, 32, 64]
+  file_format: SZINQIO
+  config_type: WilsonImproved
+  cpu_precision: double
+  cuda_precision: double
+  cuda_sloppy_precision: single
+  gluon_stout_smearing:
+    link_iterations: 20
+    link_staple_weight: 0.1
+  quark_laph_smearing:
+    laph_sigma_cutoff: 0.32
+    number_laph_eigvecs: 32
+  action:
+    name: WILSON_CLOVER
+    flavor: ud
+    kappa: 0.1254075746175069
+    clover_coeff: 1.0
+    fermion_time_bc: antiperiodic
+    exponential_clover: false
+
+jobs:
+  - type: gen_perams
+    # No SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD: the eigenvectors come from the eigvecs job. Such a job may
+    # not have smeared_gauge_file_name, laph_eigenvalues_file_name, smear_gauge_field or smear_quark_field.
+    run_smearing: false
+    slurm:
+      nodes: 4
+      gpus_per_node: 4
+      time: "08:00:00"
+      npartitions: [2, 2, 2, 2]
+    # The eigenvector file of the eigvecs job of the same config: read, not written. In production it must
+    # be the production layout's eigenvector file, as written by example_compute_eigvec.yaml.
+    smeared_quark_file_stub: "{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5"
+    gen_perambulator_tasks:
+      - file_list:
+          # The generalized perambulators: one file per pair of source time {tsrc} and sink time {tsnk}.
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5"
+        perambulator_file_list:
+          # The ordinary perambulators of the same inversions: one file per source time (the source times,
+          # and the sink times whose leg is inverted).
+          file_name_stub: "{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5"
+        inverter:
+          name: GCR_MULTIGRID
+        computation_set:
+          num_sinks_before_project: 8
+          num_sinks_in_project_batch: 8
+          num_eigs_in_project_batch: 8
+          # Required in production: the momenta of the current, every n with n^2 <= this value (6: 81 momenta,
+          # all in the same files; wiki/Generalized-perambulators.md#momenta-of-the-current).
+          insertion_momentum_squared_max: 6
+          computations:
+            # The full set of each pair: all 16 Dirac matrices, every insertion time between source and sink,
+            # all source eigenvectors. Computations with the same sink_time share the sink-side inversions.
+            - {source_time: 0, sink_time: 12}
+            - {source_time: 32, sink_time: 44}

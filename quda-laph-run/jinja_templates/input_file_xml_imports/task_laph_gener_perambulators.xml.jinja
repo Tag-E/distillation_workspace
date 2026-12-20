@@ -43,8 +43,9 @@
     {{ info.gluon_stout_smearing_info(ensemble) }}
     {{ info.quark_laph_smearing_info(ensemble) }}
     {#
-      Always set, so the task reads the LapH eigenvectors from the files this job's
-      SMEAR_QUARK_FIELD task wrote (or found already on disk).
+      Always set, so the task reads the LapH eigenvectors from the file this job's
+      SMEAR_QUARK_FIELD task wrote (or found already on disk), or, in a job without the smearing,
+      from the file of an eigvecs job. quda_laph refuses a file of another configuration.
     #}
     <SmearedQuarkFileStub>{{ job.smeared_quark_file_stub }}</SmearedQuarkFileStub>
     {{ info.quark_action_info(ensemble) }}

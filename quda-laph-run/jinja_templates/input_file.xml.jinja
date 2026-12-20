@@ -12,6 +12,11 @@
              with its paths filled in for this job (scripts/path_policy.py:resolve_job())
     job      the entry of config.jobs being rendered, its paths filled in the same way
     cfg      the gauge-configuration number (an int, e.g. 2000), written as <ConfigNumber>
+    run_smearing
+             whether the job runs SMEAR_GAUGE_FIELD and SMEAR_QUARK_FIELD (scripts/path_policy.py:
+             runs_smearing()): always for an eigvecs job, for a perams or gen_perams job unless its
+             run_smearing is false. Without them, the perambulator tasks read the eigenvector file
+             of job.smeared_quark_file_stub, which an earlier job (an eigvecs job) wrote.
     testing_mode
              the yaml's top-level testing_mode (a bool, default false; scripts/schema.py:
              testing_mode()). When true, the LAPH_QUARK_PERAMBULATORS and
@@ -57,12 +62,13 @@
   #}
   <Verbosity>{{ config.get("verbosity", "none") }}</Verbosity>
 
-  {% if job.type in ("perams", "gen_perams") %}
+  {% if run_smearing %}
   {#
-    Both kinds of perambulator job first smear the gauge field and compute the LapH
-    eigenvectors. Each smearing task skips its work when its output files already exist, so
-    a job that shares these two stubs with an earlier job of the same config reuses that
-    job's smeared fields instead of recomputing them.
+    The smearing: stout-smear the gauge field, then compute the LapH eigenvectors (and their
+    eigenvalues). It is the whole of an eigvecs job, and the start of a perams or gen_perams job
+    that runs it. SMEAR_QUARK_FIELD skips the eigensolve when the eigenvector file exists
+    already, so a job that shares the eigenvector stub with an earlier job of the same config
+    reuses its eigenvectors instead of recomputing them.
   #}
   {{ smear_gauge_field_task(job, ensemble, gauge_file, cfg) }}
   {{ smear_quark_field_task(job, ensemble, gauge_file, cfg) }}

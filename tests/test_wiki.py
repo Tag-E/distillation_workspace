@@ -488,12 +488,13 @@ def _is_generated(word: str) -> bool:
     """Whether a path only exists after a build or a run, e.g. quda-build/install/quda, or is a user's file.
 
     The user's own yaml files in run_details/ (e.g. run_details/my_run.yaml) are not in the repository either:
-    only example.yaml is.
+    only the shipped examples are (example.yaml, example_compute_eigvec.yaml, example_compute_genper.yaml).
     """
     parts = Path(word).parts
     if GENERATED_PARTS & set(parts):
         return True
-    return "run_details" in parts and parts[-1] not in ("run_details", "example.yaml")
+    shipped = ("example.yaml", "example_compute_eigvec.yaml", "example_compute_genper.yaml")
+    return "run_details" in parts and parts[-1] not in ("run_details",) + shipped
 
 
 class PathsAndOptionsTest(unittest.TestCase):

@@ -21,8 +21,8 @@ The XML is split into small pieces:
 | File (under `jinja_templates/`) | Content |
 | --- | --- |
 | `input_file.xml.jinja` | the `<QudaLaph>` skeleton, which picks the tasks of the job's type |
-| `input_file_xml_imports/task_smear_gauge_field.xml.jinja` | `SMEAR_GAUGE_FIELD` |
-| `input_file_xml_imports/task_smear_quark_field.xml.jinja` | `SMEAR_QUARK_FIELD` |
+| `input_file_xml_imports/task_smear_gauge_field.xml.jinja` | `SMEAR_GAUGE_FIELD` (`eigvecs` jobs, and `perams` and `gen_perams` jobs unless `run_smearing` is false) |
+| `input_file_xml_imports/task_smear_quark_field.xml.jinja` | `SMEAR_QUARK_FIELD` (the same jobs) |
 | `input_file_xml_imports/task_laph_quark_perambulators.xml.jinja` | `LAPH_QUARK_PERAMBULATORS` (`perams` jobs) |
 | `input_file_xml_imports/task_laph_gener_perambulators.xml.jinja` | `LAPH_GENER_PERAMBULATORS` (`gen_perams` jobs) |
 | `input_file_xml_imports/info_blocks.xml.jinja` | the `*Info` blocks that several tasks share: lattice, QUDA precisions, gauge configuration, smearing, action, eigensolver, file lists |

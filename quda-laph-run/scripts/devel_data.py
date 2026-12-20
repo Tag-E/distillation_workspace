@@ -503,7 +503,7 @@ def job_paths(resolved, run_dir: Path, job_folder: str, job_dir: Path, manifest,
     """
     run_dir = str(run_dir)
     files = {key: os.path.normpath(path) for key, path in resolved.job_files.items()}
-    # The data the job writes: every WRITE path of the job (path_policy.JOB_PATH_FIELDS), a relative one taken
+    # The data the job writes: every WRITE path of the job (path_policy.job_path_specs()), a relative one taken
     # relative to the run directory, where the job runs.
     outputs = []
     for path_field in path_policy.iter_job_path_fields(resolved.job, resolved.where):

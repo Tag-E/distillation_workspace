@@ -10,13 +10,18 @@ cd quda-laph-run
 cp run_details/example.yaml run_details/my_run.yaml
 ```
 
-`run_details/example.yaml` is a documented example with all four job types; copy it rather than editing it in
-place. Every other file in `run_details/` is git-ignored, so real account names and paths never reach GitHub. All
-the paths it writes to follow the structured file system of the [production layout](#production-mode), also
-without production mode (see [The same layout outside production](#the-same-layout-outside-production)).
+`run_details/` holds three documented examples; copy one rather than editing it in place:
+
+| Example | What it is |
+| --- | --- |
+| `example.yaml` | everything in one yaml: a `perams` and a `gen_perams` job that each run the smearing themselves, with every option; all its paths follow the structured file system of the [production layout](#production-mode), also without production mode (see [The same layout outside production](#the-same-layout-outside-production)) |
+| `example_compute_eigvec.yaml` | job 1 of the [two jobs of production](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production): an `eigvecs` job, a production yaml |
+| `example_compute_genper.yaml` | job 2: a `gen_perams` job with `run_smearing: false`, which reads the eigenvectors of job 1, a production yaml |
+
+Every other file in `run_details/` is git-ignored, so real account names and paths never reach GitHub.
 
 Both `generate_jobs.py` and `run_jobs.py` take the file with `--yaml`. Without `--yaml`, they use the only
-`*.yaml` file in `run_details/` other than `example.yaml`, and stop if there is none or more than one. Only the
+`*.yaml` file in `run_details/` other than the three examples, and stop if there is none or more than one. Only the
 extension `.yaml` counts, not `.yml`.
 
 ## The overall shape
@@ -106,7 +111,8 @@ Where they may be used:
 - `paths.homefolder` may use neither `{cfg}` (the home folder is the same for every config number) nor
   `{homefolder}`.
 - The paths a job only **reads** may not use `{date}` or `{timestamp}`: their files were written by an earlier run,
-  at another time. This is `paths.gauge_config_file`.
+  at another time. These are `paths.gauge_config_file` and the `smeared_quark_file_stub` of a job with
+  `run_smearing: false`.
 - `{job}` may only be used in the six [job files](#job-files) of `paths`, which are filled in once per job.
 - `{tsrc}` may only be used in the stubs of the (generalized) perambulator file lists, and `{tsnk}` only in the stub
   of a `gen_perams` task's `file_list`: quda_laph writes one file per source time (per pair of source and sink time)
@@ -115,7 +121,7 @@ Where they may be used:
 - `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}` and `{job}` each stand for one folder name (or a part of
   a file name). When a path uses one of them, its value may only contain letters, digits, `_`, `.` and `-`. A value
   that no path uses is not restricted. Note that the default job files use `{ensemble_name}` and `{job}`, and the
-  default [LapH eigenvalue file](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file) of `perams` and `gen_perams` jobs `{ensemble_name}`:
+  default [LapH eigenvalue file](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file) of the jobs that run the smearing `{ensemble_name}`:
   the ensemble name and the job names are only free if all of these are given without them.
 - Everything else is accepted everywhere.
 
@@ -139,11 +145,13 @@ and check the inputs, as follows:
 | an **absolute** path a job writes to | | `generate_jobs.py`, for every config number: the folder that holds the file or the stub's files, e.g. `/scratch/eigvecs/2000/` for `/scratch/eigvecs/{cfg}/eigenvector.h5`, up to a folder named after `{tsrc}` or `{tsnk}` (quda_laph creates those, one per time): `/scratch/perambs/2000/` for `/scratch/perambs/{cfg}/tsrc{tsrc}/p.h5` |
 | a **relative** path a job writes to | the run directory, `<output_dir>/cfg<NNNN>/` | the submit script, right after it creates the run directory, e.g. `eigvecs/2000/` for `eigvecs/{cfg}/eigenvector.h5` (up to a folder named after `{tsrc}` or `{tsnk}`, as above). A bare file name such as `smeared_quark_field_{cfg}` needs no folder. |
 | `paths.gauge_config_file` | the run directory | none: the file must exist. `generate_jobs.py` stops if an absolute one is missing for any config number (also with `--dry-run`). A relative one is not checked. |
+| `smeared_quark_file_stub` of a job with `run_smearing: false` (read) | the run directory | none: `generate_jobs.py` warns if an absolute eigenvector file does not exist yet, since the `eigvecs` job that writes it may still wait in the queue (see [The two jobs of production](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production)) |
 | `paths.homefolder` | (must be absolute) | none of its own: it is created as the parent of a folder above (with the default job files, it always is) |
 
-The paths jobs write to are `smeared_gauge_file_name`, `smeared_quark_file_stub`, `laph_eigenvalues_file_name`
-(the LapH eigenvalue file, also when its key is left out and its default is used), the `file_list` and
-`perambulator_file_list` of `perams` and `gen_perams` tasks.
+The paths jobs write to are, for a job that runs the smearing (every `eigvecs` job, and a `perams` or `gen_perams`
+job unless its `run_smearing` is false), `smeared_quark_file_stub`, `laph_eigenvalues_file_name` (the LapH eigenvalue
+file, also when its key is left out and its default is used) and `smeared_gauge_file_name` (if given), and for every
+job the `file_list` and `perambulator_file_list` of its `perams` and `gen_perams` tasks.
 
 `generate_jobs.py` creates its folders after every check and after rendering every file, just before it writes
 the job files, and prints `Created folder …` for each. With `--dry-run` it only lists them (see
@@ -250,8 +258,8 @@ The rules:
 ### HDF5 files
 
 quda_laph writes all its output in HDF5 (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files)). The yaml names the files by the
-tags quda_laph reads, in the jobs: `smeared_gauge_file_name`, `smeared_quark_file_stub` (the ONE file of the
-eigenvectors), `laph_eigenvalues_file_name`, and the `file_name_stub` of each file list (one file per source time,
+tags quda_laph reads, in the jobs: `smeared_gauge_file_name` (optional: left out, the smeared gauge field is not
+written), `smeared_quark_file_stub` (the ONE file of the eigenvectors), `laph_eigenvalues_file_name`, and the `file_name_stub` of each file list (one file per source time,
 or per pair of source and sink time). quda_laph appends `.h5` unless a name ends in `.h5` or `.hdf5`, and fills in
 `{tsrc}` and `{tsnk}` in the stubs of the (generalized) perambulators, or appends `_tsrc<t>` (`_tsrc<t>_tsnk<t>`):
 see [File names](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#file-names). Their defaults in the [production layout](#production-mode) are
@@ -290,8 +298,8 @@ is.
 | --- | --- |
 | `paths.homefolder` | `/p/scratch/{account}/{userid}/production` |
 | `paths.output_dir` (the run directories `<output_dir>/cfg<NNNN>/`) | `{homefolder}/run_folders/{ensemble_name}` |
-| `smeared_gauge_file_name` (the smeared gauge field) | `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` |
-| `smeared_quark_file_stub` (the LapH eigenvectors, one file) | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
+| `smeared_gauge_file_name` (the smeared gauge field; optional: left out, no file is written) | `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` |
+| `smeared_quark_file_stub` (the LapH eigenvectors, one file; also where a job with `run_smearing: false` only reads it) | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
 | `laph_eigenvalues_file_name` (the LapH eigenvalues, one file) | `{homefolder}/h5_data/{ensemble_name}/eigenvalues/cfg{cfg}/eigenvalue_ens{ensemble_name}_cfg{cfg}.h5` |
 | `file_list.file_name_stub` of a `perams` task, `perambulator_file_list.file_name_stub` of a `gen_perams` task (ordinary perambulators, one file per source time) | `{homefolder}/h5_data/{ensemble_name}/perambulators/cfg{cfg}/tsrc{tsrc}/perambulator_{flavor}_tsrc{tsrc}_ens{ensemble_name}_cfg{cfg}.h5` |
 | `file_list.file_name_stub` of a `gen_perams` task (generalized perambulators, one file per pair) | `{homefolder}/h5_data/{ensemble_name}/gen_perambulators/cfg{cfg}/tsrc{tsrc}/tsnk{tsnk}/gen_perambulator_{flavor}_tsrc{tsrc}_tsnk{tsnk}_ens{ensemble_name}_cfg{cfg}.h5` |
@@ -484,15 +492,16 @@ XML tag each key is written to.
 | `action.clover_coeff` | `<clovCoeff>` | The clover coefficient (quda_laph's spelling of the tag). |
 | `action.fermion_time_bc` | `<TimeBC>`, and `<FermionTimeBC>` in the perambulator tasks | e.g. `antiperiodic` |
 | `action.exponential_clover` | `<ExponentialClover/>` | Optional, a boolean, default `false`. `true` selects the exponentiated Sheikholeslami-Wohlert clover term instead of the linear one. It needs a QUDA that implements the term (upstream QUDA does not), built with the default clover options, and a quda_laph built against it: see [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options#which-quda). `generate_jobs.py` refuses `perams` and `gen_perams` jobs with `true` for a quda_laph built against a QUDA without the term ([the exponential clover probe](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-exponential-clover-probe)). |
-| `eigensolver` | `<LaphEigenSolverInfo>` | Settings of the eigensolver that computes the LapH eigenvectors (below). Only required if the yaml has a `perams` or `gen_perams` job. |
+| `eigensolver` | `<LaphEigenSolverInfo>` | Settings of the eigensolver that computes the LapH eigenvectors (below). Only required if a job of the yaml runs the smearing. |
 
 Floats are written with 12 significant digits, to match quda_laph's own precision (see
 [Generating jobs](https://github.com/Tag-E/distillation_workspace/wiki/Generating-jobs#floats-are-written-with-12-significant-digits)).
 
 ### `ensemble.eigensolver`
 
-The `SMEAR_QUARK_FIELD` task of `perams` and `gen_perams` jobs computes the LapH eigenvectors with these
-settings. All six keys are required:
+The `SMEAR_QUARK_FIELD` task of every job that runs the smearing (`eigvecs`, and `perams` and `gen_perams` unless
+`run_smearing` is false) computes the LapH eigenvectors with these settings. The block is required when the yaml has
+such a job, with all six keys; a yaml whose jobs all have `run_smearing: false` may leave it out:
 
 | Key | XML tag |
 | --- | --- |
@@ -511,7 +520,7 @@ A non-empty list of job templates. Each is applied to every config number.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `type` | yes | `perams` or `gen_perams`: see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) and [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). |
+| `type` | yes | `eigvecs`, `perams` or `gen_perams`: see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types) and [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators). |
 | `name` | no | Name of the job template; the default is the `type`. The job's folders `jobs/<name>_cfg<NNNN>_timestamp<timestamp>/` (one per run of `generate_jobs.py`) and its SLURM job name are named after it, and it is the `{job}` of the [job files](#job-files) (so it must be a plain folder name of letters, digits, `_`, `.` and `-` while a job file uses `{job}`, as the defaults do). Two templates with the same name (e.g. two `perams` jobs without `name`) are an error. |
 | `slurm` | yes | The resources of the job (below). |
 | type-specific keys | | the task blocks of each job type |
@@ -547,15 +556,16 @@ The checks cover:
 - `testing_mode`: a boolean, not `true` in production mode, and the only way for a `perams` or `gen_perams` job to
   select less than the full set (see [Testing mode](#testing-mode));
 - every path: its [placeholders](#placeholders-in-paths) and where they are used, the rules of the
-  [job files](#job-files), and in [production mode](#production-mode) the production layout and job types;
+  [job files](#job-files), and in [production mode](#production-mode) the production layout;
 - every required `ensemble` key, the lattice extents, the number of eigenvectors, `exponential_clover`, and the
   eigensolver block when a job needs it;
-- for every job: its type, its `slurm` block, and its task blocks (see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#perams-jobs));
+- for every job: its type, its `slurm` block, its smearing (`run_smearing`, and no smearing key in a job without the
+  smearing), and its task blocks (see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#perams-jobs));
 - that generalized perambulator stubs differ from ordinary ones, that `insertion_momentum_squared_max` is given in
   production mode, an integer ≥ 0 without aliasing on the lattice, and the same for all the tasks that write one
   generalized-perambulator stub (see [Generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Generalized-perambulators#rules));
-- that the LapH eigenvalue file of each `perams` and `gen_perams` job is neither its smeared gauge file nor one of
-  its eigenvector files, and is shared by the jobs that share the eigenvector stub (see
+- that the LapH eigenvalue file of each job that runs the smearing is neither its smeared gauge file nor its
+  eigenvector file, and is shared by the jobs that share the eigenvector stub (see
   [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file));
 - that job names are unique;
 - the config numbers, `cfg`/`cfg_range` or the command-line override.

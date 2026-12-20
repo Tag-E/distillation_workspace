@@ -181,15 +181,18 @@ def render_input_xml(config: dict, job: dict, cfg: int) -> str:
     The tags are those of quda_laph commit 5deb7e3 and later of the fork, the only builds
     generate_jobs.py accepts (repo_paths.require_supported_build()).
 
-    The template also gets `testing_mode`, the yaml's top-level switch read through
-    schema.testing_mode() (so that its default, false, is defined in one place only): when it is
-    true, every perambulator task gets a <TestingMode>true</TestingMode> tag.
+    The template also gets `run_smearing`, whether the job runs SMEAR_GAUGE_FIELD and
+    SMEAR_QUARK_FIELD (path_policy.runs_smearing(), the one place of that rule), and `testing_mode`,
+    the yaml's top-level switch read through schema.testing_mode() (so that its default, false, is
+    defined in one place only): when it is true, every perambulator task gets a
+    <TestingMode>true</TestingMode> tag.
     """
     template = _XML_ENV.get_template("input_file.xml.jinja")
     rendered = template.render(
         config=config,
         job=job,
         cfg=cfg,
+        run_smearing=path_policy.runs_smearing(job),
         testing_mode=schema.testing_mode(config),
     )
     return _normalize_xml(rendered)
@@ -315,9 +318,10 @@ def render_slurm_script(
             "helper": repo_root / "quda-laph-run" / "scripts" / "h5_check.sh",
             "modules": schema.h5_modules(cluster),
         }
-        # The optional perambulator analysis after the check: it reads the perambulator files of the manifest, so
-        # only jobs with a manifest get it. Whether it runs is decided when the job is submitted
-        # (run_jobs.py --analyze), not here: the block is always in the script.
+    # The optional perambulator analysis after the check: it reads the perambulator files of the manifest, so only the
+    # jobs that write perambulators get it (not an eigvecs job). Whether it runs is decided when the job is submitted
+    # (run_jobs.py --analyze), not here: the block is always in the script of such a job.
+    if h5_manifest is not None and job["type"] in path_policy.PERAMBULATOR_JOB_TYPES:
         analysis = {
             "script": repo_root / "quda-laph-run" / "analyze_perambulators.py",
             "helper": repo_root / "quda-laph-run" / "scripts" / "peram_analysis.sh",

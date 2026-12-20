@@ -149,7 +149,9 @@ Jobs that read or write what other jobs write must therefore be submitted in sta
   scontrol update JobId=<gen_perams job id> Dependency=afterok:<perams job id>:<other perams job id>
   ```
 
-- **Or split the stages into separate yaml files** and run `run_jobs.py` once per stage. If `paths.output_dir`
+- **Or split the stages into separate yaml files** and run `run_jobs.py` once per stage, as the
+  [two jobs of production](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production) do
+  (`example_compute_eigvec.yaml`, then `example_compute_genper.yaml` once its jobs have finished). If `paths.output_dir`
   uses `{date}` or `{timestamp}`, mind that each run of `generate_jobs.py` fills them in anew: stages generated at
   different times get different run directories (see
   [Placeholders in paths](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#placeholders-in-paths)). And give the jobs of the different

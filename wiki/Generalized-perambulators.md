@@ -132,14 +132,16 @@ contraction on …`, and the timing report at the end of the task splits the con
 
 ## The yaml
 
-The job has the same shape as a `perams` job: `smeared_gauge_file_name`, `smeared_quark_file_stub`, the optional
-`laph_eigenvalues_file_name` and `smear_quark_field` (see [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#keys-of-a-perams-job)), then
-the tasks:
+The job has the same shape as a `perams` job: `run_smearing`, `smeared_quark_file_stub`, the optional
+`smeared_gauge_file_name`, `laph_eigenvalues_file_name` and `smear_quark_field` (see
+[Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#keys-of-a-perams-job)), then the tasks. In
+production it is usually the second of the
+[two jobs per config](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production), with
+`run_smearing: false`: it reads the eigenvectors of an `eigvecs` job (`run_details/example_compute_genper.yaml`).
 
 ```yaml
 - type: gen_perams
   slurm: {nodes: 4, gpus_per_node: 4, time: "04:00:00", npartitions: [2, 2, 2, 2]}
-  smeared_gauge_file_name: smeared_gauge_field_{cfg}
   smeared_quark_file_stub: smeared_quark_field_{cfg}
   gen_perambulator_tasks:
     - file_list:                       # generalized perambulators
@@ -260,9 +262,11 @@ itself would raise, but only after the job had waited in the queue and done the 
 
 ## Reusing the smearing of a `perams` job
 
-`SMEAR_GAUGE_FIELD` and `SMEAR_QUARK_FIELD` both skip their work when their output files already exist. Giving a
-`gen_perams` job the same `smeared_gauge_file_name`/`smeared_quark_file_stub` as a `perams` job of the same config
-(as `example.yaml` does) therefore reuses that job's LapH eigenvectors instead of recomputing them; the two jobs
-must then share the [LapH eigenvalue file](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file) too. The two jobs
+`SMEAR_QUARK_FIELD` skips the eigensolve when the eigenvector file exists already. Giving a `gen_perams` job the same
+`smeared_quark_file_stub` as a `perams` job of the same config (as `example.yaml` does) therefore reuses that job's
+LapH eigenvectors instead of recomputing them; the two jobs must then share the
+[LapH eigenvalue file](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file) too. The two jobs
 share the run directory `<output_dir>/cfg<NNNN>/`. If neither job has run yet for a config, don't run them at the
-same time: one could start reading the smeared files while the other is still writing them.
+same time: one could start reading the eigenvector file while the other is still writing it. With
+`run_smearing: false` the `gen_perams` job runs no smearing at all, and only reads the file (see
+[the two jobs of production](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-two-jobs-of-production)).
