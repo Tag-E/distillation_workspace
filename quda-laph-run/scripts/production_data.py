@@ -277,8 +277,10 @@ class Recorded:
         return text
 
 
-def _lock(fd: int, timeout: float, poll: float) -> None:
+def lock_log(fd: int, timeout: float, poll: float) -> None:
     """Take an exclusive fcntl lock on the open log `fd`, trying for at most `timeout` seconds; LogBusyError after.
+
+    Also used by scripts/production_runs.py, for its own log.
 
     fcntl.lockf() takes a POSIX record lock, which the GPFS file systems of JSC honour across nodes. LOCK_NB makes
     each try return at once (EACCES or EAGAIN while another program holds the lock), so a lock that is never released
@@ -299,7 +301,7 @@ def _lock(fd: int, timeout: float, poll: float) -> None:
         time.sleep(poll)
 
 
-def _read_all(fd: int) -> bytes:
+def read_all(fd: int) -> bytes:
     """Return the whole content of the open file `fd`, read with positioned reads (the file position is unused)."""
     chunks, offset = [], 0
     while True:
@@ -320,7 +322,7 @@ def record(log, items, h5py, written=(), now: Optional[datetime] = None, lock_ti
         h5py: the h5py module (handed in: only the check has it).
         written: the paths this job wrote: a file without a row yet is "new" if it is one of them, else "existing".
         now: the time written as recorded_at (default: the current time).
-        lock_timeout, poll: how long to wait for the lock of the log, and how often to try (see _lock()).
+        lock_timeout, poll: how long to wait for the lock of the log, and how often to try (see lock_log()).
 
     Under the lock: read the log, describe every file (describe()), compare it with the last row of its path (see the
     module docstring for the statuses), and append the new rows in one write. A file that cannot be described is
@@ -336,8 +338,8 @@ def record(log, items, h5py, written=(), now: Optional[datetime] = None, lock_ti
     # every write goes to the end of the file. O_CREAT: a new log. 0o644: rw-r--r--.
     fd = os.open(log, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        _lock(fd, lock_timeout, poll)
-        raw = _read_all(fd)
+        lock_log(fd, lock_timeout, poll)
+        raw = read_all(fd)
         content = read_log(raw.decode("utf-8", errors="replace"))
         if content.problem:
             raise ValueError(f"{log} may not be appended to: {content.problem}")

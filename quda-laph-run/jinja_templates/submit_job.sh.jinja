@@ -144,4 +144,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+{% if production_runs %}
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 {{ production_runs.script | shell_quote }} mark submitted --job-id "$JOBID" \
+        {{ production_runs.args | map("shell_quote") | join(" ") }} \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
+{% endif %}
 exit 0

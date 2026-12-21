@@ -28,6 +28,8 @@
     run_logs_dir, most_recent_run_log, run_log_sh
                    quda-laph-run/run_logs/ and quda-laph-run/most_recent_run_log.log (the local
                    copies of the run logs), and the scripts/run_log.sh helper it sources
+    production_runs  None, or for a production job what it needs to record its outcome
+                   (scripts/render.py:production_record()): .script (production_runs.py) and .args
     h5             None for a job without HDF5 check (none today), else what the check
                    of quda_laph's HDF5 files after quda_laph needs (see wiki/HDF5-files.md):
                      h5.manifest_json   the manifest (scripts/h5_manifest.py) as JSON text: the
@@ -109,6 +111,15 @@ RUN_LOG_LOG_PATH={{ log_path | shell_quote }}
 RUN_LOG_CLUSTER_ACCOUNT="{{ cluster.account }}"
 RUN_LOG_CLUSTER_PARTITION="{{ cluster.partition }}"
 RUN_LOG_GPU_MONITOR="{{ "true" if gpu_monitor else "false" }}"
+{#
+  A production job records its outcome in quda-laph-run/production_runs.csv when it ends: the EXIT trap of run_log.sh
+  (finalize_run_log) runs production_runs.py with these arguments (see scripts/production_runs.py). Set before
+  init_run_log installs the trap, so that even a job that fails at once is recorded. Not set for other jobs.
+#}
+{% if production_runs %}
+PRODUCTION_RUNS_SCRIPT={{ production_runs.script | shell_quote }}
+PRODUCTION_RUNS_ARGS=({{ production_runs.args | map("shell_quote") | join(" ") }})
+{% endif %}
 source {{ run_log_sh | shell_quote }}
 init_run_log "$RUN_LOGS_DIR"
 

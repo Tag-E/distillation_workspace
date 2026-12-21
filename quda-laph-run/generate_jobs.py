@@ -311,6 +311,16 @@ def render_job_files(resolved, name, job_folder, repo_root, quda_exec, run_dir, 
     """
     config, job, cfg = resolved.config, resolved.job, resolved.cfg
     job_files = resolved.job_files
+    # A production job records itself in production_runs.csv, from both scripts (None for any other job).
+    production_runs = render.production_record(
+        resolved=resolved,
+        name=name,
+        run_dir=run_dir,
+        run_package_dir=HERE,
+        job_folder=job_folder,
+        generated_at=generated_at,
+        h5_manifest=manifest,
+    )
     return [
         # The quda_laph input XML (jinja_templates/input_file.xml.jinja). The template picks the tasks from the
         # job's type.
@@ -337,6 +347,7 @@ def render_job_files(resolved, name, job_folder, repo_root, quda_exec, run_dir, 
                 run_package_dir=HERE,
                 h5_manifest=manifest,
                 job_folder=job_folder,
+                production_runs=production_runs,
             ),
             executable=True,
             link_name=schema.sh_filename(name),
@@ -354,6 +365,7 @@ def render_job_files(resolved, name, job_folder, repo_root, quda_exec, run_dir, 
                 run_dir=run_dir,
                 run_package_dir=HERE,
                 job_folder=job_folder,
+                production_runs=production_runs,
             ),
             executable=True,
             link_name="submit_job.sh",

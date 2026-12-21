@@ -118,12 +118,15 @@ distillation_workspace/
 │   │                          # (see wiki/Comparing-jobs.md)
 │   ├── clean_devel_data.py    # shows and deletes what development runs (production: false) produced
 │   │                          # (see wiki/Devel-data.md)
+│   ├── production_runs.py     # lists the production runs (success / failure) and deletes the failed ones
+│   │                          # (see wiki/The-run_details-yaml.md)
 │   ├── scripts/               # yaml validation (schema.py), path placeholders, folders and the
 │   │                          # production layout (path_policy.py), template rendering (render.py),
 │   │                          # quda_laph build detection (repo_paths.py), the HDF5 files of each job
 │   │                          # and their check (h5_manifest.py, h5_check.py), run-log helpers, the
 │   │                          # record of development runs (devel_data.py) and of production files
-│   │                          # (production_data.py); comparison/: the package of compare_jobs.py
+│   │                          # (production_data.py) and runs (production_runs.py); comparison/: the
+│   │                          # package of compare_jobs.py
 │   ├── jinja_templates/       # the layout of every generated file (see wiki/Templates.md)
 │   │   ├── input_file.xml.jinja
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
@@ -141,6 +144,7 @@ distillation_workspace/
 │   ├── run_analysis/          # the PDFs of the perambulator analysis and the job comparisons: git-ignored
 │   ├── devel_data/            # the record of development runs, and the deletion logs: git-ignored
 │   ├── production_data.csv    # the HDF5 files of every production run (see wiki/HDF5-files.md): git-ignored
+│   ├── production_runs.csv    # every production run, its files and its outcome: git-ignored
 │   └── most_recent_run_log.log  # copy of the newest run log: git-ignored
 │
 ├── wiki/                      # the documentation: the pages of the wiki (start at wiki/Home.md)
@@ -171,7 +175,7 @@ and `CLAUDE.md`, are version-controlled (`.gitignore` ignores everything it does
 creates `source/`, `build/` and `install/` in each package directory, plus QUDA's `quda_resources/` autotuning cache
 and the [build configuration logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs)
 `compile.log` and `compile_logs/`. Running the job tools creates `jobs/`, `run_logs/`, `devel_data/`,
-`production_data.csv` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of every job where the yaml
+`production_data.csv`, `production_runs.csv` and `most_recent_run_log.log` under `quda-laph-run/`, and the files of every job where the yaml
 says, by default under its `paths.homefolder` (see
 [Job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files)).
 `setup_test_venv.sh` creates `.venv/` at the root, and the checks the caches `.pytest_cache/` and `.ruff_cache/`. All

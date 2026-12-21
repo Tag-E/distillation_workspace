@@ -95,11 +95,13 @@ def render_every_file(config: dict) -> None:
             resolved.job, config["cluster"], name, cfg, fake, fake, fake, fake,
             job_files=resolved.job_files, run_package_dir=fake,
             h5_manifest=h5_manifest.build_manifest(resolved, name, fake), job_folder=job_folder,
+            production_runs=None,
         )  # fmt: skip
         # The submit script also renders the run-log header part of run_log_info.log.jinja.
         render.render_submit_script(
             resolved=resolved, name=name, cluster=config["cluster"], yaml_path=fake,
             generated_at=datetime(2026, 1, 1), run_dir=fake, run_package_dir=fake, job_folder=job_folder,
+            production_runs=None,
         )  # fmt: skip
         render.render_run_log_header(
             jobid="1",

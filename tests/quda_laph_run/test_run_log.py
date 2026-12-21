@@ -148,6 +148,7 @@ class SubmitScriptRunLogTest(TempFolderTest):
                 run_dir=self.tmp / "runs" / "cfg2000",
                 run_package_dir=self.package,
                 job_folder=JOB_FOLDER,
+                production_runs=None,
             )
         )
 
@@ -478,6 +479,7 @@ printf '%s\\n' "FAKE_BUILD_ENV=${FAKE_BUILD_ENV:-}" "OMP_NUM_THREADS=${OMP_NUM_T
                 run_package_dir=self.package,
                 h5_manifest=None,
                 job_folder=JOB_FOLDER,
+                production_runs=None,
             )
         )
         # The folders the submit script makes before sbatch: the job script writes quda_laph's log into the first.
@@ -576,6 +578,7 @@ class SlurmJobScriptAnalysisTest(SlurmJobScriptTest):
                 self.resolved.job, self.resolved.config["cluster"], "perams_cfg2000", 2000, self.repo,
                 self.exec_path, self.run_dir, self.tmp / "run.yaml", job_files=self.job_files,
                 run_package_dir=self.package, h5_manifest=manifest, job_folder=JOB_FOLDER,
+                production_runs=None,
             )
         )  # fmt: skip
 

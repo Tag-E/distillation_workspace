@@ -25,6 +25,7 @@
 #
 # paths.homefolder:
 #     /p/scratch/{account}/{userid}/production
+#   or the same with a suffix, production_<anything without "/">, e.g. production_A653
 # paths.output_dir (the run directories <output_dir>/cfg<NNNN>/):
 #     {homefolder}/run_folders/{ensemble_name}
 # smeared_gauge_file_name (the smeared gauge field; optional: left out, no file is written):

@@ -309,5 +309,45 @@ finalize_run_log() {
     # being copied.
     _run_log_update_copies refresh
 
+    # A production job records its outcome in quda-laph-run/production_runs.csv (slurm_job.sh.jinja sets
+    # PRODUCTION_RUNS_SCRIPT for production jobs only; jobs generated before it existed do not set it).
+    if [[ -n "${PRODUCTION_RUNS_SCRIPT:-}" ]]; then
+        _run_log_record_production "$exit_code"
+    fi
+
     echo "Run log      : $RUN_LOG_FILE"
+}
+
+# Usage: _run_log_record_production <exit code>
+# Called by finalize_run_log (the EXIT trap): append the job's outcome to quda-laph-run/production_runs.csv with
+# scripts/production_runs.py: success for exit code 0 (quda_laph and the HDF5 check ran through), failure with
+# a reason for anything else. PRODUCTION_RUNS_ARGS (set by the job script) names the job and its files; the run
+# log and its copy are added here. Best effort: a failure only warns (in the .out file), and never calls `exit`.
+# A job killed with SIGKILL never gets here: `production_runs.py update` finds it with sacct.
+_run_log_record_production() {
+    local exit_code=$1 outcome=failure reason
+    if [[ "$exit_code" == 0 ]]; then
+        outcome=success
+        reason="quda_laph and the HDF5 check ran through"
+    elif [[ "$exit_code" == 143 ]]; then
+        # The TERM trap of init_run_log turns SLURM's SIGTERM into exit code 143.
+        reason="SIGTERM (exit code 143): the walltime ran out, or the job was cancelled"
+    elif [[ -n "${SRUN_EXIT:-}" && "${SRUN_EXIT}" != 0 ]]; then
+        reason="quda_laph failed (srun exit code $SRUN_EXIT) - see the quda_laph log"
+    elif [[ "${H5_STATUS:-}" == failed ]]; then
+        reason="the HDF5 check failed (exit code ${H5_EXIT:-?}) - see the H5 check block of the run log"
+    else
+        reason="the job script failed (exit code $exit_code) - see the SLURM output"
+    fi
+    local copy=""
+    if [[ -n "${RUN_LOG_STUB:-}" && -n "${RUN_LOG_FILE:-}" ]]; then
+        copy="$RUN_LOG_COPIES_DIR/${RUN_LOG_FILE#"${RUN_LOG_STUB}_"}"
+    fi
+    if ! python3 "$PRODUCTION_RUNS_SCRIPT" mark "$outcome" --job-id "${SLURM_JOB_ID:-unknown}" \
+            "${PRODUCTION_RUNS_ARGS[@]}" --file run_log="${RUN_LOG_FILE:-}" --file run_log_copy="$copy" \
+            --exit-code "$exit_code" --reason "$reason"; then
+        echo "Warning: the outcome of this production job ($outcome) could not be recorded in" \
+            "production_runs.csv; production_runs.py update records it later from sacct" >&2
+    fi
+    return 0
 }

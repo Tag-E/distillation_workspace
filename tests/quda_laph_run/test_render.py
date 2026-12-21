@@ -147,6 +147,11 @@ def render_case(fixture: str, backend) -> str:
             # script, so the golden files pin it too.
             manifest = h5_manifest.build_manifest(resolved, name, run_dir_abs,
                                                   production_log=str(production_data.log_path(run_package_dir)))  # fmt: skip
+            # What the production fixture's scripts need to record the run in production_runs.csv, as
+            # generate_jobs.py builds it (None for the other fixtures).
+            record = backend.production_record(resolved=resolved, name=name, run_dir=run_dir,
+                                               run_package_dir=run_package_dir, job_folder=job_folder,
+                                               generated_at=GENERATED_AT, h5_manifest=manifest)  # fmt: skip
             slurm_text = backend.render_slurm_script(
                 resolved.job,
                 config["cluster"],
@@ -160,6 +165,7 @@ def render_case(fixture: str, backend) -> str:
                 run_package_dir=run_package_dir,
                 h5_manifest=manifest,
                 job_folder=job_folder,
+                production_runs=record,
             )
             submit_text = backend.render_submit_script(
                 resolved=resolved,
@@ -170,6 +176,7 @@ def render_case(fixture: str, backend) -> str:
                 run_dir=run_dir,
                 run_package_dir=run_package_dir,
                 job_folder=job_folder,
+                production_runs=record,
             )
             # The header run_jobs.py writes for a submit script of the old layout (see scripts/run_log.py),
             # with the paths of that layout, in the run directory.
@@ -540,6 +547,7 @@ class SlurmScriptPathsTest(unittest.TestCase):
             run_package_dir=repo_root / "quda-laph-run",
             h5_manifest=manifest,
             job_folder=schema.job_folder_name("perams_cfg2000", path_policy.clock_values(GENERATED_AT)["timestamp"]),
+            production_runs=None,
         )
 
     def assert_line(self, script: str, line: str) -> None:

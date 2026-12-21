@@ -150,6 +150,8 @@ from typing import Optional
 PRODUCTION_LAYOUT = {
     # paths.homefolder: the user's production folder on scratch. On the JSC systems the scratch folder of a project
     # is /p/scratch/<project>/<user>; here the project is the budget the jobs are billed to (cluster.account).
+    # The last folder may also carry a suffix, production_<anything> (e.g. production_A653, for one production tree
+    # per campaign): see PRODUCTION_HOMEFOLDER_SUFFIX_RE and check_production().
     "homefolder": "/p/scratch/{account}/{userid}/production",
     # paths.output_dir: the folder of the run directories. Each config gets its own run directory
     # <output_dir>/cfg<NNNN>/ (schema.run_dir_name(), zero-padded), the working directory of its jobs.
@@ -214,6 +216,13 @@ PRODUCTION_LAYOUT = {
     # above).
     "run_log": "{homefolder}/run_logs/{ensemble_name}/cfg{cfg}",
 }
+
+# What may follow the last folder of PRODUCTION_LAYOUT["homefolder"] in a production yaml: nothing, or "_" and any
+# non-empty text without "/" (one folder, not a sub-folder), e.g. production_A653 or production_test_2. Several
+# production trees can so live side by side under /p/scratch/{account}/{userid}/. Everything below the home folder
+# keeps the layout. {date} and {timestamp} are refused in the production home folder (check_production()): each
+# batch would get a tree of its own, so a rerun would not find the partial HDF5 files it has to complete.
+PRODUCTION_HOMEFOLDER_SUFFIX_RE = re.compile(r"(_[^/]+)?")
 
 # The job types whose HDF5 files are checked at the end of the job (scripts/h5_check.py): every job type, since each
 # writes the eigenvectors or the (generalized) perambulators.
@@ -834,13 +843,19 @@ def check_production(config: dict) -> None:
     """Raise PathPolicyError unless a yaml with paths.production true follows the production rules.
 
     The rule: every path field whose content is a key of PRODUCTION_LAYOUT resolves to the layout's path (compared with comparable(): {homefolder}, {account}, {userid},
-    {ensemble_name} and {flavor} filled in, {cfg} kept, normalized). Assumes check_field() and check_component_values()
+    {ensemble_name} and {flavor} filled in, {cfg} kept, normalized). The one exception is paths.homefolder, whose last
+    folder may carry a suffix, production_<anything> (_check_production_homefolder()). Assumes check_field() and
+    check_component_values()
     have passed. Stops at the first violation, like the other yaml checks.
     """
     values = placeholder_values(config)  # no clock: {date} and {timestamp} stay as written
     for path_field in iter_path_fields(config):
         template = PRODUCTION_LAYOUT.get(path_field.spec.content)
         if template is None:  # not constrained in production
+            continue
+        if path_field.spec.content == "homefolder":
+            # The home folder may carry a suffix (PRODUCTION_HOMEFOLDER_SUFFIX_RE), so it has a check of its own.
+            _check_production_homefolder(path_field, template, values)
             continue
         expected = comparable(template, values)
         got = comparable(path_field.value, values)
@@ -850,6 +865,38 @@ def check_production(config: dict) -> None:
                 f"paths.production is true, so {path_field.label} must be {template!r} (here {expected!r}), got "
                 f"{path_field.value!r}{spelled_out} - see wiki/The-run_details-yaml.md#production-mode"
             )
+
+
+def _check_production_homefolder(path_field, template: str, values: dict) -> None:
+    """Raise PathPolicyError unless paths.homefolder is the layout's home folder, with an optional "_<suffix>".
+
+    `template` is PRODUCTION_LAYOUT["homefolder"], e.g. /p/scratch/{account}/{userid}/production, and `values` the
+    placeholder values of check_production(). Accepted: the template itself (filled in and normalized, like every
+    other path of the layout), and the same path whose last folder is followed by "_<anything without '/'>"
+    (PRODUCTION_HOMEFOLDER_SUFFIX_RE), e.g. .../production_A653. Refused: another parent folder, another name, a
+    sub-folder, and the clock placeholders {date} and {timestamp} (one tree per batch would break the restarts).
+    """
+    value = path_field.value
+    shown = template + "_*"  # how the rule is written in the messages and the docs
+    clock = [name for name in placeholder_names(value) if name in CLOCK_PLACEHOLDERS]
+    if clock:
+        raise PathPolicyError(
+            f"paths.production is true, so {path_field.label} may not use {{{clock[0]}}}: every batch would get a "
+            f"production tree of its own, and a rerun would not find the files it has to complete. It must be "
+            f"{template!r} or {shown!r} - see wiki/The-run_details-yaml.md#production-mode"
+        )
+    expected = comparable(template, values)
+    got = comparable(value, values)
+    parent, base = os.path.split(expected)
+    got_parent, got_base = os.path.split(got)
+    suffix_ok = got_base.startswith(base) and PRODUCTION_HOMEFOLDER_SUFFIX_RE.fullmatch(got_base[len(base) :])
+    if got_parent != parent or not suffix_ok:
+        spelled_out = f" (= {got!r})" if got != value else ""
+        raise PathPolicyError(
+            f"paths.production is true, so {path_field.label} must be {template!r} or {shown!r}, with * any name "
+            f"without '/' (here {expected!r} or {expected + '_*'!r}), got {value!r}{spelled_out} - see "
+            "wiki/The-run_details-yaml.md#production-mode"
+        )
 
 
 # =================================================================================================================

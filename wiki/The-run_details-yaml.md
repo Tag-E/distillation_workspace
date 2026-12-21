@@ -195,7 +195,7 @@ The job script also sets `CUDA_VISIBLE_DEVICES=0,…,gpus_per_node-1`.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
+| `homefolder` | yes | An absolute folder that other paths build on through `{homefolder}`, e.g. `"/p/scratch/my_project/doe1/work"`. It may use `{account}`, `{userid}`, `{ensemble_name}`, `{flavor}`, `{date}` and `{timestamp}`. In [production mode](#production-mode) it must be `/p/scratch/{account}/{userid}/production` or `/p/scratch/{account}/{userid}/production_<anything>`. It is created as the parent of the folders jobs write to: with the default [job files](#job-files), it holds the files of every job. |
 | `production` | yes | `true` or `false` (unquoted). `true` switches on [production mode](#production-mode). With `false`, `generate_jobs.py` records what the run produces, so that `clean_devel_data.py` can delete it later (see [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data)). |
 | `gauge_config_file` | yes | Path of the gauge configuration, with the `{cfg}` placeholder, e.g. `"/data/ens/cfg_{cfg}.lime"`. Written as `<FileName>` of `<GaugeConfigurationInfo>`. If absolute, the file must exist for every config number. |
 | `output_dir` | yes | Base directory of the run directories, `<output_dir>/cfg<NNNN>/`, where the jobs run (their working directory) and the relative paths of the jobs point. Put it on scratch storage, e.g. `"{homefolder}/run_folders/{ensemble_name}"`, the value of the [production layout](#production-mode) (in production mode, the only one allowed). A relative path is taken relative to the directory you run `generate_jobs.py` from; prefer an absolute one. `generate_jobs.py` creates it. See [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#the-run-directory). |
@@ -296,7 +296,7 @@ is.
 
 | Path | Must be |
 | --- | --- |
-| `paths.homefolder` | `/p/scratch/{account}/{userid}/production` |
+| `paths.homefolder` | `/p/scratch/{account}/{userid}/production`, or the same with a suffix: `production_<anything without "/">`, e.g. `/p/scratch/{account}/{userid}/production_A653` (several production trees side by side; no `{date}` or `{timestamp}`) |
 | `paths.output_dir` (the run directories `<output_dir>/cfg<NNNN>/`) | `{homefolder}/run_folders/{ensemble_name}` |
 | `smeared_gauge_file_name` (the smeared gauge field; optional: left out, no file is written) | `{homefolder}/h5_data/{ensemble_name}/smeared_gauge_field/cfg{cfg}/smeared_gauge_field_ens{ensemble_name}_cfg{cfg}.h5` |
 | `smeared_quark_file_stub` (the LapH eigenvectors, one file; also where a job with `run_smearing: false` only reads it) | `{homefolder}/h5_data/{ensemble_name}/eigenvectors/cfg{cfg}/eigenvector_ens{ensemble_name}_cfg{cfg}.h5` |
@@ -399,6 +399,48 @@ completes them. Binary data under `binary_data/` is not read any more: convert i
 job only when it finds them at its own paths. Eigenvectors computed before the eigenvalues were saved have no
 eigenvalue file: quda_laph writes it only when it computes the eigenvectors (see
 [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file)).
+
+### The record of production runs
+
+Every production job also records itself, with every file it produces, in `quda-laph-run/production_runs.csv`
+([`scripts/production_runs.py`](https://github.com/Tag-E/distillation_workspace/blob/main/quda-laph-run/scripts/production_runs.py)):
+one row per change of state of a SLURM job, whose last row is the job's current state. The files are sorted by type,
+one column each: `input_xml`, `submit_script`, `slurm_job`, `slurm_out`, `quda_laph_log`, `run_log`, `run_log_copy`
+(the copy in `quda-laph-run/run_logs/`), `h5_manifest` and `h5_files` (the HDF5 files of the job's manifest,
+separated by `;`). The status is:
+
+| Status | Written by | When |
+| --- | --- | --- |
+| `submitted` | the submit script | right after `sbatch` accepted the job |
+| `success` | the end of the job (the EXIT trap of `scripts/run_log.sh`) | the job exited with 0: quda_laph ran through and the HDF5 check found every file in order (complete) |
+| `failure` | the end of the job, or `production_runs.py update` | anything else: a quda_laph error, a failed HDF5 check, the walltime (SIGTERM, exit code 143), a cancelled job; `update` asks `sacct` about the jobs that ended without a row of their own (SIGKILL, a node failure) |
+| `deleted` | `production_runs.py clean` | the files of a failure were deleted |
+
+In Python: `pandas.read_csv(path, comment="#").drop_duplicates("slurm_job_id", keep="last")`.
+
+The failures are deleted before the next production submission: `run_jobs.py` runs `production_runs.py clean`
+before it submits the jobs of a production yaml (`--keep-failures` skips it). By hand:
+
+```bash
+python3 production_runs.py list --status failure   # the failed runs, with their reason
+python3 production_runs.py clean --dry-run         # what would be deleted
+python3 production_runs.py clean                   # update from sacct, then delete
+```
+
+`clean` deletes the failed run's input XML, scripts, SLURM output, quda_laph log, run log and HDF5 manifest, and
+the temporary files `.<name>.tmp-<job id>` it left next to its HDF5 files. It keeps:
+
+- **every HDF5 file.** A partial (generalized) perambulator file is the checkpoint of the rerun: quda_laph reads it,
+  finds the missing records (NaN), and computes again every source that has one, so a rerun with the same input
+  completes the file and never skips over a missing record (see
+  [Restarts and killed jobs](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#restarts-and-killed-jobs)).
+  The other files are written once, at their end, so they are complete or absent. An incomplete file never reaches
+  `production_data.csv`: the check refuses it, which makes the run a failure;
+- the copy of the run log in `quda-laph-run/run_logs/`, to which it first appends the last 50 lines of the
+  quda_laph log, so that the reason of the failure stays readable;
+- any file that a job still submitted or successful also names: a rerun of the same generation writes the same
+  SLURM output and quda_laph log (their names carry the `{timestamp}` of the generation, not the job id). The
+  failures of the generations `run_jobs.py` is submitting are left for a later `clean`.
 
 ### The same layout outside production
 

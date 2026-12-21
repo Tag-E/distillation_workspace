@@ -353,6 +353,9 @@ same input completes the file**: quda_laph reads it, and computes only the missi
 is one source spin. The other files (gauge field, eigenvectors, eigenvalues) are written once, at their end, also
 under a temporary name.
 
+The cleanup of failed production runs never deletes an HDF5 file, for this reason (see
+[The record of production runs](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#the-record-of-production-runs)).
+
 ## Memory
 
 quda_laph holds every (generalized) perambulator file it writes in host memory, split over the MPI ranks of the job:

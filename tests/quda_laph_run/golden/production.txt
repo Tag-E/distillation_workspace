@@ -135,6 +135,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_p
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name perams_cfg0100 --job-type perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder perams_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/perams_cfg0100_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -348,6 +350,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name perams_cfg0100 --job-type perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder perams_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/perams_cfg0100_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of perams_cfg0100 (job id 1000001), old layout only =====
 ======================================================================
@@ -514,6 +539,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name gen_perams_cfg0100 --job-type gen_perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder gen_perams_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_gen_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_gen_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_gen_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/gen_perams_cfg0100_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -754,6 +781,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name gen_perams_cfg0100 --job-type gen_perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder gen_perams_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_gen_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_gen_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_gen_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_gen_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_gen_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/gen_perams_cfg0100_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of gen_perams_cfg0100 (job id 1000002), old layout only =====
 ======================================================================
@@ -860,6 +910,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_e
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name eigvecs_cfg0100 --job-type eigvecs --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder eigvecs_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_eigvecs_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_eigvecs_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_eigvecs_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_eigvecs_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_eigvecs_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/eigvecs_cfg0100_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1050,6 +1102,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name eigvecs_cfg0100 --job-type eigvecs --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder eigvecs_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_eigvecs_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_eigvecs_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_eigvecs_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_eigvecs_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_eigvecs_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/eigvecs_cfg0100_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of eigvecs_cfg0100 (job id 1000003), old layout only =====
 ======================================================================
@@ -1164,6 +1239,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name genper_cfg0100 --job-type gen_perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder genper_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_genper_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_genper_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_genper_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_genper_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_genper_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/genper_cfg0100_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1371,6 +1448,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name genper_cfg0100 --job-type gen_perams --ensemble A653 --cfg 100 --timestamp 20260101_123045 --job-folder genper_cfg0100_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg100_genper_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg100_genper_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg100_genper_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg100_genper_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg100_genper_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0100/h5_check/genper_cfg0100_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of genper_cfg0100 (job id 1000004), old layout only =====
 ======================================================================
@@ -1527,6 +1627,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_p
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name perams_cfg0104 --job-type perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder perams_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/perams_cfg0104_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -1740,6 +1842,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name perams_cfg0104 --job-type perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder perams_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/perams_cfg0104_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of perams_cfg0104 (job id 1000005), old layout only =====
 ======================================================================
@@ -1906,6 +2031,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name gen_perams_cfg0104 --job-type gen_perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder gen_perams_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_gen_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_gen_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_gen_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/gen_perams_cfg0104_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -2146,6 +2273,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name gen_perams_cfg0104 --job-type gen_perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder gen_perams_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_gen_perams_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_gen_perams_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_gen_perams_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_gen_perams_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_gen_perams_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/gen_perams_cfg0104_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of gen_perams_cfg0104 (job id 1000006), old layout only =====
 ======================================================================
@@ -2252,6 +2402,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_e
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name eigvecs_cfg0104 --job-type eigvecs --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder eigvecs_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_eigvecs_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_eigvecs_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_eigvecs_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_eigvecs_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_eigvecs_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/eigvecs_cfg0104_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -2442,6 +2594,29 @@ if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
 fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name eigvecs_cfg0104 --job-type eigvecs --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder eigvecs_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_eigvecs_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_eigvecs_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_eigvecs_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_eigvecs_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_eigvecs_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/eigvecs_cfg0104_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
+fi
 exit 0
 ===== run_logs/ header of eigvecs_cfg0104 (job id 1000007), old layout only =====
 ======================================================================
@@ -2556,6 +2731,8 @@ RUN_LOG_LOG_PATH=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_g
 RUN_LOG_CLUSTER_ACCOUNT="testproj"
 RUN_LOG_CLUSTER_PARTITION="dc-gpu"
 RUN_LOG_GPU_MONITOR="false"
+PRODUCTION_RUNS_SCRIPT=/fake/repo/quda-laph-run/production_runs.py
+PRODUCTION_RUNS_ARGS=(--job-name genper_cfg0104 --job-type gen_perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder genper_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_genper_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_genper_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_genper_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_genper_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_genper_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/genper_cfg0104_timestamp20260101_123045/manifest.json)
 source /fake/repo/quda-laph-run/scripts/run_log.sh
 init_run_log "$RUN_LOGS_DIR"
 
@@ -2762,6 +2939,29 @@ END_OF_RUN_LOG_INFO
 if ! ( set +euo pipefail; write_run_log ); then
     echo "Warning: the run log of job $JOBID could not be written completely (see above); the job itself is" \
         "submitted, and scripts/run_log.sh writes a shorter header when it starts if there is none." >&2
+fi
+
+# ---- The record of production runs ------------------------------------------------------------
+# A production job records itself in quda-laph-run/production_runs.csv (scripts/production_runs.py), with
+# every file it produces, by type: "submitted" now, success or failure when it ends (scripts/run_log.sh).
+# Best effort, like the run log: a failure only warns, since the job is submitted, and its end records a
+# complete row anyway. python3 is the system's: production_runs.py needs only the standard library.
+record_production_run() {
+    local matches run_log="" copy=""
+    # The run log written above, and its copy in quda-laph-run/run_logs/ (see write_run_log).
+    matches=("$RUN_LOG_STUB"_time_*_jobid_"$JOBID".log)
+    if [[ -e "${matches[0]}" ]]; then
+        run_log=${matches[0]}
+        copy="$RUN_LOGS_DIR/${run_log#"${RUN_LOG_STUB}_"}"
+    fi
+    python3 /fake/repo/quda-laph-run/production_runs.py mark submitted --job-id "$JOBID" \
+        --job-name genper_cfg0104 --job-type gen_perams --ensemble A653 --cfg 104 --timestamp 20260101_123045 --job-folder genper_cfg0104_timestamp20260101_123045 --file input_xml=/p/scratch/testproj/doe1/production/input_xml/A653/cfg104_genper_timestamp20260101_123045_input_xml.xml --file submit_script=/p/scratch/testproj/doe1/production/submit_script/A653/cfg104_genper_timestamp20260101_123045_submit_script.sh --file slurm_job=/p/scratch/testproj/doe1/production/slurm_job/A653/cfg104_genper_timestamp20260101_123045_slurm_job.sh --file slurm_out=/p/scratch/testproj/doe1/production/slurm_out/A653/cfg104_genper_timestamp20260101_123045_slurm_out.out --file quda_laph_log=/p/scratch/testproj/doe1/production/quda_laph_log/A653/cfg104_genper_timestamp20260101_123045_quda_laph_log.log --file h5_manifest=/p/scratch/testproj/doe1/production/run_folders/A653/cfg0104/h5_check/genper_cfg0104_timestamp20260101_123045/manifest.json \
+        --file run_log="$run_log" --file run_log_copy="$copy"
+}
+
+if ! ( set +euo pipefail; record_production_run ); then
+    echo "Warning: the submission of job $JOBID could not be recorded in production_runs.csv (see above); the" \
+        "job is submitted, and records its outcome when it ends." >&2
 fi
 exit 0
 ===== run_logs/ header of genper_cfg0104 (job id 1000008), old layout only =====

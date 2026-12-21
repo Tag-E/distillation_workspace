@@ -50,6 +50,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
+# Optional[X]: an X or None (X | None needs Python 3.10; the job tools support 3.9).
+from typing import Optional
+
 import jinja2
 from markupsafe import Markup  # installed together with jinja2, which depends on it
 
@@ -260,6 +263,7 @@ def render_slurm_script(
     run_package_dir: Path,
     h5_manifest,
     job_folder: str,
+    production_runs: Optional[dict],
 ) -> str:
     """Return the SLURM batch script of `job` (jinja_templates/slurm_job.sh.jinja).
 
@@ -288,6 +292,9 @@ def render_slurm_script(
             "perams_cfg2000_timestamp20261203_101010". The script's header says to submit it with
             jobs/<job_folder>/submit_job.sh, and it names the work directory of the HDF5
             check (h5_work_dir()), so that a later generation of the same job keeps its own.
+        production_runs: production_record()'s result: for a production job, the script records its outcome in
+            quda-laph-run/production_runs.csv when it ends (scripts/run_log.sh); None records nothing. Required
+            (pass None explicitly), like h5_manifest.
 
     The arguments after the `*` are keyword-only: they are paths (or names) that would be easy to swap.
 
@@ -350,6 +357,7 @@ def render_slurm_script(
         run_log_sh=repo_root / "quda-laph-run" / "scripts" / "run_log.sh",
         h5=h5,
         analysis=analysis,
+        production_runs=production_runs,
     )
 
 
@@ -369,6 +377,43 @@ def h5_work_dir(run_dir: Path, job_folder: str) -> Path:
     return run_dir / "h5_check" / job_folder
 
 
+def production_record(*, resolved, name: str, run_dir: Path, run_package_dir: Path, job_folder: str,
+                      generated_at: datetime, h5_manifest) -> Optional[dict]:  # fmt: skip
+    """Return what the scripts of a production job need to record it in production_runs.csv, or None.
+
+    None unless the yaml's paths.production is true: only production runs are recorded (scripts/production_runs.py).
+    Otherwise a dict for the templates:
+        script  quda-laph-run/production_runs.py, which the scripts run with `mark`
+        args    its arguments that are known now: the job's name, type, ensemble, config, {timestamp} and folder in
+                jobs/, and its files by type (--file TYPE=PATH): the five job files and, for a checked job, the
+                manifest of its HDF5 check (h5_work_dir()/manifest.json, from which the record reads the HDF5 files)
+    The submit script adds the status "submitted", the job id and the run log (known only after sbatch); the job's
+    EXIT trap (scripts/run_log.sh) adds success or failure, the exit code and the reason.
+    The arguments are the same in the two scripts, so the job's end writes a complete row even if the submit
+    script could not record the submission.
+    """
+    config = resolved.config
+    if not config["paths"]["production"]:
+        return None
+    files = _job_file_paths(resolved.job_files)
+    args = [
+        "--job-name", name,
+        "--job-type", resolved.job["type"],
+        "--ensemble", str(config["ensemble"]["name"]),
+        "--cfg", str(resolved.cfg),
+        "--timestamp", path_policy.clock_values(generated_at)["timestamp"],
+        "--job-folder", job_folder,
+    ]  # fmt: skip
+    # The job files by type, in the order of production_runs.DELETED_FILE_TYPES.
+    for kind, key in (("input_xml", "input_xml_file"), ("submit_script", "submit_script_file"),
+                      ("slurm_job", "slurm_job_file"), ("slurm_out", "slurm_out_file"),
+                      ("quda_laph_log", "quda_laph_log_file")):  # fmt: skip
+        args += ["--file", f"{kind}={files[key]}"]
+    if h5_manifest is not None:
+        args += ["--file", f"h5_manifest={h5_work_dir(run_dir.resolve(), job_folder) / 'manifest.json'}"]
+    return {"script": Path(run_package_dir) / "production_runs.py", "args": args}
+
+
 def render_submit_script(
     *,
     resolved,
@@ -379,6 +424,7 @@ def render_submit_script(
     run_dir: Path,
     run_package_dir: Path,
     job_folder: str,
+    production_runs: Optional[dict],
 ) -> str:
     """Return the job's submit script (jinja_templates/submit_job.sh.jinja).
 
@@ -395,6 +441,9 @@ def render_submit_script(
         job_folder: the name of this generation's folder in jobs/ (schema.job_folder_name()), as
             for render_slurm_script(): the run log lists the HDF5 check's work directory,
             which is named after it.
+        production_runs: production_record()'s result: for a production job, the script records the
+            submission in quda-laph-run/production_runs.csv; None records nothing. Required (pass None
+            explicitly).
 
     The script creates run_dir (with the relative folders inside it) and the folders of the
     files the job writes when it runs, submits the SLURM job script with sbatch, prints
@@ -423,6 +472,7 @@ def render_submit_script(
         run_log_stub=files["run_log_stub"],
         run_logs_dir=repo_paths.local_run_logs_dir(run_package_dir),
         most_recent_run_log=repo_paths.most_recent_run_log_path(run_package_dir),
+        production_runs=production_runs,
         run_log_info=render_run_log_info(
             resolved=resolved,
             cluster=cluster,

@@ -518,7 +518,7 @@ class RenderedScriptTest(unittest.TestCase):
                         resolved.job, config["cluster"], name, cfg, fake,
                         repo_paths.quda_laph_exec_path(fake), RUN_DIR, Path("/fake/run.yaml"),
                         job_files=resolved.job_files, run_package_dir=fake / "quda-laph-run", h5_manifest=manifest,
-                        job_folder=job_folder,
+                        job_folder=job_folder, production_runs=None,
                     )  # fmt: skip
                     with tempfile.NamedTemporaryFile("w", suffix=".sh") as handle:
                         handle.write(script)

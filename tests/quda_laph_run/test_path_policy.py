@@ -36,6 +36,7 @@ import contextlib
 import copy
 import io
 import itertools
+import json
 import os
 import shlex
 import stat
@@ -472,6 +473,40 @@ class ProductionTest(unittest.TestCase, CheckMixin):
         set_at(config, PROD_EIGVECS, doubled + "{cfg}.h5")
         set_at(config, ("paths", "output_dir"), "/p/scratch/testproj/doe1/production/run_folders/A653")
         self.assert_valid(config)
+
+    def test_the_home_folder_may_carry_a_suffix(self):
+        # production_<anything without "/"> next to production itself: several production trees side by side
+        # (path_policy.PRODUCTION_HOMEFOLDER_SUFFIX_RE). The rest of the layout follows the home folder, so the
+        # fixture's other paths ({homefolder}/...) stay valid.
+        # The fixture also spells some paths out in full (/p/scratch/.../production/...): they move along, through a
+        # JSON round trip of the whole yaml.
+        for base in ("production", "production_A653", "production_test_2", "production_campaign.1"):
+            with self.subTest(base=base):
+                text = json.dumps(load_fixture("production")).replace("/production/", f"/{base}/")
+                config = json.loads(text)
+                for home in (f"/p/scratch/{{account}}/{{userid}}/{base}", f"/p/scratch/testproj/doe1/{base}/"):
+                    self.assert_valid(set_at(config, ("paths", "homefolder"), home))
+
+    def test_the_home_folder_suffix_is_one_folder_of_the_right_name(self):
+        for home in (
+            "/p/scratch/{account}/{userid}/prod",
+            "/p/scratch/{account}/{userid}/production_",  # "_" with nothing after it
+            "/p/scratch/{account}/{userid}/productionA653",  # no "_"
+            "/p/scratch/{account}/{userid}/production/x",  # a sub-folder
+            "/p/scratch/{account}/{userid}/production_a/x",
+            "/p/scratch/{account}/other/production_A653",  # another parent folder
+        ):
+            with self.subTest(home=home):
+                config = set_at(load_fixture("production"), ("paths", "homefolder"), home)
+                self.assert_refused(config, "paths.homefolder must be", "production_*", f"got {home!r}")
+
+    def test_the_home_folder_may_not_use_the_clock(self):
+        # One tree per batch would hide the partial HDF5 files a rerun has to complete.
+        for name in ("date", "timestamp"):
+            with self.subTest(name=name):
+                home = f"/p/scratch/{{account}}/{{userid}}/production_{{{name}}}"
+                config = set_at(load_fixture("production"), ("paths", "homefolder"), home)
+                self.assert_refused(config, f"paths.homefolder may not use {{{name}}}")
 
     def test_the_flavor_is_filled_in_before_comparing(self):
         # production.yaml spells out a perambulator stub in full, with the flavor "ud" written out (the
@@ -923,6 +958,7 @@ class SubmitScriptTest(unittest.TestCase):
             run_dir=run_dir,
             run_package_dir=Path("/fake/repo/quda-laph-run"),
             job_folder=schema.job_folder_name("perams_cfg0042", path_policy.clock_values(GENERATED_AT)["timestamp"]),
+            production_runs=None,
         )
 
     def test_folders_are_quoted_and_run_dir_printed(self):
