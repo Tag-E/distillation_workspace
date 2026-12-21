@@ -25,6 +25,7 @@
 - [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs)
 - [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs)
 - [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files)
+- [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data)
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis)
 - [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs)
 - [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data)

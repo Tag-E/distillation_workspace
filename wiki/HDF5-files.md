@@ -97,21 +97,10 @@ has the shape of a perambulator, with the insertion times in place of the sink t
 and the default insertion times that is (16, N_q, |t_snk − t_src| + 1, Nev, Nev, 4, 4). All N_q momenta of a
 (source, sink) pair are in its one file: they are not part of the path.
 
-**Planned: merged files.** The files of one config are kept in the folders `tsrc<t>/` (and `tsnk<t>/`) right next
-to the place of a future file that merges them, which will have the source (and sink) times as further leading
-axes, in front of the same (times, Nev, Nev, 4, 4):
-
-```text
-h5_data/A653/perambulators/cfg2000/perambulator_ud_ensA653_cfg2000.h5                           (planned)
-h5_data/A653/perambulators/cfg2000/tsrc12/perambulator_ud_tsrc12_ensA653_cfg2000.h5
-h5_data/A653/gen_perambulators/cfg2000/gen_perambulator_ud_ensA653_cfg2000.h5                   (planned)
-h5_data/A653/gen_perambulators/cfg2000/tsrc0/tsnk12/gen_perambulator_ud_tsrc0_tsnk12_ensA653_cfg2000.h5
-```
-
-The merged files are not written yet. For the generalized perambulators, note that the number of insertion times
-differs from pair to pair ($`{n_t = |t_f - t_i| + 1}`$ by default), so their merged data cannot be one plain array
-over all pairs: it needs e.g. the insertion times padded to all T time slices (NaN outside each pair's range), or
-one data set per pair.
+**Merged files.** `merge_production.py` merges the files of one config into one file per kind on project
+storage, with the source (and sink) times in the data set path, `/perambulators/tsrc<t>/perambulator_<flavour>`
+and `/generalizedPerambulators/tsrc<ti>/tsnk<tf>/perambulator_<flavour>`, each data set with the axes above
+(see [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data)).
 
 ## The files
 

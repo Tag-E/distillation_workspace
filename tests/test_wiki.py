@@ -92,6 +92,9 @@ SCRIPTS = {
     "analyze_perambulators.py": ROOT / "quda-laph-run" / "analyze_perambulators.py",
     "compare_jobs.py": ROOT / "quda-laph-run" / "compare_jobs.py",
     "clean_devel_data.py": ROOT / "quda-laph-run" / "clean_devel_data.py",
+    "production_runs.py": ROOT / "quda-laph-run" / "production_runs.py",
+    "merge_production.py": ROOT / "quda-laph-run" / "merge_production.py",
+    "cleanup_production.py": ROOT / "quda-laph-run" / "cleanup_production.py",
     "test_render.py": ROOT / "tests" / "quda_laph_run" / "test_render.py",
     # the development tooling at the root (see wiki/Testing.md)
     "setup_test_venv.sh": ROOT / "setup_test_venv.sh",
@@ -147,7 +150,7 @@ PATH_BASES = {
 GENERATED_PARTS = {
     "source", "build", "install", "quda_resources", "compile.log", "compile_logs", "jobs", "run_logs",
     "most_recent_run_log.log", "run_analysis", "devel_data", "production_data.csv", "production_runs.csv",
-    "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
+    "merged_data.csv", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
 }  # fmt: skip
 
 # Characters that mark a placeholder rather than a real path: <name>, {cfg}, *.yaml, …, $VAR.

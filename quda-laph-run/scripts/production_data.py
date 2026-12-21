@@ -15,6 +15,9 @@ The rows are about WRITES of a file, and the last row of a path describes the fi
     recorded twice). No row yet: "new" if this job wrote the file, else "existing" (a file that was there already but
     not in the log, e.g. written by a job whose check failed, or before this record existed). A different write:
     "replaced" (quda_laph completed or rewrote the file, e.g. a rerun after a killed job).
+  - merge_production.py appends "merged" once a file is merged into its file on project storage, and
+    cleanup_production.py "deleted" once the scratch copy is deleted (append_status()); both keep written_at and
+    slurm_job_id, so the write itself is still recognized.
   - So the log is a history, and `pd.read_csv(log, comment="#").drop_duplicates("path", keep="last")` is the list of
     the production files as they are now.
 
@@ -76,6 +79,10 @@ COLUMNS = (
     "path",  # the full path of the file
 )
 STATUS_NEW, STATUS_REPLACED, STATUS_EXISTING = "new", "replaced", "existing"
+# Appended by the merge onto project storage (scripts/merge.py) and by the cleanup of scratch
+# (cleanup_production.py): the same write of the file (same written_at and slurm_job_id), now merged into its file on
+# project, and then deleted from scratch. A later write of the file (a rerun) is recorded as "replaced" as before.
+STATUS_MERGED, STATUS_DELETED = "merged", "deleted"
 
 # The comment block at the top of a new log. pandas reads the log with read_csv(..., comment="#"), which skips these
 # lines (and would also cut a line at a "#" inside a field: the production paths have none).
@@ -87,7 +94,8 @@ HEADER_COMMENT = f"""\
 # One row per WRITE of an HDF5 file. The last row of a path describes the file on disk now; earlier rows of the same
 # path were replaced. status: new (first row of the path, written by this job), replaced (the file was written
 # again), existing (the file was there already, and not yet recorded). A file that a later job finds unchanged (e.g.
-# the eigenvectors a perams and a gen_perams job of one config share) adds no row.
+# the eigenvectors a perams and a gen_perams job of one config share) adds no row. merged: the file was merged into
+# its file on project (merge_production.py); deleted: its scratch copy was then deleted (cleanup_production.py).
 # In Python: pandas.read_csv(path, comment="#").drop_duplicates("path", keep="last")
 #
 # Columns: file_name, shape (of the main data set, axes joined by "x"), size_bytes, written_at (when quda_laph last
@@ -383,3 +391,62 @@ def record(log, items, h5py, written=(), now: Optional[datetime] = None, lock_ti
     finally:
         os.close(fd)  # releases the lock
     return result
+
+
+# =================================================================================================================
+# The last row of each file, and status rows of the merge and the cleanup
+# =================================================================================================================
+
+
+def last_rows(text: str) -> dict:
+    """Return {path: its last row (a dict of COLUMNS)} of the log `text`; rows of the wrong length are skipped.
+
+    Unlike read_log(), which keeps only what record() needs, this keeps every field: the merge
+    (scripts/merge.py) reads the kind, times, completeness and status of each file from it.
+    """
+    rows = {}
+    lines = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    for index, row in enumerate(csv.reader(lines)):
+        if index == 0 or len(row) != len(COLUMNS):  # the header row, or a malformed row
+            continue
+        values = dict(zip(COLUMNS, row))
+        rows[values["path"]] = values
+    return rows
+
+
+def append_status(log, paths, status: str, now: Optional[datetime] = None, lock_timeout: float = 60.0,
+                  poll: float = 0.5) -> int:  # fmt: skip
+    """Append, for every path of `paths`, a copy of its last row with the status `status`; return how many.
+
+    Used with STATUS_MERGED (scripts/merge.py) and STATUS_DELETED (cleanup_production.py). The copy keeps every
+    field, written_at and slurm_job_id included, so record() still sees the same write and adds no row for it; a
+    path without a row is skipped. Under the lock of the log, like record(); ValueError for a log of another format.
+    """
+    now = now or datetime.now()
+    fd = os.open(str(log), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        lock_log(fd, lock_timeout, poll)
+        raw = read_all(fd)
+        text = raw.decode("utf-8", errors="replace")
+        problem = read_log(text).problem
+        if problem:
+            raise ValueError(f"{log} may not be appended to: {problem}")
+        last = last_rows(text)
+        out = io.StringIO()
+        if raw and not raw.endswith(b"\n"):
+            out.write("\n")
+        writer = csv.writer(out, lineterminator="\n")
+        count = 0
+        for path in paths:
+            row = last.get(path)
+            if row is None:
+                continue
+            row = dict(row, status=status, recorded_at=now.strftime("%Y-%m-%dT%H:%M:%S"))
+            writer.writerow([row[column] for column in COLUMNS])
+            count += 1
+        data = out.getvalue().encode("utf-8")
+        while count and data:
+            data = data[os.write(fd, data) :]
+    finally:
+        os.close(fd)
+    return count

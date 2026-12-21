@@ -44,7 +44,8 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 | --- | --- |
 | `common/lib.sh` | the helpers shared by the build scripts: fetch (`clone_ref`), copy (`copy_local_repo`), the guard against an earlier build (`guard_existing_build`), the build configuration log (`init_compile_log`, `run_logged`, …) |
 | `quda-build/`, `quda-laph-build/` | one package each: `build-*.sh`, `clean-*.sh`, and `aux_scripts/` with `config.sh` (directory layout), `setup_env.sh` (modules, compilers, CMake flags) and `versions.sh` (allow-listed remotes, branches, known-good commits) |
-| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `check_h5_files.py`, `analyze_perambulators.py`, `compare_jobs.py`, `clean_devel_data.py` and `production_runs.py`; their modules in `scripts/` (those of `compare_jobs.py` in the package `scripts/comparison/`); the templates of every generated file in `jinja_templates/`; the example yamls `run_details/example.yaml` (everything in one yaml), `example_compute_eigvec.yaml` and `example_compute_genper.yaml` (the two jobs of production; `schema.EXAMPLE_YAMLS`, each with its `!` line in `.gitignore`) |
+| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `check_h5_files.py`, `analyze_perambulators.py`, `compare_jobs.py`, `clean_devel_data.py`, `production_runs.py`, `merge_production.py` and `cleanup_production.py`;
+  their modules in `scripts/` (those of `compare_jobs.py` in the package `scripts/comparison/`); the templates of every generated file in `jinja_templates/`; the example yamls `run_details/example.yaml` (everything in one yaml), `example_compute_eigvec.yaml` and `example_compute_genper.yaml` (the two jobs of production; `schema.EXAMPLE_YAMLS`, each with its `!` line in `.gitignore`) |
 | `wiki/` | the documentation: the pages of the GitHub wiki |
 | `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`; `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/`; `tests/quda_build/` and `tests/quda_laph_build/` for the options of the clean scripts (the build scripts themselves are not tested) |
 | root | `run_checks.sh`, `setup_test_venv.sh`, `requirements-dev.txt`, `pytest.ini`, `ruff.toml`, `CITATION.cff`, and `.github/` (workflows, contributing guide, security policy, templates) |
@@ -54,7 +55,7 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
   `git check-ignore -v <path>`.
 - Generated and git-ignored:
   - in the build packages: `source/`, `build/`, `install/`, `compile.log` and `compile_logs/`;
-  - in `quda-laph-run/`: `jobs/`, `run_logs/`, `run_analysis/`, `devel_data/`, `production_data.csv` and `production_runs.csv`;
+  - in `quda-laph-run/`: `jobs/`, `run_logs/`, `run_analysis/`, `devel_data/`, `production_data.csv`, `production_runs.csv` and `merged_data.csv`;
   - at the root: `.venv/` and the caches;
   - everywhere: the user's own `run_details/*.yaml`.
 - The job tools run with `fyn run <script>`, which reads the PEP 723 block at the top of each script, or with a
@@ -97,6 +98,10 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
    `perams` or `gen_perams` job (an `eigvecs` job writes no perambulators).
 10. After two runs of the same job, `compare_jobs.py` (`scripts/comparison/`) compares them, by hand, into
     `run_analysis/comparison_<job id A>_<job id B>/`.
+11. By hand, `merge_production.py` (`scripts/merge.py`, `scripts/merge_layout.py`) merges the complete HDF5 files
+    of successful production runs into one file per kind and config on project (`/p/scratch/` → `/p/project1/`),
+    with `/metaData` and `/provenance`, records them in `merged_data.csv` (`scripts/merged_data.py`) and marks them
+    `merged`; `cleanup_production.py` (`scripts/production_cleanup.py`) deletes the scratch copies later.
 
 ## Where the workspace mirrors quda_laph
 
@@ -140,15 +145,16 @@ workspace re-implements these in bash and Python, from reading the C++:
   - `MANIFEST_VERSION` (4) in `scripts/h5_manifest.py` goes up when the manifest gains a field; the check reads the
     current version only, the analysis every version of `READABLE_MANIFEST_VERSIONS`.
   - `FORMAT_VERSION` (2) of `scripts/production_data.py` goes up when the columns of the record change; a log of
-    another format is never appended to. The same for `FORMAT_VERSION` (1) of `scripts/production_runs.py`.
+    another format is never appended to. The same for `FORMAT_VERSION` (1) of `scripts/production_runs.py` and of
+    `scripts/merged_data.py`.
 - **Duplicated on purpose, kept equal by tests.**
   - `PRODUCTION_LAYOUT` of `scripts/path_policy.py`, the top comment of `run_details/example.yaml`, and
     `wiki/The-run_details-yaml.md`.
   - `SECTION_KEYS` of `compare_jobs.py` (so that its `--help` and `--list` work without numpy) and of
     `scripts/comparison/driver.py`.
 - **Imports.**
-  - `path_policy`, `repo_paths`, `devel_data`, `production_data`, `production_runs`, `h5_manifest` and `job_lookup`
-    import only the
+  - `path_policy`, `repo_paths`, `devel_data`, `production_data`, `production_runs`, `merge_layout`, `merged_data`,
+    `production_cleanup`, `h5_manifest` and `job_lookup` import only the
     standard library. This lets `clean_devel_data.py`, and the HDF5 check on the compute nodes, run without pyyaml or
     jinja2.
   - The job lookup (`scripts/job_lookup.py`) and the γ5 arithmetic (`scripts/perambulator_math.py`) are shared by the
@@ -208,6 +214,7 @@ files of `wiki/`, which `.github/workflows/wiki.yml` publishes at every push to 
 | the job types, and the generalized perambulators | `wiki/Job-types.md`, `wiki/Generalized-perambulators.md` |
 | generating and submitting jobs, the run logs | `wiki/Generating-jobs.md`, `wiki/Submitting-jobs.md`, `wiki/Run-logs.md` |
 | the HDF5 files quda_laph writes, their names and conventions, the check at the end of a job, the production record | `wiki/HDF5-files.md` |
+| the merge of production data onto project, its metadata and provenance, the cleanup of scratch | `wiki/Merging-production-data.md` |
 | the perambulator analysis, and the comparison of two runs of the same job | `wiki/Perambulator-analysis.md`, `wiki/Comparing-jobs.md` |
 | the probes of the installed binary | `wiki/Build-variant-detection.md` |
 | the templates; the tests, the golden files and the linters | `wiki/Templates.md`, `wiki/Testing.md` |

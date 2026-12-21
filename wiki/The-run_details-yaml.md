@@ -415,6 +415,8 @@ separated by `;`). The status is:
 | `success` | the end of the job (the EXIT trap of `scripts/run_log.sh`) | the job exited with 0: quda_laph ran through and the HDF5 check found every file in order (complete) |
 | `failure` | the end of the job, or `production_runs.py update` | anything else: a quda_laph error, a failed HDF5 check, the walltime (SIGTERM, exit code 143), a cancelled job; `update` asks `sacct` about the jobs that ended without a row of their own (SIGKILL, a node failure) |
 | `deleted` | `production_runs.py clean` | the files of a failure were deleted |
+| `merged` | `merge_production.py` | the run's results and job files are on project storage (see [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data)) |
+| `cleaned` | `cleanup_production.py` | the scratch copies of a merged run were deleted |
 
 In Python: `pandas.read_csv(path, comment="#").drop_duplicates("slurm_job_id", keep="last")`.
 
@@ -422,9 +424,9 @@ The failures are deleted before the next production submission: `run_jobs.py` ru
 before it submits the jobs of a production yaml (`--keep-failures` skips it). By hand:
 
 ```bash
-python3 production_runs.py list --status failure   # the failed runs, with their reason
-python3 production_runs.py clean --dry-run         # what would be deleted
-python3 production_runs.py clean                   # update from sacct, then delete
+fyn run production_runs.py list --status failure   # the failed runs, with their reason
+fyn run production_runs.py clean --dry-run         # what would be deleted
+fyn run production_runs.py clean                   # update from sacct, then delete
 ```
 
 `clean` deletes the failed run's input XML, scripts, SLURM output, quda_laph log, run log and HDF5 manifest, and

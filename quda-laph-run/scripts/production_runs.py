@@ -12,6 +12,8 @@ quda_laph_log, run_log, run_log_copy, h5_manifest, h5_files), and its status:
                the walltime: SLURM's SIGTERM gives 143), or by update() for a job that ended without writing a row
                itself (SIGKILL, a node failure), from SLURM's accounting (sacct)
     deleted    written by clean(), once the files of a failure have been deleted
+    merged     a success whose HDF5 results and job files are all copied to project storage (scripts/merge.py)
+    cleaned    a merged run whose scratch copies were deleted (cleanup_production.py)
 
 The log is append-only: the last row of a SLURM job id is the job's current state. A row only needs the values
 that changed: mark() carries the others over from the job's previous row, so the end of a job writes only its
@@ -53,7 +55,10 @@ LOG_NAME = "production_runs.csv"
 FORMAT_VERSION = 1
 
 STATUS_SUBMITTED, STATUS_SUCCESS, STATUS_FAILURE, STATUS_DELETED = "submitted", "success", "failure", "deleted"
-STATUSES = (STATUS_SUBMITTED, STATUS_SUCCESS, STATUS_FAILURE, STATUS_DELETED)
+# A successful run whose results and job files are all on project storage (merge_production.py), and then one whose
+# scratch copies were deleted (cleanup_production.py).
+STATUS_MERGED, STATUS_CLEANED = "merged", "cleaned"
+STATUSES = (STATUS_SUBMITTED, STATUS_SUCCESS, STATUS_FAILURE, STATUS_DELETED, STATUS_MERGED, STATUS_CLEANED)
 
 # The files of a run, one column each, sorted by type. The first seven are deleted by clean() for a failure;
 # run_log_copy (the copy of the run log in quda-laph-run/run_logs/, outside the production tree) is kept, with the
@@ -94,6 +99,7 @@ HEADER_COMMENT = f"""\
 # One row per change of state of a SLURM job; the last row of a slurm_job_id is its current state.
 # status: submitted, success (quda_laph and the HDF5 check ran through), failure (anything else: quda_laph error,
 # failed check, walltime, node failure, cancelled), deleted (the files of a failure were deleted; never the HDF5 files).
+# merged (results and job files copied to project), cleaned (their scratch copies deleted afterwards).
 # In Python: pandas.read_csv(path, comment="#").drop_duplicates("slurm_job_id", keep="last")
 #
 # Columns: {", ".join(COLUMNS)}. h5_files: the HDF5 files of the job's manifest, separated by "{H5_SEPARATOR}".
@@ -378,7 +384,7 @@ def clean(log, run_package_dir, dry_run: bool = False, protected=(), sacct: Opti
     # Every file a live job references: never deleted.
     live = {}
     for job_id, row in state.items():
-        if row["status"] in (STATUS_SUBMITTED, STATUS_SUCCESS):
+        if row["status"] in (STATUS_SUBMITTED, STATUS_SUCCESS, STATUS_MERGED):
             for column in DELETED_FILE_TYPES:
                 if row[column]:
                     live[os.path.normpath(row[column])] = job_id

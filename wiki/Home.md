@@ -18,6 +18,7 @@ These pages give the details: every option, every yaml key, what each script doe
 | run several dependent jobs (perambulators in parts, then a merge) | [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#several-jobs-for-the-same-config) and [Submitting jobs](https://github.com/Tag-E/distillation_workspace/wiki/Submitting-jobs#dependent-jobs) |
 | delete the files of old development runs (`production: false`) | [Devel data](https://github.com/Tag-E/distillation_workspace/wiki/Devel-data) |
 | list the HDF5 files that production runs wrote | [The record of production files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#the-record-of-production-files) |
+| merge the production results into one file per config on project, with metadata | [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data) |
 | find the files of a job: its input XML, scripts, `.out`, `.log` and run log | [Job files](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#job-files), [Production mode](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#production-mode) and [Run logs](https://github.com/Tag-E/distillation_workspace/wiki/Run-logs#where-the-run-logs-are) |
 | find out what a message means | [Troubleshooting](https://github.com/Tag-E/distillation_workspace/wiki/Troubleshooting) |
 | change a generated file or the yaml validation | [Templates](https://github.com/Tag-E/distillation_workspace/wiki/Templates) and [Testing](https://github.com/Tag-E/distillation_workspace/wiki/Testing) |
@@ -58,6 +59,8 @@ These pages give the details: every option, every yaml key, what each script doe
 - [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files): the HDF5 files quda_laph writes, their names, layout and conventions, the
   check at the end of every job, concurrent jobs, restarts and memory, and the record of
   production files
+- [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data): one file per kind and config on project, with metadata and
+  provenance, and the cleanup of scratch
 - [Perambulator analysis](https://github.com/Tag-E/distillation_workspace/wiki/Perambulator-analysis): a quick look at a run's perambulators, the pion correlator of
   each file with checks of the data, at the end of the job (`run_jobs.py --analyze`) or by hand
 - [Comparing jobs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs): `compare_jobs.py`, which compares two runs of the same job (gauge field,
