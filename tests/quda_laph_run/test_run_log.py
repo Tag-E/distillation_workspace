@@ -287,8 +287,11 @@ class RunLogShTest(TempFolderTest):
         self.run_logs_dir = self.package / "run_logs"
         self.stub = self.tmp / "home" / "run logs" / "cfg2000"
 
-    def run_job(self, with_stub: bool = True, exit_code: int = 0) -> subprocess.CompletedProcess:
-        """Run the part of a SLURM job script that concerns the run log, as job 777, ending with `exit_code`."""
+    def run_job(self, with_stub: bool = True, exit_code: int = 0, extra=()) -> subprocess.CompletedProcess:
+        """Run the part of a SLURM job script that concerns the run log, as job 777, ending with `exit_code`.
+
+        `extra` are bash lines run before run_log.sh is sourced (e.g. the variables of a production job).
+        """
         variables = {
             "RUN_LOGS_DIR": self.run_logs_dir,
             "RUN_LOG_JOB_TYPE": "perams",
@@ -300,7 +303,7 @@ class RunLogShTest(TempFolderTest):
             variables["RUN_LOG_STUB"] = self.stub
             variables["RUN_LOG_MOST_RECENT"] = self.package / "most_recent_run_log.log"
         # Every value is a path without a single quote, so '...' quotes it for bash.
-        lines = [f"{name}='{value}'" for name, value in variables.items()]
+        lines = [f"{name}='{value}'" for name, value in variables.items()] + list(extra)
         lines += [f"source '{RUN_LOG_SH}'", 'init_run_log "$RUN_LOGS_DIR"', f"exit {exit_code}"]
         return subprocess.run(["bash", "-c", "\n".join(lines)], capture_output=True, text=True,
                               env=self.env(SLURM_JOB_ID="777", SLURM_JOB_NODELIST="node[01-02]"))  # fmt: skip
@@ -327,6 +330,19 @@ class RunLogShTest(TempFolderTest):
         # most_recent_run_log.log is not made here: it was the submit script's to make when the run log was created,
         # and a job only brings it up to date while it is still a copy of its own run log.
         self.assertFalse((self.package / "most_recent_run_log.log").exists())
+
+    def test_a_production_job_records_its_outcome_before_sacct(self):
+        # The EXIT trap records a production job's outcome before the Result block, whose sacct call can be slow:
+        # after SLURM's SIGTERM at the walltime (exit code 143), a SIGKILL may end the job during that call. A fake
+        # production_runs.py and a fake sacct each append a word to one file, which gives the order of the calls.
+        order = self.tmp / "order.txt"
+        (self.bin / "sacct").write_text(f"#!/bin/bash\necho sacct >> '{order}'\n")
+        recorder = self.tmp / "production_runs.py"
+        recorder.write_text(f"with open({str(order)!r}, 'a') as handle:\n    handle.write('record\\n')\n")
+        production = [f"PRODUCTION_RUNS_SCRIPT='{recorder}'", "PRODUCTION_RUNS_ARGS=(--job-name perams_cfg2000)"]
+        result = self.run_job(exit_code=143, extra=production)
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertEqual(order.read_text().split(), ["record", "sacct"])
 
     def test_most_recent_is_refreshed_only_while_it_is_this_jobs_copy(self):
         header = Path(f"{self.stub}_time_20260102_030405_jobid_777.log")

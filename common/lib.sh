@@ -5,7 +5,8 @@
 # Refuse to build over a previous checkout/build/install; offer to clean it first.
 # Usage: guard_existing_build <pkg-name> <clean-script-path> <dir>...
 guard_existing_build() {
-    local pkg=$1 clean_script=$2
+    # local: the loop variable and the answer stay inside the function (not variables of the calling script).
+    local pkg=$1 clean_script=$2 d reply
     shift 2
     local existing=()
     for d in "$@"; do
@@ -15,7 +16,10 @@ guard_existing_build() {
 
     echo "Found an existing $pkg build:"
     printf '  - %s\n' "${existing[@]}"
-    read -rp "Run $(basename "$clean_script") to remove it and continue? [y/N] " reply
+    # read fails at the end of the input (stdin closed, or /dev/null when the script is run by another program):
+    # the answer is then empty, i.e. "no". Without `|| reply=""`, `set -e` of the build script would end it
+    # here without a word.
+    read -rp "Run $(basename "$clean_script") to remove it and continue? [y/N] " reply || reply=""
     if [[ "$reply" =~ ^[Yy]$ ]]; then
         "$clean_script" --yes
     else

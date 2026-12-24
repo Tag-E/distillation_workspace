@@ -1,7 +1,7 @@
-# Sourced by the generated SLURM job script of perams and gen_perams jobs (jinja_templates/slurm_job.sh.jinja), right
-# after quda_laph has finished. Not meant to be executed directly. It runs quda-laph-run/check_h5_files.py, which
-# checks the HDF5 files that quda_laph wrote (that each exists, has the expected layout, and is complete) and records
-# a production job's files - see wiki/HDF5-files.md#the-check-at-the-end-of-a-job.
+# Sourced by the generated SLURM job script of every job (jinja_templates/slurm_job.sh.jinja), right after quda_laph
+# has finished. Not meant to be executed directly. It runs quda-laph-run/check_h5_files.py, which checks the HDF5
+# files that quda_laph wrote (that each exists, has the expected layout, and is complete) and records a production
+# job's files - see wiki/HDF5-files.md#the-check-at-the-end-of-a-job.
 #
 # Call order in the job script (after `SRUN_EXIT=$?`):
 #   source ".../scripts/h5_check.sh"

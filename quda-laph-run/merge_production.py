@@ -24,9 +24,14 @@ of each run whose results are all merged are copied to {project}/<file type>/<en
 updated: merged_data.csv (every copy), and "merged" rows in production_data.csv and production_runs.csv. Nothing is
 deleted: cleanup_production.py deletes the scratch copies afterwards, on request. Safe to run again at any time.
 
+A file is merged only while it is still the complete write that production_data.csv records (its attributes
+written_at, slurm_job_id and complete); one written again since, e.g. by a job still running, is refused. The exit
+status is 1 if a data set was refused, or if a successful run has HDF5 files on scratch that production_data.csv does
+not record (they are listed with the command that records them); the rest is merged all the same.
+
 Usage (on a login node; numpy and h5py are needed):
 
-    fyn run merge_production.py --dry-run                 # what would be merged
+    fyn run merge_production.py --dry-run                 # what would be merged, and what refused
     fyn run merge_production.py                           # merge everything not merged yet
     fyn run merge_production.py --no-eigenvectors         # leave the (large) eigenvector files out
     fyn run merge_production.py --ensemble A653 --cfg 2000
@@ -46,7 +51,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     """Parse the command line (see the module docstring)."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      epilog="See wiki/Merging-production-data.md.")  # fmt: skip
-    parser.add_argument("--dry-run", action="store_true", help="only list what would be merged")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="only list what would be merged, and what refused (it reads the attributes of each "
+                        "file)")  # fmt: skip
     parser.add_argument(
         "--no-eigenvectors",
         action="store_true",
@@ -79,14 +86,24 @@ def main(argv=None) -> int:
         plan = merge.collect(HERE, include, args.ensemble, args.cfg)
         for path, why in plan.skipped:
             print(f"  not merged: {path} ({why})")
-        if args.dry_run:
-            for source in plan.sources:
-                target = merge_layout.merged_file(project_for(source.path), source.kind, source.ensemble, source.cfg)
-                print(f"  would merge {source.path} ({source.kind}) -> {target}")
-            print(f"Dry run: {len(plan.sources)} data set(s) to merge, {len(plan.skipped)} file(s) left out")
-            return 0
         import h5py
         import numpy as np
+
+        if args.dry_run:
+            # Each file's root attributes are read, as the merge does before it copies (merge.check_source()): a
+            # file written again since it was recorded, or incomplete on disk, would be refused.
+            refused = 0
+            for source in plan.sources:
+                why = merge.check_source(source, h5py)
+                if why:
+                    refused += 1
+                    print(f"  would refuse {source.path} ({source.kind}): {why}")
+                    continue
+                target = merge_layout.merged_file(project_for(source.path), source.kind, source.ensemble, source.cfg)
+                print(f"  would merge {source.path} ({source.kind}) -> {target}")
+            print(f"Dry run: {len(plan.sources) - refused} data set(s) to merge, {refused} to refuse, "
+                  f"{len(plan.skipped)} file(s) left out")  # fmt: skip
+            return 0
 
         result = merge.merge(HERE, project_for, h5py, np, include_eigenvectors=include, overwrite=args.overwrite,
                              ensemble=args.ensemble, cfg=args.cfg)  # fmt: skip
@@ -103,11 +120,17 @@ def main(argv=None) -> int:
     datasets = sum(1 for row in result.rows if row["dataset"])
     print(f"Merged {datasets} data set(s) ({len(result.identical)} already on project) into "
           f"{len(result.files)} file(s); {len(result.runs)} run(s) marked merged")  # fmt: skip
+    status = 0
     if result.errors:
         print(f"Error: {len(result.errors)} data set(s) refused (see REFUSED above); the rest is merged - see "
               "wiki/Merging-production-data.md#conflicts", file=sys.stderr)  # fmt: skip
-        return 1
-    return 0
+        status = 1
+    if result.unrecorded:
+        print(f"Error: {len(result.unrecorded)} successful run(s) not marked merged: HDF5 files of theirs are on "
+              "scratch but not in production_data.csv (see NOT MARKED MERGED above); record them, then merge again - "
+              "see wiki/Merging-production-data.md#the-workflow", file=sys.stderr)  # fmt: skip
+        status = 1
+    return status
 
 
 if __name__ == "__main__":

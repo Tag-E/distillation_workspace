@@ -215,7 +215,8 @@ init_run_log() {
     # exactly once, with a real (143 = 128+15) status. Best-effort only: if the cluster's grace
     # window before the follow-up SIGKILL is too short for finalize_run_log's sacct round-trip
     # to complete, the footer may be partial or missing entirely - same limitation class as
-    # common/lib.sh's documented SIGKILL gap for build logs.
+    # common/lib.sh's documented SIGKILL gap for build logs. A production job records its outcome
+    # (production_runs.csv) before that round-trip, so the record does not wait for sacct.
     trap 'exit 143' TERM
 
     # The copies in quda-laph-run/, with the header and the runtime block (after the traps, so that
@@ -280,6 +281,14 @@ finalize_run_log() {
         running)  analysis_line="interrupted after ${analysis_elapsed}s (the job ended during the analysis)" ;;
     esac
 
+    # A production job records its outcome in quda-laph-run/production_runs.csv (slurm_job.sh.jinja sets
+    # PRODUCTION_RUNS_SCRIPT for production jobs only; jobs generated before it existed do not set it). First, before
+    # the Result block and its sacct call, which can be slow: after SLURM's SIGTERM at the walltime the SIGKILL follows
+    # soon, and the record needs nothing that sacct returns (only the exit code and the paths of the job's files).
+    if [[ -n "${PRODUCTION_RUNS_SCRIPT:-}" ]]; then
+        _run_log_record_production "$exit_code"
+    fi
+
     {
         echo ""
         echo "--- Result ---"
@@ -309,20 +318,15 @@ finalize_run_log() {
     # being copied.
     _run_log_update_copies refresh
 
-    # A production job records its outcome in quda-laph-run/production_runs.csv (slurm_job.sh.jinja sets
-    # PRODUCTION_RUNS_SCRIPT for production jobs only; jobs generated before it existed do not set it).
-    if [[ -n "${PRODUCTION_RUNS_SCRIPT:-}" ]]; then
-        _run_log_record_production "$exit_code"
-    fi
-
     echo "Run log      : $RUN_LOG_FILE"
 }
 
 # Usage: _run_log_record_production <exit code>
-# Called by finalize_run_log (the EXIT trap): append the job's outcome to quda-laph-run/production_runs.csv with
-# scripts/production_runs.py: success for exit code 0 (quda_laph and the HDF5 check ran through), failure with
-# a reason for anything else. PRODUCTION_RUNS_ARGS (set by the job script) names the job and its files; the run
-# log and its copy are added here. Best effort: a failure only warns (in the .out file), and never calls `exit`.
+# Called by finalize_run_log (the EXIT trap), before its Result block and sacct call: append the job's outcome to
+# quda-laph-run/production_runs.csv with scripts/production_runs.py: success for exit code 0 (quda_laph and the HDF5
+# check ran through), failure with a reason for anything else. PRODUCTION_RUNS_ARGS (set by the job script) names the
+# job and its files; the run log and its copy are added here. Best effort: a failure only warns (in the .out file),
+# and never calls `exit`.
 # A job killed with SIGKILL never gets here: `production_runs.py update` finds it with sacct.
 _run_log_record_production() {
     local exit_code=$1 outcome=failure reason

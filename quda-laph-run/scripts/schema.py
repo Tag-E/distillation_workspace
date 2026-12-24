@@ -55,8 +55,9 @@ def analysis_modules(cluster: dict) -> list:
     return list(cluster.get("analysis_modules", DEFAULT_ANALYSIS_MODULES))
 
 
-# The value run_details/example.yaml ships with for cluster.account (and mail_user). A copied
-# yaml that still has it was never filled in, so _validate_cluster_account() refuses it.
+# The value run_details/example.yaml ships with for cluster.account (and for mail_user). An account
+# that still has it was never filled in, so _validate_cluster_account() refuses it. mail_user is not
+# checked: a yaml that keeps CHANGE_ME there gets "#SBATCH --mail-user=CHANGE_ME".
 ACCOUNT_PLACEHOLDER = "CHANGE_ME"
 
 # Characters allowed in cluster.account. The value goes verbatim into `#SBATCH --account=...`

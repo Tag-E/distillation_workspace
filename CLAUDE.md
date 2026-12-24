@@ -12,6 +12,8 @@ quda_laph's distillation (LapH) workflow there. From one yaml file, the tools of
 - write every job's input XML and SLURM script, and submit the jobs;
 - keep a run log of each job;
 - check the HDF5 files quda_laph writes, at the end of each job, and record those of production runs;
+- merge the results of production runs into one HDF5 file per kind and config on project storage, and delete their
+  scratch copies on request;
 - plot a quick-look pion correlator.
 
 It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
@@ -44,10 +46,9 @@ It is written in bash, Python and Jinja templates. Licence: GPL-3.0-or-later.
 | --- | --- |
 | `common/lib.sh` | the helpers shared by the build scripts: fetch (`clone_ref`), copy (`copy_local_repo`), the guard against an earlier build (`guard_existing_build`), the build configuration log (`init_compile_log`, `run_logged`, …) |
 | `quda-build/`, `quda-laph-build/` | one package each: `build-*.sh`, `clean-*.sh`, and `aux_scripts/` with `config.sh` (directory layout), `setup_env.sh` (modules, compilers, CMake flags) and `versions.sh` (allow-listed remotes, branches, known-good commits) |
-| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `check_h5_files.py`, `analyze_perambulators.py`, `compare_jobs.py`, `clean_devel_data.py`, `production_runs.py`, `merge_production.py` and `cleanup_production.py`;
-  their modules in `scripts/` (those of `compare_jobs.py` in the package `scripts/comparison/`); the templates of every generated file in `jinja_templates/`; the example yamls `run_details/example.yaml` (everything in one yaml), `example_compute_eigvec.yaml` and `example_compute_genper.yaml` (the two jobs of production; `schema.EXAMPLE_YAMLS`, each with its `!` line in `.gitignore`) |
+| `quda-laph-run/` | the job tools `generate_jobs.py`, `run_jobs.py`, `check_h5_files.py`, `analyze_perambulators.py`, `compare_jobs.py`, `clean_devel_data.py`, `production_runs.py`, `merge_production.py` and `cleanup_production.py`; their modules in `scripts/` (those of `compare_jobs.py` in the package `scripts/comparison/`); the templates of every generated file in `jinja_templates/`; the example yamls `run_details/example.yaml` (everything in one yaml), `example_compute_eigvec.yaml` and `example_compute_genper.yaml` (the two jobs of production; `schema.EXAMPLE_YAMLS`, each with its `!` line in `.gitignore`) |
 | `wiki/` | the documentation: the pages of the GitHub wiki |
-| `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`; `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/`; `tests/quda_build/` and `tests/quda_laph_build/` for the options of the clean scripts (the build scripts themselves are not tested) |
+| `tests/` | the tests, laid out like the repository: `tests/test_wiki.py`; `tests/quda_laph_run/` (with fixtures and golden files) for `quda-laph-run/`; `tests/quda_build/` and `tests/quda_laph_build/` for the options of the clean scripts, `tests/common/` for `guard_existing_build` of `common/lib.sh` (the build scripts themselves are not tested) |
 | root | `run_checks.sh`, `setup_test_venv.sh`, `requirements-dev.txt`, `pytest.ini`, `ruff.toml`, `CITATION.cff`, and `.github/` (workflows, contributing guide, security policy, templates) |
 
 - `.gitignore` starts with `/*` and then lists what is tracked. A new top-level file or folder, or a new kind of
@@ -115,6 +116,7 @@ workspace re-implements these in bash and Python, from reading the C++:
 | the input: the tasks and tags of each job type, defaults and range checks, the Dirac-matrix indices (`DEFAULT_INSERTION_GAMMAS`), the momenta of the current, floats with 12 significant digits like quda_laph's `precision(12)` | `scripts/schema.py`, `jinja_templates/`, `scripts/render.py`, `scripts/h5_manifest.py` |
 | the log: the lines of quda_laph and QUDA that the comparison reads (the printed eigenvalues, `GCR: Convergence`, `TRLM`, the mean plaquettes, the task times, the tune-cache saves) | `scripts/comparison/logs.py` |
 | the output: the names of the HDF5 files (`LaphH5Layout::fileName`: `{tsrc}`/`{tsnk}` replaced or `_tsrc<t>` appended, `.h5` appended), which files each job writes, their data sets, shapes, attributes and layout versions (`LaphH5Layout::layoutVersion`), which jobs may share a file (one set of insertion times and Dirac matrices per generalized pair) | `scripts/path_policy.py`, `scripts/h5_manifest.py`, `scripts/h5_check.py`, `scripts/schema.py` |
+| the identity of a write: every write of a file replaces it whole (a temporary file renamed into place) with new attributes `written_at`, `slurm_job_id` and `complete` (`LaphH5Layout::writeCompleteness`, `writeCommonAttributes`), and allocates its data sets in full (a partial file has the size of a complete one); the merge and the cleanup compare these attributes with the record | `scripts/production_data.py` (`write_of`, `write_mismatch`), `scripts/merge.py`, `scripts/production_cleanup.py` |
 
 - A quda_laph change to any of these needs the matching change here. **The two sides are pushed together.**
 - A session in the quda_laph checkout leaves an untracked note `NOTE_quda_laph_<topic>.txt` at this root, saying

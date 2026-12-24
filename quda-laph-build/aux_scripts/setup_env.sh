@@ -59,10 +59,11 @@ if [[ -z "$GPUTOOLKIT_DIR" ]]; then
     exit 1
 fi
 
-# Host CBLAS, from the loaded FlexiBLAS module
-CBLAS_ROOT="${EBROOTFLEXIBLAS:-${EBROOTOPENBLAS:-}}"
+# Host CBLAS, from the loaded FlexiBLAS module only: CBLAS_LIB below is FlexiBLAS's own library, and the raw OpenBLAS
+# module is no substitute (see HOSTCBLAS above), so there is no fallback to EBROOTOPENBLAS.
+CBLAS_ROOT="${EBROOTFLEXIBLAS:-}"
 if [[ -z "$CBLAS_ROOT" ]]; then
-    echo "setup_env.sh: could not determine CBLAS root (EBROOTFLEXIBLAS/EBROOTOPENBLAS both unset); is the FlexiBLAS module loaded?" >&2
+    echo "setup_env.sh: could not determine CBLAS root (EBROOTFLEXIBLAS unset); is the FlexiBLAS module loaded?" >&2
     exit 1
 fi
 export CBLAS_LIB="$CBLAS_ROOT/lib/libflexiblas.so"

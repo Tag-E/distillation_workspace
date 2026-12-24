@@ -10,6 +10,14 @@ merged yet (merged_data.csv). Each becomes ONE data set of the merged file of it
     perambulators      /perambulators/tsrc<t>/perambulator_<flavour>           (T, Nev, Nev, 4, 4)
     gen_perambulators  /generalizedPerambulators/tsrc<ti>/tsnk<tf>/perambulator_<flavour>  (16, Nq, Nt, Nev, Nev, 4, 4)
 
+Before a file is copied, its own root attributes must still describe the write that production_data.csv records
+(written_at, slurm_job_id) and say that it is complete (production_data.write_mismatch()); a file written again since
+it was recorded, e.g. by a job of its config that is still running, is refused. The record alone is not enough:
+quda_laph allocates its data sets in full, so a file it writes again with records still missing (NaN) has the size of
+the complete one. A run is marked merged only once every HDF5 file of it is recorded and merged: a successful run
+whose files are on scratch without a row in production_data.csv (its check could not record them) is listed instead
+(MergeResult.unrecorded), with the command that records them.
+
 The axes are those of quda_laph's files (wiki/HDF5-files.md#the-files); each data set keeps the attributes of its
 scratch file (axes, conventions, times, ...) and, for a generalized perambulator, gets its insertion times, momenta
 and Dirac matrices as the attributes insertionTimes, momenta, gammaNames and gammaMatrices. A config without an
@@ -403,6 +411,16 @@ def _hash_and_copy(source, target, np) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def dataset_hash(dataset, np) -> str:
+    """Return sha256:<hex> of the numbers of the HDF5 data set `dataset`, read slab by slab (the content_hash).
+
+    The same hash as the copy computes, so a data set read back from project can be compared with its recorded hash:
+    the merge does it for a data set already there, the cleanup (cleanup_production.py, which hands this function to
+    scripts/production_cleanup.py) before it deletes the scratch copy.
+    """
+    return _hash_and_copy(dataset, None, np)
+
+
 def _slabs(shape: tuple, itemsize: int, np):
     """Yield index tuples that cover an array of `shape` in C order, each of at most SLAB_BYTES (or one element).
 
@@ -436,7 +454,7 @@ def copy_dataset(source, merged, path: str, overwrite: bool, np) -> Copied:
     if path in merged:
         existing = merged[path]
         if bool(existing.attrs.get("merge_complete", False)):
-            new_hash = _hash_and_copy(source, None, np)
+            new_hash = dataset_hash(source, np)
             old_hash = str(existing.attrs.get("content_hash", ""))
             if new_hash == old_hash:
                 return Copied("identical", new_hash)
@@ -468,6 +486,8 @@ class MergeResult:
     runs         the job ids of the runs marked "merged"
     files        the merged HDF5 files written to
     errors       (path, message) of the data sets refused (a conflict): the others are merged all the same
+    unrecorded   (job id, run, paths) of the successful runs NOT marked merged because HDF5 files of theirs are on
+                 scratch without a row in production_data.csv (_unrecorded_files()): record them, then merge again
     """
 
     rows: list = field(default_factory=list)
@@ -475,6 +495,7 @@ class MergeResult:
     runs: list = field(default_factory=list)
     files: list = field(default_factory=list)
     errors: list = field(default_factory=list)  # (scratch path, message) of the data sets that could not be merged
+    unrecorded: list = field(default_factory=list)  # (job id, run row, [paths]) of the runs with unrecorded files
 
 
 # The fields of /metaData that belong to a quark flavour (its action and inverter): one file holds every flavour of a
@@ -596,6 +617,34 @@ def _completed_times(merged, kind: str) -> dict:
     return {flavour: sorted(times) for flavour, times in found.items()}
 
 
+def _stale_message(source: Source, why: str) -> str:
+    """The message of the refusal of a scratch file that is not the complete write production_data.csv records.
+
+    `why` is production_data.write_mismatch()'s reason. The usual causes: a job of the config is still writing the
+    file (merge again once it has ended), or a later job wrote it and its check could not record it (record it), or
+    the file is incomplete (rerun the job: quda_laph completes it).
+    """
+    return (f"{why}: not the complete write that production_data.csv records. If a job of config {source.cfg} is "
+            "still running, merge again once it has ended; else rerun the job if the file is incomplete, or record "
+            "the file with `fyn run check_h5_files.py record --manifest <manifest of the job that wrote it>` - see "
+            "wiki/Merging-production-data.md#conflicts")  # fmt: skip
+
+
+def check_source(source: Source, h5py) -> str:
+    """Return "" if the scratch file of `source` is still the complete write that production_data.csv records, else
+    why not: the check merge_source() makes before it copies, for merge_production.py --dry-run.
+
+    Only the root attributes are read (the file is opened read-only); a file that cannot be opened (e.g. one that a
+    running job holds open for writing, with HDF5's file locking) cannot be merged either.
+    """
+    try:
+        with h5py.File(source.path, "r") as scratch:
+            stale = production_data.write_mismatch(scratch.attrs, source.written_at, source.slurm_job_id)
+    except OSError as err:
+        return f"cannot be read ({err})"
+    return _stale_message(source, stale) if stale else ""
+
+
 def merge_source(source: Source, project: Path, h5py, np, *, overwrite: bool, environment: dict,
                  now: datetime) -> tuple:  # fmt: skip
     """Merge one Source into its merged file under project home `project`; return (Copied, merged file, data set,
@@ -611,6 +660,12 @@ def merge_source(source: Source, project: Path, h5py, np, *, overwrite: bool, en
     with FileLock(target), h5py.File(source.path, "r") as scratch, h5py.File(target, "a") as merged:
         if source.dataset_name not in scratch:
             raise MergeError(f"{source.path} has no data set /{source.dataset_name}")
+        # The file must still be the write that production_data.csv records, complete (see the module docstring).
+        # The attributes are read from the file opened above, so they describe the very numbers copied below: quda_laph
+        # replaces a file by renaming a new one into place, and an open file keeps reading the old one.
+        stale = production_data.write_mismatch(scratch.attrs, source.written_at, source.slurm_job_id)
+        if stale:
+            raise MergeError(_stale_message(source, stale))
         data = scratch[source.dataset_name]
         if source.kind == "gen_perambulators" and "momentum_phase_convention" in scratch.attrs:
             meta["momentumConvention"] = str(scratch.attrs["momentum_phase_convention"])
@@ -712,12 +767,65 @@ def _run_outputs_merged(run: dict, data_rows: dict, done: set, include_eigenvect
     for path in filter(None, run.get("h5_files", "").split(production_runs.H5_SEPARATOR)):
         row = data_rows.get(path)
         if row is None or row["kind"] not in merge_layout.MERGED_KINDS:
-            continue  # absent (an optional file), or a kind that is not merged (the smeared gauge field)
+            # Not recorded: an optional file the job did not write (merge() first sets aside the runs whose files
+            # are on scratch without a record, _unrecorded_files()), or a kind that is not merged (the smeared
+            # gauge field).
+            continue
         if row["kind"] == "eigenvectors" and not include_eigenvectors:
             continue
         if (path, row["written_at"], row["slurm_job_id"], row["kind"]) not in done:
             return False
     return True
+
+
+def _manifest_kinds(manifest: str) -> dict:
+    """Return {path: kind} of the units of the job's manifest (scripts/h5_manifest.py), {} if it cannot be read."""
+    try:
+        data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+        return {str(unit["output"]): str(unit["kind"]) for unit in data.get("units", [])}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+
+def _unrecorded_files(run: dict, data_rows: dict, include_eigenvectors: bool = True) -> list:
+    """Return the HDF5 files of the successful run `run` that are on scratch but have no row in production_data.csv.
+
+    `data_rows` is production_data.last_rows() of the record. A file the job did not write (an optional one) is not
+    on scratch and does not count; neither does one of a kind that is not merged (the smeared gauge field), nor the
+    eigenvectors without include_eigenvectors. The kind comes from the run's manifest; a file whose kind cannot be
+    told (the manifest is gone) counts, so that such a run is not marked merged by mistake. Such files exist when the
+    check at the end of the job could not write the record (e.g. production_data.csv locked, or of another format):
+    the job still succeeds, and `check_h5_files.py record --manifest <manifest>` records them later.
+    """
+    kinds = _manifest_kinds(run.get("h5_manifest", "")) if run.get("h5_manifest") else {}
+    unrecorded = []
+    for path in filter(None, run.get("h5_files", "").split(production_runs.H5_SEPARATOR)):
+        if path in data_rows or not os.path.isfile(path):
+            continue
+        kind = kinds.get(path)
+        if kind is not None and kind not in merge_layout.MERGED_KINDS:
+            continue  # the smeared gauge field: not merged
+        if kind == "eigenvectors" and not include_eigenvectors:
+            continue
+        unrecorded.append(path)
+    return unrecorded
+
+
+def _copy_atomically(source: str, target: Path) -> None:
+    """Copy the file `source` to `target` under a temporary name next to it, then rename it to `target`.
+
+    shutil.copy2 copies the content and the times of the file. os.replace() renames within one folder, which is
+    atomic: `target` either does not exist or is the whole copy. A copy cut short (Ctrl-C, a full project quota) would
+    otherwise leave a partial file under the target's name, which the next merge would keep (it would copy the job
+    file beside it as <name>_jobid<id>). The temporary file is removed if the copy fails.
+    """
+    partial = target.with_name(f".{target.name}.tmp-{os.getpid()}")
+    try:
+        shutil.copy2(source, partial)
+        os.replace(partial, target)
+    finally:
+        if partial.exists():
+            partial.unlink()
 
 
 def copy_job_files(run: dict, project: Path) -> list:
@@ -743,7 +851,7 @@ def copy_job_files(run: dict, project: Path) -> list:
                 raise MergeError(f"{target} exists with other content than {source}; move it aside first")
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)  # copy2: the times of the file too
+            _copy_atomically(source, target)
         rows.append({"kind": file_type, "ensemble": run["ensemble"], "cfg": run["cfg"], "project_file": str(target),
                      "dataset": "", "content_hash": content_hash, "source_path": source, "source_written_at": "",
                      "source_slurm_job_id": run["slurm_job_id"], "size_bytes": os.path.getsize(source)})  # fmt: skip
@@ -760,7 +868,12 @@ def merge(run_package_dir, project_for: Callable, h5py, np, *, include_eigenvect
     config (and when the merge stops, also on an error): each write reads the whole record, so one per data set would
     make a large merge slow. A data set copied but not recorded (the merge was killed) is found identical by the next
     merge, and recorded then.
+
+    `now` is for the tests: the time of every record and of the merged files. Without it (None, as in
+    merge_production.py), each row of the three records gets the time it is written (a merge can last hours), and the
+    times stored in the merged files (readTime of /provenance/upstreamJson, the history) the start of the merge.
     """
+    record_time = now  # None: each record write takes the current time (merged_data.append() and the others)
     now = now or datetime.now()
     run_package_dir = Path(run_package_dir)
     plan = collect(run_package_dir, include_eigenvectors, ensemble, cfg)
@@ -774,9 +887,9 @@ def merge(run_package_dir, project_for: Callable, h5py, np, *, include_eigenvect
     def flush() -> None:
         """Write the pending records: merged_data.csv first (the proof of the merge), then production_data.csv."""
         if pending_rows:
-            merged_data.append(merged_log, pending_rows, now=now)
+            merged_data.append(merged_log, pending_rows, now=record_time)
         if pending_paths:
-            production_data.append_status(data_log, pending_paths, production_data.STATUS_MERGED, now=now)
+            production_data.append_status(data_log, pending_paths, production_data.STATUS_MERGED, now=record_time)
         pending_rows.clear()
         pending_paths.clear()
 
@@ -793,16 +906,26 @@ def merge(run_package_dir, project_for: Callable, h5py, np, *, include_eigenvect
             continue
         if (ensemble and run["ensemble"] != ensemble) or (cfg is not None and run["cfg"] != str(cfg)):
             continue
+        # HDF5 files of the run on scratch without a record were never merged: the run is not, until they are recorded.
+        unrecorded = _unrecorded_files(run, data_rows, include_eigenvectors)
+        if unrecorded:
+            manifest = run.get("h5_manifest") or "<the manifest of the job>"
+            say(f"  NOT MARKED MERGED: run {run['job_name']} (job id {job_id}): {len(unrecorded)} HDF5 file(s) on "
+                f"scratch are not in production_data.csv (e.g. {unrecorded[0]}); record them with `fyn run "
+                f"check_h5_files.py record --manifest {manifest}`, then merge again")  # fmt: skip
+            result.unrecorded.append((job_id, run, unrecorded))
+            continue
         if not _run_outputs_merged(run, data_rows, done, include_eigenvectors):
             continue
         h5_files = [p for p in run.get("h5_files", "").split(production_runs.H5_SEPARATOR) if p]
         if not h5_files:
             continue  # no HDF5 file recorded: its project home folder cannot be told
         rows = copy_job_files(run, Path(project_for(h5_files[0])))
-        merged_data.append(merged_log, rows, now=now)
+        merged_data.append(merged_log, rows, now=record_time)
         result.rows.extend(rows)
         production_runs.mark(runs_log, production_runs.STATUS_MERGED, job_id,
-                             {"reason": f"results and job files on project ({len(rows)} job files)"}, now=now)  # fmt: skip
+                             {"reason": f"results and job files on project ({len(rows)} job files)"},
+                             now=record_time)  # fmt: skip
         say(f"  merged    run {run['job_name']} (job id {job_id}): {len(rows)} job file(s) copied")
         result.runs.append(job_id)
     return result

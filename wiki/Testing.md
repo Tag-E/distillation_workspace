@@ -16,6 +16,7 @@ The tests are plain Python `unittest`:
 | --- | --- |
 | `tests/quda_laph_run/` | `quda-laph-run/`: the generated files, the yaml validation, the rules about paths, the run logs, the probes of the quda_laph build and the HDF5 check |
 | `tests/quda_build/`, `tests/quda_laph_build/` | the options of the clean scripts `clean-quda.sh` and `clean-quda-laph.sh` |
+| `tests/common/` | `guard_existing_build` of `common/lib.sh`: the question before a build cleans up an earlier one |
 | `tests/test_wiki.py` | these documentation pages, and the references to them in the code |
 
 A package's tests are in a sub-folder of `tests/` named like the package, with `_` in place of `-`, since Python
@@ -381,6 +382,12 @@ of what would be removed. The scripts delete the build folders, so a test never 
 the script alone into a temporary folder and runs the copy, with no answer on its input. With no
 `aux_scripts/config.sh` next to the copy, a script that got past its options would stop there, so nothing outside
 the temporary folder can be touched. They need only bash. The clean-up itself needs the cluster and is not tested.
+
+`tests/common/test_lib.py` tests `guard_existing_build` of `common/lib.sh`, which a build script calls before it
+builds over an earlier build. It sources `lib.sh` into bash with `set -euo pipefail`, as the build scripts do, and
+gives it a fake clean script that only writes down its arguments: "y" runs the clean script with `--yes`; the end of
+the input counts as "no" (the build stops with "Aborting." and exit status 1, not silently); and its variables stay
+local to the function.
 
 ## Linters
 

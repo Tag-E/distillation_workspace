@@ -1,11 +1,15 @@
 """Tests of the merge onto project storage and of the cleanup of scratch.
 
 Covered: scripts/merge_layout.py (paths), scripts/merge.py (merge_production.py), scripts/production_cleanup.py
-(cleanup_production.py), and the new statuses of production_data.csv and production_runs.csv. The scratch files are
+(cleanup_production.py), and the new statuses of production_data.csv and production_runs.csv. Among them: a scratch
+file written again after its record is refused by the merge and kept by the cleanup (production_data.write_mismatch()),
+a damaged number on project keeps the scratch file (the numbers are read back), a run whose files were never recorded
+is not marked merged, and an interrupted copy of a job file leaves nothing behind. The scratch files are
 the small fake quda_laph files of test_h5_check.write_unit() (X = Y = Z = 2, T = 4, Nev = 2), filled with numbers,
 recorded as a production job would record them. The tests of the merge need numpy and h5py.
 """
 
+import functools
 import hashlib
 import io
 import json
@@ -97,12 +101,16 @@ class MergeTestCase(unittest.TestCase):
         self.runs_log = production_runs.log_path(self.package)
         self.merged_log = merged_data.log_path(self.package)
 
-    def write(self, units=None, job_id="777", missing=0, seed=1):
-        """Write the scratch files of `units` with numbers, and record them as the check of job `job_id` does."""
+    def write(self, units=None, job_id="777", missing=0, seed=1, record=True, **overrides):
+        """Write the scratch files of `units` with numbers, and record them as the check of job `job_id` does.
+
+        record False leaves the record out (a check that could not write it, or a job still running); `overrides`
+        replace root attributes of the files (write_unit()), e.g. written_at.
+        """
         rng = np.random.default_rng(seed)
         items = []
         for unit in units if units is not None else self.units:
-            path = write_unit(unit, self.manifest, missing=missing, job_id=job_id)
+            path = write_unit(unit, self.manifest, missing=missing, job_id=job_id, **overrides)
             name = merge.DATASET_NAME[unit["kind"]]
             with h5py.File(path, "a") as handle:
                 data = handle[name]
@@ -114,11 +122,13 @@ class MergeTestCase(unittest.TestCase):
                     handle.create_dataset("momenta", data=np.zeros((7, 3), dtype=np.int64))
                     handle.attrs["momentum_phase_convention"] = "exp(-i q x)"
             items.append((str(path), unit["kind"], name))
-        production_data.record(self.data_log, items, h5py, written=[item[0] for item in items], now=NOW)
+        if record:
+            production_data.record(self.data_log, items, h5py, written=[item[0] for item in items], now=NOW)
         return [item[0] for item in items]
 
-    def run_success(self, job_id="777", status="success", h5_files=()):
-        """Record a production run with its input XML and quda_laph log."""
+    def run_success(self, job_id="777", status="success", h5_files=(), manifest=None):
+        """Record a production run with its input XML and quda_laph log (and its manifest, which then gives its
+        h5_files, as for a real job)."""
         jobs = self.home / "input_xml"
         jobs.mkdir(parents=True, exist_ok=True)
         xml = jobs / f"cfg7_job{job_id}_input_xml.xml"
@@ -128,6 +138,8 @@ class MergeTestCase(unittest.TestCase):
         values = {"job_name": "gen_perams_cfg0007", "ensemble": "E1", "cfg": "7", "job_folder": f"f{job_id}",
                   "input_xml": str(xml), "quda_laph_log": str(log),
                   "h5_files": production_runs.H5_SEPARATOR.join(h5_files)}  # fmt: skip
+        if manifest is not None:
+            values["h5_manifest"] = str(manifest)
         production_runs.mark(self.runs_log, "submitted", job_id, values, now=NOW)
         production_runs.mark(self.runs_log, status, job_id, now=NOW)
 
@@ -298,13 +310,79 @@ class MergeTest(MergeTestCase):
             dst["/y"].attrs["merge_complete"] = True
             self.assertEqual(merge.copy_dataset(source, dst, "/y", overwrite=False, np=np).status, "identical")
 
+    def test_a_file_written_again_after_its_record_is_refused(self):
+        # Perambulator tsrc0 is recorded complete, then written again by job 778 (e.g. a rerun after the file was
+        # lost, still running), which has not recorded it: records missing (NaN), but the size of a complete file.
+        # The record still says complete; the file's own attributes say otherwise, and the merge must not copy it.
+        paths = self.write()
+        self.run_success(h5_files=paths)
+        self.write([self.units[2]], job_id="778", missing=1, record=False, written_at="2026-12-18T09:00:00")
+        # The dry run's check (merge_production.py --dry-run) refuses that file, and only that one.
+        for source in merge.collect(self.package).sources:
+            why = merge.check_source(source, h5py)
+            if source.path == paths[2]:
+                self.assertIn("written again since it was recorded", why)
+            else:
+                self.assertEqual(why, "", source.path)
+        result = self.merge()
+        self.assertEqual([path for path, _ in result.errors], [paths[2]])
+        self.assertIn("written again since it was recorded", result.errors[0][1])
+        self.assertIn("check_h5_files.py record", result.errors[0][1])
+        with h5py.File(self.merged("perambulators"), "r") as merged:
+            self.assertNotIn("/perambulators/tsrc0/perambulator_ud", merged)
+            self.assertIn("/perambulators/tsrc3/perambulator_ud", merged)  # the other files are merged
+        rows = production_data.last_rows(self.data_log.read_text())
+        self.assertNotEqual(rows[paths[2]]["status"], "merged")
+        self.assertEqual(rows[paths[3]]["status"], "merged")
+        self.assertEqual(result.runs, [])  # not every result of the run is on project
+
+    def test_a_run_whose_files_were_not_recorded_is_not_marked_merged(self):
+        # The check at the end of job 777 could not write production_data.csv (e.g. it stayed locked): the job
+        # succeeded, its files are on scratch, but none has a row. Nothing of it can be merged, so the run must not
+        # be marked merged (which tells that its scratch copies may go); it is listed with what to do.
+        paths = self.write(record=False)
+        manifest = self.tmp / "manifest.json"
+        manifest.write_text(json.dumps(self.manifest))
+        self.run_success(manifest=manifest)
+        result = self.merge()
+        self.assertEqual(result.runs, [])
+        self.assertEqual([job_id for job_id, _, _ in result.unrecorded], ["777"])
+        # The smeared gauge field of the manifest is not on scratch (and would not count: it is not merged).
+        self.assertEqual(sorted(result.unrecorded[0][2]), sorted(paths))
+        self.assertEqual(production_runs.latest(production_runs.read_log(self.runs_log))["777"]["status"], "success")
+        # Once recorded (as `check_h5_files.py record` does), the files are merged, and the run with them. A smeared
+        # gauge field on scratch without a record does not hold the run back: that kind is not merged.
+        gauge = next(unit for unit in self.manifest["units"] if unit["kind"] == "smeared_gauge_field")
+        self.write([gauge], record=False)
+        self.write()
+        result = self.merge()
+        self.assertEqual((result.runs, result.unrecorded), (["777"], []))
+
+    def test_an_interrupted_copy_of_a_job_file_leaves_nothing_behind(self):
+        paths = self.write()
+        self.run_success(h5_files=paths)
+
+        def cut_short(source, target):
+            """A copy that stops after 10 bytes, as on a full project quota."""
+            Path(target).write_bytes(Path(source).read_bytes()[:10])
+            raise OSError("Disk quota exceeded")
+
+        with mock.patch.object(merge.shutil, "copy2", side_effect=cut_short), self.assertRaises(OSError):
+            self.merge()
+        job_files = [path for path in self.project.rglob("*") if path.is_file() and "h5_data" not in path.parts]
+        self.assertEqual(job_files, [])  # neither a cut-off file under the target's name nor the temporary one
+        self.assertEqual(self.merge().runs, ["777"])
+        copied = next(self.project.rglob("cfg7_job777_input_xml.xml"))
+        self.assertEqual(copied.read_text(), INPUT_XML)
+
 
 class CleanupTest(MergeTestCase):
     def cleanup(self, **options):
-        """production_cleanup.cleanup() quietly."""
+        """production_cleanup.cleanup() quietly, with the hash function cleanup_production.py hands in."""
         with redirect_stdout(io.StringIO()):
             options.setdefault("sacct", None)
-            return production_cleanup.cleanup(self.package, h5py, now=NOW, **options)
+            hash_dataset = functools.partial(merge.dataset_hash, np=np)
+            return production_cleanup.cleanup(self.package, h5py, hash_dataset, now=NOW, **options)
 
     def test_merged_copies_are_deleted(self):
         paths = self.write()
@@ -357,6 +435,60 @@ class CleanupTest(MergeTestCase):
         result = self.cleanup()
         self.assertEqual(result.deleted, [])
         self.assertTrue(all(Path(path).exists() for path in paths))
+
+    def test_a_file_written_again_after_the_merge_is_kept(self):
+        # After the merge, job 778 writes perambulator tsrc3 again with other numbers, and has not recorded it yet.
+        # quda_laph allocates its data sets in full, so the size is the recorded one: only the attributes tell.
+        paths = self.write()
+        self.run_success(h5_files=paths)
+        self.merge()
+        self.write([self.units[3]], job_id="778", seed=2, record=False, written_at="2026-12-18T09:00:00")
+        recorded = production_data.last_rows(self.data_log.read_text())[paths[3]]
+        self.assertEqual(str(Path(paths[3]).stat().st_size), recorded["size_bytes"])
+        result = self.cleanup()
+        self.assertTrue(Path(paths[3]).exists())
+        self.assertIn("written again since it was recorded", dict(result.kept)[paths[3]])
+        self.assertFalse(Path(paths[2]).exists())  # tsrc0 is unchanged: deleted
+
+    def test_a_damaged_number_on_project_keeps_the_scratch_file(self):
+        paths = self.write()
+        self.run_success(h5_files=paths)
+        self.merge()
+        # One number of the merged tsrc0 changes on project; its attributes (merge_complete, content_hash) stay.
+        with h5py.File(self.merged("perambulators"), "a") as merged:
+            merged["/perambulators/tsrc0/perambulator_ud"][0, 0, 0, 0, 0] += 1.0
+        self.assertIn(paths[2], self.cleanup(dry_run=True).deleted)  # a dry run does not read the numbers back
+        result = self.cleanup()
+        self.assertTrue(Path(paths[2]).exists())
+        self.assertIn("holds other numbers than were merged", dict(result.kept)[paths[2]])
+        self.assertFalse(Path(paths[3]).exists())  # tsrc3: its copy reads back with the recorded hash
+
+
+class WriteMismatchTest(unittest.TestCase):
+    """production_data.write_mismatch(): is a file (its root attributes) still the complete write of its record?"""
+
+    ATTRS = {"written_at": "2026-12-17T10:00:00", "slurm_job_id": "777", "complete": True, "n_missing_records": 0}
+
+    def test_the_same_complete_write(self):
+        self.assertEqual(production_data.write_mismatch(self.ATTRS, "2026-12-17T10:00:00", "777"), "")
+        # h5py may return bytes for strings; files of the earlier conversion have converted_at.
+        converted = {"converted_at": b"2026-10-01T00:00:00", "slurm_job_id": b"5", "complete": True}
+        self.assertEqual(production_data.write_mismatch(converted, "2026-10-01T00:00:00", "5"), "")
+
+    def test_another_write(self):
+        for written_at, job_id in (("2026-12-16T10:00:00", "777"), ("2026-12-17T10:00:00", "778")):
+            with self.subTest(written_at=written_at, job_id=job_id):
+                why = production_data.write_mismatch(self.ATTRS, written_at, job_id)
+                self.assertIn("written again since it was recorded (on disk: written_at 2026-12-17T10:00:00, job 777",
+                              why)  # fmt: skip
+
+    def test_an_incomplete_file(self):
+        partial = dict(self.ATTRS, complete=False, n_missing_records=3)
+        self.assertIn("incomplete on disk (3 record(s) missing",
+                      production_data.write_mismatch(partial, "2026-12-17T10:00:00", "777"))  # fmt: skip
+        unknown = {key: value for key, value in self.ATTRS.items() if key != "complete"}  # no attribute complete
+        why = production_data.write_mismatch(unknown, "2026-12-17T10:00:00", "777")
+        self.assertIn("attribute complete absent", why)
 
 
 if __name__ == "__main__":

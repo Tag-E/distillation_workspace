@@ -535,7 +535,8 @@ def render_run_log_info(
     ]
     if job["slurm"].get("gpu_monitor", False):
         job_rows.append(("GPU usage (gpu_monitor)", f"{run_dir}/gpu_usage_<jobid>.csv"))
-    # The HDF5 check after quda_laph (perams and gen_perams jobs): its work directory, which holds the manifest.
+    # The HDF5 check after quda_laph (every job type, path_policy.H5_CHECKED_JOB_TYPES): its work directory, which
+    # holds the manifest.
     if job["type"] in path_policy.H5_CHECKED_JOB_TYPES:
         job_rows.append(("H5 check (work dir)", str(h5_work_dir(run_dir, job_folder))))
 

@@ -179,8 +179,9 @@ the trap records whatever exit status the script ends with.
 When a job reaches its time limit or is cancelled, SLURM sends it `SIGTERM`, and a `SIGKILL` some time later. A
 `TERM` trap turns the `SIGTERM` into a normal exit with status 143, so the `EXIT` trap still runs and writes the
 result section. This is best effort: if the time before the `SIGKILL` is too short for the `sacct` call, the result
-section can be partial or missing. A `SIGKILL` alone (e.g. from the out-of-memory killer) cannot be trapped at all,
-which is the same limitation as for the [build logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs#failed-and-killed-builds).
+section can be partial or missing. A production job records its outcome in `production_runs.csv` first, before the
+`sacct` call, so that the record does not depend on it. A `SIGKILL` alone (e.g. from the out-of-memory killer) cannot
+be trapped at all, which is the same limitation as for the [build logs](https://github.com/Tag-E/distillation_workspace/wiki/Build-configuration-logs#failed-and-killed-builds).
 
 ## Reading the `sacct` section
 

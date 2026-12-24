@@ -11,7 +11,7 @@ storage**, with metadata and provenance. `cleanup_production.py` deletes the scr
 
    ```bash
    cd quda-laph-run
-   fyn run merge_production.py --dry-run      # what would be merged, and what is left out (and why)
+   fyn run merge_production.py --dry-run      # what would be merged, refused, and left out (and why)
    fyn run merge_production.py                # merge everything not merged yet
    ```
 
@@ -33,6 +33,21 @@ a restart: quda_laph rewrites a file only if it changed, so a file that a killed
 id after the successful rerun; the input XML and log of the successful run then describe it. Incomplete files (a
 killed job: rerun it, and quda_laph completes them) and files no successful run checked are left out; `--dry-run`
 lists them with the reason.
+
+The record alone is not trusted: before a file is copied, its own attributes `written_at` and `slurm_job_id` must
+still be those of its row, and its attribute `complete` true. quda_laph writes every file anew, with these
+attributes, and allocates its data sets in full, so a file written again after its record (e.g. by a job of the config
+that is still running) has the same size but may hold missing records (NaN). Such a file is refused (see
+[Conflicts](#conflicts)); `--dry-run` reads the attributes too, and lists it as `would refuse`.
+
+A run is marked `merged` only once every HDF5 file of it is recorded and merged. A successful run whose files are on
+scratch without a row in `production_data.csv` (the check at its end could not write the record, e.g. the file stayed
+locked) is listed as `NOT MARKED MERGED`, with the command that records them; the exit status is then 1:
+
+```bash
+fyn run check_h5_files.py record --manifest <manifest>   # the h5_manifest of the run in production_runs.csv
+fyn run merge_production.py
+```
 
 ## Where the merged data goes
 
@@ -121,6 +136,10 @@ The JSON fields are string data sets (no size limit), read e.g. with `json.loads
 
 ## Conflicts
 
+- A scratch file that is no longer the complete write its row of `production_data.csv` records (its attributes
+  `written_at` or `slurm_job_id` differ, or `complete` is false) is refused. If a job of its config is still running,
+  merge again once it has ended. Otherwise rerun the job if the file is incomplete (quda_laph completes it), or record
+  the file with `check_h5_files.py record --manifest <manifest of the job that wrote it>`, then merge.
 - A data set that is on project already with the same `content_hash` is left as it is.
 - One with **other numbers** (e.g. a rerun after the merge) is refused: `merge_production.py --overwrite` replaces it,
   and the history records both hashes.
@@ -128,8 +147,8 @@ The JSON fields are string data sets (no size limit), read e.g. with `json.loads
   existing file.
 - A refused data set does not stop the merge: the others are merged, and `merge_production.py` exits with status 1.
 - The data sets are appended to the merged file in place. A merge killed while writing (e.g. a full project quota) can
-  leave the file damaged; the cleanup verifies every data set on project before it deletes its scratch copy, so the
-  scratch data of a damaged file is kept.
+  leave the file damaged; the cleanup reads every data set on project back and hashes it again before it deletes its
+  scratch copy, so the scratch data of a damaged file is kept.
 - Each merged file is written under an exclusive lock (`<file>.lock` next to it), so that two merges never write the
   same file at once.
 
@@ -145,9 +164,11 @@ The JSON fields are string data sets (no size limit), read e.g. with `json.loads
 
 `cleanup_production.py` deletes the scratch copies of what is merged, and nothing else:
 
-- an HDF5 file only if `merged_data.csv` records the merge of its current write, its size is unchanged, and its copy
-  on project is verified: every data set merged from it exists, is complete (`merge_complete`) and holds the recorded
-  `content_hash`;
+- an HDF5 file only if `merged_data.csv` records the merge of its current write, the file is still that write (its
+  size, and its attributes `written_at` and `slurm_job_id`, are the recorded ones, and it is complete: the size alone
+  does not tell, since quda_laph allocates its data sets in full), and its copy on project is verified: every data set
+  merged from it exists, is complete (`merge_complete`), has the recorded `content_hash`, and its numbers, read back
+  and hashed again, still give that hash (not checked in a dry run, which does not read the numbers back);
 - **the eigenvector files only with `--delete-eigenvectors`**: job 2 (`gen_perams`, `run_smearing: false`) reads them
   from scratch, also when it runs again after a failure, and eigenvectors computed again would not be the same
   numbers (their phases), so they would conflict with the merged ones. Use it once every job of their configs has run;
@@ -157,8 +178,13 @@ The JSON fields are string data sets (no size limit), read e.g. with `json.loads
 - the job files of a `merged` run only if their copy on project is recorded and has the recorded hash, and not while
   another run names them. A run is marked `cleaned` once none of its files had to be kept.
 
-`--dry-run` lists what would be deleted, `--verbose` also what is kept and why. The cleanup needs h5py (to verify
-the copies on project); `fyn run` installs it.
+`--dry-run` lists what would be deleted, `--verbose` also what is kept and why. The cleanup needs numpy and h5py (to
+verify the copies on project); `fyn run` installs them.
+
+A data set whose numbers on project differ from those merged (`--verbose` lists its scratch file as kept: `… holds
+other numbers than were merged …`) is a damaged copy on project. Its scratch file is kept: it is then the only good
+copy. No tool rewrites such a data set yet: copy the scratch data set into it again by hand (with h5py), and check
+its hash with `dataset_hash()` of `scripts/merge.py`, before the next cleanup.
 
 ## Size
 
@@ -172,3 +198,6 @@ generalized perambulator data set holds 16·N_q·N_t·Nev²·16 complex numbers 
 more than the eigenvectors: see [Memory](https://github.com/Tag-E/distillation_workspace/wiki/HDF5-files#memory) for
 its size, and check the project quota for those too. The merge copies every data set in slabs of at most 256 MB, so
 its memory use stays small whatever their size.
+
+The cleanup reads back every data set it is about to free on scratch, to hash it again: one read of that much data
+from project storage (e.g. about 13 s for a 13 GB eigenvector file at 1 GB/s).

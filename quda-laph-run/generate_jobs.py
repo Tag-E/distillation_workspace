@@ -73,9 +73,9 @@ wiki/Build-variant-detection.md#the-exponential-clover-probe.
 quda_laph writes the HDF5 files where the yaml says: the smeared gauge
 field, the eigenvectors, the eigenvalues, one perambulator file per source time and one generalized-perambulator file
 per (source, sink) pair, named after the stubs of the yaml (scripts/path_policy.py:h5_file_name()). The SLURM script
-of every perams and gen_perams job ends by checking those files (that each exists, has the expected layout, and is
-complete). Which files each job writes - its manifest - is decided here (scripts/h5_manifest.py) and written into the
-script; the script prints how much HDF5 data the batch will write, and warns when two jobs would write the same
+of every job (eigvecs, perams and gen_perams) ends by checking those files (that each exists, has the expected layout,
+and is complete). Which files each job writes - its manifest - is decided here (scripts/h5_manifest.py) and written
+into the script; the script prints how much HDF5 data the batch will write, and warns when two jobs would write the same
 (generalized) perambulator file - see wiki/HDF5-files.md. The manifest of a production job also names quda-laph-run/
 production_data.csv, where the check records every HDF5 file of the job once all of them are in order
 (scripts/production_data.py, wiki/HDF5-files.md#the-record-of-production-files). The yaml keys of the earlier HDF5
@@ -515,7 +515,7 @@ def main():
     print(f"Testing mode: {'on' if testing else 'off'}")
     if testing:
         warn_testing_mode()
-    # Whether some job's HDF5 files are checked at its end (perams and gen_perams jobs).
+    # Whether some job's HDF5 files are checked at its end (every job type: path_policy.H5_CHECKED_JOB_TYPES).
     checking = any(job["type"] in path_policy.H5_CHECKED_JOB_TYPES for job in config["jobs"])
     if any(path_policy.runs_smearing(job) for job in config["jobs"]):
         print("LapH eigenvalues: saved by the SMEAR_QUARK_FIELD task (<LaphEigenvaluesFileName>)")

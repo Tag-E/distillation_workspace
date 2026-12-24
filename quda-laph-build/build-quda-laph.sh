@@ -166,7 +166,9 @@ fi
 
 if [[ ! -d "$QUDA_INSTALL_DIR" ]]; then
     echo "QUDA install not found at $QUDA_INSTALL_DIR"
-    read -rp "Build QUDA now via $QUDA_BASE_DIR/build-quda.sh? [y/N] " reply
+    # At the end of the input (stdin closed or /dev/null) read fails: the answer is then empty, i.e. "no",
+    # and the script says why it stops instead of ending without a word under set -e.
+    read -rp "Build QUDA now via $QUDA_BASE_DIR/build-quda.sh? [y/N] " reply || reply=""
     if [[ "$reply" =~ ^[Yy]$ ]]; then
         "$QUDA_BASE_DIR/build-quda.sh"
         if [[ ! -d "$QUDA_INSTALL_DIR" ]]; then

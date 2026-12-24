@@ -147,8 +147,10 @@ distillation_workspace/
 │   │                          # quda_laph build detection (repo_paths.py), the HDF5 files of each job
 │   │                          # and their check (h5_manifest.py, h5_check.py), run-log helpers, the
 │   │                          # record of development runs (devel_data.py) and of production files
-│   │                          # (production_data.py) and runs (production_runs.py); comparison/: the
-│   │                          # package of compare_jobs.py
+│   │                          # (production_data.py) and runs (production_runs.py), the merge onto
+│   │                          # project (merge.py, merge_layout.py, merged_data.py) and the cleanup of
+│   │                          # scratch (production_cleanup.py); comparison/: the package of
+│   │                          # compare_jobs.py
 │   ├── jinja_templates/       # the layout of every generated file (see wiki/Templates.md)
 │   │   ├── input_file.xml.jinja
 │   │   ├── input_file_xml_imports/   # the XML's building blocks: shared blocks + one file per task
@@ -175,6 +177,7 @@ distillation_workspace/
 │   # development only (tests and checks, never needed on the cluster; see wiki/Testing.md):
 ├── tests/                     # the tests, laid out like the repository
 │   ├── test_wiki.py           # checks of the wiki pages: links, sections, sidebar, paths, options, formulas
+│   ├── common/                # the tests of common/: guard_existing_build of lib.sh
 │   ├── quda_build/            # the tests of quda-build/: the options of clean-quda.sh
 │   ├── quda_laph_build/       # the tests of quda-laph-build/: the options of clean-quda-laph.sh
 │   └── quda_laph_run/         # the tests of quda-laph-run/: fixture yamls + golden outputs of every
@@ -191,7 +194,8 @@ distillation_workspace/
                                # security policy, the contributing guide, the issue and pull-request templates
 ```
 
-Only the scripts, the templates, `run_details/example.yaml`, the documentation and the development tools (the
+Only the scripts, the templates, the three example yamls of `run_details/` (`example.yaml`,
+`example_compute_eigvec.yaml` and `example_compute_genper.yaml`), the documentation and the development tools (the
 tests, `setup_test_venv.sh`, `run_checks.sh` and their three settings files), plus `.github/`, `CITATION.cff`
 and `CLAUDE.md`, are version-controlled (`.gitignore` ignores everything it does not list). The stage folders
 `quda-build/`, `quda-laph-build/` and `quda-laph-run/` hold only what runs on the cluster. Running the build scripts

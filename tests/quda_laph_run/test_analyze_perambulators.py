@@ -13,7 +13,8 @@ What is tested
 --------------
   - the physics, on synthetic perambulator files built so that every answer is known exactly: C(t) is the squared
     norm of each time slice; the effective mass of a pure exponential is its mass, that of a cosh is symmetric in
-    the two halves; gamma_5 is the one of quda_laph's Dirac-Pauli basis;
+    the two halves; gamma_5 is the one of quda_laph's Dirac-Pauli basis; the title names the correlator of the
+    flavor (the pion only for light quarks);
   - the gamma_5-hermiticity checks: synthetic data that obey it pass (at equal times and across files), data with a
     gamma_4 left in (the convention bug the check is there for) fail, missing records (NaN) skip a check and are
     flagged, NaN that are not missing records (attribute n_missing_records) are flagged as inconsistent; the files
@@ -234,6 +235,17 @@ class PhysicsTest(TempFolderTest):
         np.testing.assert_allclose(forward, expected, rtol=1e-12)
         np.testing.assert_allclose(backward, expected, rtol=1e-12)
         self.assertTrue((forward < MASS).all() and (forward > 0).all())
+
+    def test_the_title_names_the_correlator_of_the_flavor(self):
+        # Only the light quarks give the pion; for s and c the correlator is the connected part of a pseudoscalar of
+        # two degenerate quarks. The spellings are those quda_laph accepts in <Flavor>.
+        for flavors, name in ((("ud", "light", "u", "d", "l"), "Pion correlator"),
+                              (("s", "strange"), "Connected s-sbar pseudoscalar correlator"),
+                              (("c", "charm"), "Connected c-cbar pseudoscalar correlator"),
+                              (("?",), "Pseudoscalar correlator")):  # fmt: skip
+            for flavor in flavors:
+                with self.subTest(flavor=flavor):
+                    self.assertEqual(ap.correlator_name(flavor), name)
 
 
 # ---------------------------------------------------------------------------

@@ -45,7 +45,9 @@ targets=(
 echo "The following will be permanently removed:"
 printf '  - %s\n' "${targets[@]}"
 if ! $assume_yes; then
-    read -rp "Continue? [y/N] " reply
+    # At the end of the input (stdin closed or /dev/null) read fails: the answer is then empty, i.e. "no",
+    # and the script says "Aborted." instead of ending without a word under set -e.
+    read -rp "Continue? [y/N] " reply || reply=""
     [[ "$reply" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 1; }
 fi
 

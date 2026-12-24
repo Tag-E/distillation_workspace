@@ -122,7 +122,9 @@ the squared norm of the time slice `peram[t]`, positive by construction. Two sig
 the closed quark loop gives $`{-1}`$, and the conjugate of $`{\bar d \gamma_5 u}`$ is $`{-\bar u \gamma_5 d}`$ (in
 Euclidean space $`{\gamma_4 \gamma_5^\dagger \gamma_4 = -\gamma_5}`$). The flavor of the perambulator tells which
 quarks these are: `ud` gives the pion; `s` would give the connected part of a pseudoscalar of two degenerate strange
-quarks (no disconnected diagram).
+quarks (no disconnected diagram), and `c` that of two charm quarks. The title of the PDF names the correlator
+accordingly: "Pion correlator", "Connected s-sbar pseudoscalar correlator" or "Connected c-cbar pseudoscalar
+correlator".
 
 ## What the plot shows
 

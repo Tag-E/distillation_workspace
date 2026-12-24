@@ -4,7 +4,7 @@ The workspace supports one quda_laph: the fork https://github.com/Tag-E/quda_lap
 5deb7e3 on (quda-laph-build/aux_scripts/versions.sh). Rather than trust the source checkout under
 quda-laph-build/source/ (which can be re-fetched independently of the last build and so go stale relative to what is
 actually installed), generate_jobs.py probes the built binary's raw bytes for literal strings that only some builds
-have. See binary_contains() for why only the first 16 bytes of each literal are searched for. Two probes are left:
+have. See _literal_probe() for why only the first 16 bytes of each literal are searched for. Two probes are left:
 
   - The minimum version (require_supported_build()). Since quda_laph commit 5deb7e3 ("Write the generalized
     perambulators in HDF5") every output file is HDF5, and the input the templates write is the one of that commit

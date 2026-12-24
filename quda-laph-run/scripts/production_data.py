@@ -62,7 +62,7 @@ COLUMNS = (
     "shape",  # the shape of its main data set, e.g. 64x32x32x4x4
     "size_bytes",  # its size on disk, in bytes
     "written_at",  # when quda_laph last wrote it (its attribute written_at)
-    "status",  # new / replaced / existing (see the module docstring)
+    "status",  # new / replaced / existing, then merged / deleted (see the module docstring)
     "kind",  # smeared_gauge_field, eigenvectors, eigenvalues, perambulators or gen_perambulators
     "dataset",  # the name of the main data set (gauge, eigvecs, eigenvalues, peram, genperamb)
     "dtype",  # its numbers: complex128, complex64 (single-precision lattice fields) or float64 (eigenvalues)
@@ -134,6 +134,44 @@ def _integer(value) -> str:
     return "" if value is None else str(int(value))
 
 
+def write_of(attrs) -> dict:
+    """Return the fields of a row that identify a write of an HDF5 file, read from its root attributes `attrs`.
+
+    `attrs` is the mapping of the file's root attributes (h5py's `handle.attrs`, or any dict). The fields are
+    written_at (quda_laph's written_at, or converted_at for a file of the earlier conversion), slurm_job_id, complete
+    ("true", "false", or "" if the file has no such attribute) and n_missing_records, as text, as in a row. quda_laph
+    sets all of them again at every write of a file: it writes the whole file under a temporary name and renames it
+    into place (laph_h5_layout.cc, LaphH5Layout::writeCompleteness() and writeCommonAttributes()), so they describe
+    exactly the numbers of that file.
+    """
+    complete = attrs.get("complete")
+    return {
+        "written_at": _text(attrs.get("written_at")) or _text(attrs.get("converted_at")),
+        "slurm_job_id": _text(attrs.get("slurm_job_id")),
+        "complete": "" if complete is None else ("true" if bool(complete) else "false"),
+        "n_missing_records": _integer(attrs.get("n_missing_records")),
+    }
+
+
+def write_mismatch(attrs, written_at: str, slurm_job_id: str) -> str:
+    """Return "" if the root attributes `attrs` of a file describe the write (written_at, slurm_job_id) and the file is
+    complete; else why not, for a message.
+
+    Used before a file is merged (scripts/merge.py) and before its scratch copy is deleted (production_cleanup.py):
+    both must act on the very write that production_data.csv records. Its size does not tell: quda_laph allocates its
+    data sets in full, so a file written again with records still missing (NaN) has the size of a complete one.
+    """
+    found = write_of(attrs)
+    if (found["written_at"], found["slurm_job_id"]) != (written_at, slurm_job_id):
+        on_disk = f"written_at {found['written_at'] or '?'}, job {found['slurm_job_id'] or '?'}"
+        recorded = f"written_at {written_at or '?'}, job {slurm_job_id or '?'}"
+        return f"written again since it was recorded (on disk: {on_disk}; recorded: {recorded})"
+    if found["complete"] != "true":
+        missing = found["n_missing_records"] or "?"
+        return f"incomplete on disk ({missing} record(s) missing, attribute complete {found['complete'] or 'absent'})"
+    return ""
+
+
 def describe(path: str, kind: str, dataset: str, h5py) -> dict:
     """Return the fields of the row of one HDF5 file (all but status and recorded_at), read from the file.
 
@@ -150,26 +188,26 @@ def describe(path: str, kind: str, dataset: str, h5py) -> dict:
         dtype = data.dtype.name  # numpy's name: complex128, complex64, float64
         attrs = handle.attrs
         # quda_laph's own files have written_at and layout_version; files of the earlier conversion have
-        # converted_at and converter_version in their place (with the same meaning).
-        written_at = _text(attrs.get("written_at")) or _text(attrs.get("converted_at"))
-        if not written_at:
+        # converted_at and converter_version in their place (with the same meaning). write_of() reads the fields
+        # that identify the write.
+        write = write_of(attrs)
+        if not write["written_at"]:
             raise ValueError("no written_at attribute: not a file of quda_laph's HDF5 output")
         layout_version = attrs.get("layout_version", attrs.get("converter_version"))
-        complete = attrs.get("complete")
         fields = {
             "file_name": os.path.basename(path),
             "shape": shape,
-            "written_at": written_at,
+            "written_at": write["written_at"],
             "kind": kind,
             "dataset": dataset,
             "dtype": dtype,
-            "complete": "" if complete is None else ("true" if bool(complete) else "false"),
-            "n_missing_records": _integer(attrs.get("n_missing_records")),
+            "complete": write["complete"],
+            "n_missing_records": write["n_missing_records"],
             "ensemble": _text(attrs.get("ensemble")),
             "cfg": _integer(attrs.get("cfg")),
             "tsrc": _integer(attrs.get("src_time")),
             "tsnk": _integer(attrs.get("snk_time")),
-            "slurm_job_id": _text(attrs.get("slurm_job_id")),
+            "slurm_job_id": write["slurm_job_id"],
             "job_name": _text(attrs.get("job_name")),
             "layout_version": _integer(layout_version),
             "path": path,
@@ -376,9 +414,8 @@ def record(log, items, h5py, written=(), now: Optional[datetime] = None, lock_ti
         if not raw:
             out.write(HEADER_COMMENT)
         elif not raw.endswith(b"\n"):
-            out.write(
-                "\n"
-            )  # the last line was cut short (a full disk?): it stays a line of its own, skipped as malformed
+            # The last line was cut short (a full disk?): it stays a line of its own, skipped as malformed.
+            out.write("\n")
         # lineterminator "\n": csv's default is "\r\n", which would leave a "\r" at the end of every path.
         writer = csv.writer(out, lineterminator="\n")
         if not raw:

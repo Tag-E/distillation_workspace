@@ -87,7 +87,8 @@ QCD", Phys. Rev. D 80, 054506 (2009), arXiv:0905.2160 (the distillation paper; e
    Eq. 11 leaves out cancel: the closed quark loop gives -1, and the conjugate of dbar gamma_5 u is
    -ubar gamma_5 d (in Euclidean space gamma_4 gamma_5^dag gamma_4 = -gamma_5).
    The flavor of the perambulator says which quarks these are: "ud" gives the pion; "s" gives the connected part of
-   a fictitious s-sbar pseudoscalar (two degenerate strange quarks, no disconnected diagram).
+   a fictitious s-sbar pseudoscalar (two degenerate strange quarks, no disconnected diagram), and "c" that of a
+   c-cbar pseudoscalar. The title of the PDF names the correlator accordingly (correlator_name()).
 
 6. What the plot should show. Inserting the energy eigenstates, C(t) = sum_n |<0|O|n>|^2 exp(-E_n (t - t0)): at
    large separation the lightest state, the pion, dominates, and C(t) ~ A exp(-m_pi (t - t0)), a straight line on
@@ -495,6 +496,23 @@ def _check_text(name: str, deviation: Optional[float], tolerance: float) -> str:
     return f"{name}: {deviation:.1e}  {'passed' if passed else 'FAILED'}"
 
 
+def correlator_name(flavor: str) -> str:
+    """Return the name of the correlator C(t) of a perambulator of quark flavor `flavor`, for the title of its PDF.
+
+    The flavors are those quda_laph accepts in <Flavor> (QuarkActionInfo, quark_action_info.cc): light, ud, u, d or l
+    for the light quarks, whose correlator is the pion's; s or strange, and c or charm, whose correlator is only the
+    connected part of a pseudoscalar of two degenerate quarks of that flavor (no disconnected diagram is computed).
+    Anything else (e.g. "?", for a file without <Flavor>) gets the plain name.
+    """
+    if flavor in ("light", "ud", "u", "d", "l"):
+        return "Pion correlator"
+    if flavor in ("s", "strange"):
+        return "Connected s-sbar pseudoscalar correlator"
+    if flavor in ("c", "charm"):
+        return "Connected c-cbar pseudoscalar correlator"
+    return "Pseudoscalar correlator"
+
+
 def plot_correlator(peram: PerambulatorFile, pdf_path: Path, tolerance: float) -> None:
     """Draw C(t) and the effective mass of one file into the PDF `pdf_path`.
 
@@ -514,7 +532,8 @@ def plot_correlator(peram: PerambulatorFile, pdf_path: Path, tolerance: float) -
     figure = Figure(figsize=(8.27, 10.5), layout="constrained")
     plot_c, plot_m, box = figure.subplots(3, 1, gridspec_kw={"height_ratios": [3, 3, 1.25]})
     figure.suptitle(
-        f"Pion correlator C(t) = Tr[τ τ†]   ensemble {peram.ensemble}, cfg {peram.cfg}, flavor {peram.flavor}\n"
+        f"{correlator_name(peram.flavor)} C(t) = Tr[τ τ†]   ensemble {peram.ensemble}, cfg {peram.cfg}, "
+        f"flavor {peram.flavor}\n"
         f"source time t_src = {tsrc}, N_ev = {peram.nev}, T = {nt}, job {peram.prefix}",
         fontsize=11,
     )
