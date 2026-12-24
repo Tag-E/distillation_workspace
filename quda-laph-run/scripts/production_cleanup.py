@@ -13,8 +13,9 @@ module deletes the scratch copies afterwards, on request, under these rules:
     eigenvectors of job 1, and a running job may still write;
   - the eigenvector files are kept unless delete_eigenvectors (cleanup_production.py --delete-eigenvectors): job 2
     (gen_perams, run_smearing false) reads them from scratch, and it may not have been submitted yet, or may have to
-    run again after a failure; eigenvectors computed again would not be the same numbers (their phases), and would
-    then conflict with the merged ones;
+    run again after a failure; eigenvectors computed again need not be the same numbers (quda_laph fixes their
+    phases, but they agree only up to rounding and the tolerance of the eigensolver, and nearly degenerate levels may
+    come out in another basis of the same space), and would then conflict with the merged ones;
   - before deleting, the copy on project is verified: the merged data set exists, is complete (merge_complete), its
     attribute content_hash is the hash recorded at the merge, and its numbers, read back and hashed again
     (hash_dataset, see cleanup()), still give that hash (an HDF5 file); or the copied file has the recorded hash (a job

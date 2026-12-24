@@ -170,8 +170,10 @@ The JSON fields are string data sets (no size limit), read e.g. with `json.loads
   merged from it exists, is complete (`merge_complete`), has the recorded `content_hash`, and its numbers, read back
   and hashed again, still give that hash (not checked in a dry run, which does not read the numbers back);
 - **the eigenvector files only with `--delete-eigenvectors`**: job 2 (`gen_perams`, `run_smearing: false`) reads them
-  from scratch, also when it runs again after a failure, and eigenvectors computed again would not be the same
-  numbers (their phases), so they would conflict with the merged ones. Use it once every job of their configs has run;
+  from scratch, also when it runs again after a failure, and eigenvectors computed again need not be the same
+  numbers (quda_laph fixes their phases, but they agree only up to rounding and the tolerance of the eigensolver, and
+  nearly degenerate levels may come out in another basis of the same space), so they would conflict with the merged
+  ones. Use it once every job of their configs has run;
 - nothing of a config that still has a run in state `submitted`. The jobs still recorded as submitted are first
   brought up to date from `sacct` (as `production_runs.py update` does), so that a job killed without a row of its own
   does not keep its config busy;
