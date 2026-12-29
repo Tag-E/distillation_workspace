@@ -114,13 +114,20 @@ data set (see [HDF5 files](https://github.com/Tag-E/distillation_workspace/wiki/
   left as it is, with a warning. An unusable one (incomplete, of another configuration, smearing or number of
   eigenvectors, or not an eigenvalue file) makes quda_laph stop **before** the eigensolve, when it is about to
   compute the eigenvectors; when it finds the eigenvector file on disk instead, it only warns. Either way: remove
-  it, and run the job again.
+  the eigenvalue file, and run the job again (the eigenvector file stays: see *Eigenvectors computed before*).
 - **Not the same file as another output.** It must differ from `smeared_gauge_file_name` (if given) and from the eigenvector
   file (compared with `.h5` appended where quda_laph appends it); quda_laph aborts otherwise, and `generate_jobs.py`
   refuses such a yaml.
 - **Eigenvectors computed before.** A config whose eigenvector file was written by an earlier job without this file
-  gets none: its HDF5 check lists the eigenvalues as *absent*, and the job still succeeds (the eigenvector file holds
-  them). To get the small file too, remove the eigenvector file of that config and run the job again.
+  gets none: its HDF5 check lists the eigenvalues as *absent*, and the job still succeeds. Nothing is lost: the
+  eigenvector file holds the same eigenvalues (data set `/eigenvalues`), and the merge takes them from there for a
+  config without an eigenvalue file (see [Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data#the-data-sets)).
+  Removing the eigenvector file to get the small file too (the eigensolve then runs again and writes both) is safe
+  only before any perambulator job of that config has run, and before its merge. After that, keep the eigenvector
+  file: the perambulators belong to its eigenvectors, and a new eigensolve need not reproduce them. quda_laph fixes
+  the phase of each eigenvector, but recomputed ones agree only up to rounding and the tolerance of the eigensolver,
+  and nearly degenerate levels may come out in another basis of the same space; they would also conflict with the
+  eigenvectors already merged.
 - **Which builds.** Every quda_laph build that the workspace accepts (commit `5deb7e3` or later, see
   [the minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version))
   reads the tag (since commit `54bb727`), so it is always written.

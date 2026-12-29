@@ -280,6 +280,7 @@ Files      : 5 ok, 1 absent
   ok         perambulators tsrc 0               122.89 MB  /p/scratch/…/tsrc0/perambulator_ud_tsrc0_ensA653_cfg2000.h5
   …
 Data       : 3.94 GB in 5 file(s) (smeared_gauge_field 382.22 MB, eigenvectors 3.19 GB, perambulators 368.67 MB)
+Solves     : 1536, all within the requested tolerance 1e-11 (largest residual 9.98e-12)
 Status     : ok
 ```
 
@@ -291,6 +292,10 @@ incomplete file already has its final size: the size does not tell whether a fil
 
 The `Manifest   :` line is where `analyze_perambulators.py --jobid` finds the job's files. The manifest itself is
 in the job's work directory `<run dir>/h5_check/<job folder>/`, one per job and generation.
+
+For a `perams` or a `gen_perams` job, the `Solves     :` line counts the solves in the job's quda_laph log, and warns
+about those that ended above the requested tolerance, which the check of the files cannot see (see
+[Solves above the tolerance](#solves-above-the-tolerance)). It never changes the outcome of the check.
 
 | quda_laph | Check | Job exit status | `H5 check      :` in the run log's Result block |
 | --- | --- | --- | --- |
@@ -309,6 +314,72 @@ python3 quda-laph-run/check_h5_files.py run --manifest <run dir>/h5_check/<job f
 ```
 
 `--run-log <file>` appends the summary to a run log as well.
+
+### Solves above the tolerance
+
+A perambulator task inverts the Dirac matrix on many sources, each solve to the relative residual
+`inverter.tolerance` of the task (see [The inverter](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-inverter); quda_laph's default is `1e-10`,
+and `1e-11` for `GCR_MULTIGRID`). quda_laph prints the final residual of every solve into its log, but whether it
+**saves** a solution depends on the number of iterations, not on the residual:
+
+- **Multi-source solver** (`use_multi_src_inverter`, the default): one line ` Residual for src <i> = <r>` per solve.
+  Every solution of a batch is saved when the batch took fewer than `max_iterations` iterations, whatever its
+  residual, and quda_laph prints no warning. Only a batch that reached `max_iterations` drops its solutions above the
+  tolerance: their records are then missing, and the check fails the file as incomplete.
+- **Single-source solver**: one line ` Residual = <r>` per solve, then `Inverter failed to reach required tolerance`
+  when the residual is above the tolerance. The solution is saved all the same when the solve took fewer than
+  `max_iterations` iterations.
+
+QUDA's GCR solver can end that way: it stops before `max_iterations` when the true residual has grown at too many of
+its reliable updates (QUDA's warnings `GCR: new reliable residual norm … is greater than previous …` and
+`GCR: solver exiting due to too many true residual norm increases`, where its verbosity shows them). Such a record is
+in the file and the file is complete, so the checks above cannot see it. A solve of the sink leg of a generalized
+perambulator enters every generalized perambulator of that sink time.
+
+For every `perams` and `gen_perams` job the check therefore also reads the job's quda_laph log
+(`quda_laph_log_file`), and compares every residual line with the tolerance of the inverter that quda_laph printed
+before it: the `Inverter Info:` block of the task, with quda_laph's defaults filled in. (The `<Tolerance>` of a
+multigrid level's deflation is another one, and is not taken.) A residual that is not a number counts as above the
+tolerance. The result is the `Solves     :` line of the summary, for example:
+
+```text
+Solves     : 1536, all within the requested tolerance 1e-11 (largest residual 9.98e-12)
+Solves     : WARNING - 2 of 1536 ended above the requested tolerance 1e-11 (largest residual 4.1e-09, first at line 18734 of the quda_laph log) - see wiki/HDF5-files.md#solves-above-the-tolerance
+Solves     : none in the quda_laph log
+Solves     : not checked - cannot read the quda_laph log /p/scratch/…/quda_laph.log: No such file or directory
+```
+
+A warning is also printed into SLURM's output (`Warning: … solves … ended above the requested tolerance`). It changes
+neither the job's exit status, nor the `Status     :` line, nor the
+[record of production files](#the-record-of-production-files): the check judges the files, and whether the data is
+good enough is your decision. A solve of `GCR`, `GCR_MULTIGRID` or `BICGSTAB` normally ends at or below the
+tolerance (the solver decides on the same residual that it reports), so a warning means a solve that did not
+converge, or a tolerance too tight for the precision of the solver. `CGNE` decides on its running estimate of the
+residual instead, so with it a residual slightly above the tolerance can come from a normal solve. The log around the
+line named shows how far each solve got: the residuals, the iteration counts and QUDA's warnings. To compute a file
+again, move it aside before it is merged and run the job again: quda_laph computes a file that is not on disk from
+scratch (see [Restarts and killed jobs](#restarts-and-killed-jobs)).
+
+**Logs that exist already**, e.g. before a merge (only the standard library is needed, so any `python3` runs it):
+
+```bash
+python3 quda-laph-run/check_h5_files.py solves --production-runs   # production runs that succeeded or are merged
+python3 quda-laph-run/check_h5_files.py solves --log <quda_laph log> --manifest <manifest>   # any logs
+```
+
+It prints each log with its `Solves     :` line, then the counts. Exit status: 0 when no solve is above the
+tolerance, 1 when some are, 2 when a log or manifest could not be read or there was no log to read.
+
+What the scan cannot see:
+
+- Only the logs that still exist are read. A production run that failed and was run again kept the records of the
+  failed run, whose quda_laph log is gone: a rerun of the same generation overwrites it, and
+  [the cleanup of failed runs](https://github.com/Tag-E/distillation_workspace/wiki/The-run_details-yaml#the-record-of-production-runs)
+  deletes it, keeping only its last lines in the copy of the run log.
+- It reads quda_laph's own residual lines and the `Inverter Info:` block, which quda_laph prints whatever QUDA's
+  verbosity. A log without the block gives the residuals as *not compared*.
+- [Comparing two runs](https://github.com/Tag-E/distillation_workspace/wiki/Comparing-jobs) compares their residuals
+  with each other, not with the tolerance.
 
 ## Jobs that write the same file
 
@@ -477,7 +548,9 @@ gone:
 | `FAILED … the file does not exist` | quda_laph did not write a file the job was to write: look into its log (`quda_laph_log_file`). |
 | `FAILED … layout_version is …` | The file was written by a quda_laph with another layout of that kind: rebuild quda_laph, or update the workspace (both sides change together). |
 | `FAILED … its insertion times …`, `… its Dirac matrices …`, `… max_momentum_squared …` | The file holds another computation (an earlier testing-mode job with the same stub). Move it away, or use another stub. |
-| `absent  eigenvalues (optional)` | Not an error: quda_laph found the eigenvector file on disk and skipped the eigensolve, so it wrote no eigenvalue file. The eigenvector file holds the eigenvalues; to get the small file too, remove the eigenvector file and run the job again. See [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file). |
+| `absent  eigenvalues (optional)` | Not an error: quda_laph found the eigenvector file on disk and skipped the eigensolve, so it wrote no eigenvalue file. The eigenvector file holds the same eigenvalues (data set `/eigenvalues`), and the merge takes them from there. Do not remove the eigenvector file to get the small file once perambulators were computed from it: they belong to its eigenvectors, which a new eigensolve need not reproduce. See [Job types](https://github.com/Tag-E/distillation_workspace/wiki/Job-types#the-laph-eigenvalue-file). |
+| `Solves     : WARNING - … ended above the requested tolerance …` | Not a failure of the check: quda_laph saved solutions whose residual is above the tolerance of their inverter, in complete files. Look at the log at the line named, and decide whether to compute the files again. See [Solves above the tolerance](#solves-above-the-tolerance). |
+| `Solves     : not checked - cannot read the quda_laph log …` | The job's quda_laph log (`quda_laph_log_file`) is gone or unreadable; the files are checked as usual. |
 | `Warning: … (generalized) perambulator file(s) would be written by more than one job` | See [Jobs that write the same file](#jobs-that-write-the-same-file). |
 | the Result block says `interrupted after …` | The walltime ended during the check: check again by hand. |
 

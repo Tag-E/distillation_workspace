@@ -26,6 +26,14 @@ devel_data.format_size()). quda_laph allocates its data sets in full when it cre
 already has its final size: the size says nothing about completeness (the attribute complete does). Its
 "Manifest   :" line is read by analyze_perambulators.py --jobid, which finds the job's perambulator files there.
 
+The solves (scripts/solver_log.py): for a job that computes perambulators or generalized perambulators (a unit of
+h5_manifest.COMPUTED_KINDS), run() also reads the job's quda_laph log (the manifest's quda_laph_log) and adds a
+"Solves     :" line to the summary: how many solves the log shows and, as a WARNING, how many ended above the
+requested tolerance. quda_laph saves such a solution all the same, and its file is complete, so the check of the files
+cannot see it (wiki/HDF5-files.md#solves-above-the-tolerance). The warning is also printed on stderr. It never changes
+the exit status: the files are what the check judges, and the verdict on the data is the user's. solve_report() scans
+logs on request (`check_h5_files.py solves`), e.g. those of every production run before a merge.
+
 The record of production files: the manifest of a production job (paths.production true) names the log
 quda-laph-run/production_data.csv ("production_log"). When every unit is in order, run() appends a row per HDF5 file
 to it (scripts/production_data.py: a file already recorded is not recorded again), and says so in the summary
@@ -34,11 +42,13 @@ a job whose check failed. Recording never changes the exit status of the check.
 
 Exit codes of run() and record_manifest(): 0 = every file in order (an optional one may be absent; in testing mode one
 may be incomplete), 1 = at least one file missing, incomplete or not the expected one, 2 = the check could not run (no
-manifest, a manifest of another version, no h5py).
+manifest, a manifest of another version, no h5py). Exit codes of solve_report(): 0 = no solve above the requested
+tolerance, 1 = some solve above it, 2 = a log or manifest could not be read, or there was no log to read.
 
 h5py is imported lazily (_import_h5py()), only when files are read, so that the module itself imports with the
-standard library and the stdlib-only modules h5_manifest, production_data and devel_data (for its format_size()).
-That is what lets the check run on a compute node with only the h5py modules loaded (no pyyaml, no jinja2).
+standard library and the stdlib-only modules h5_manifest, production_data, production_runs, solver_log and devel_data
+(for its format_size()). That is what lets the check run on a compute node with only the h5py modules loaded (no
+pyyaml, no jinja2), and solve_report() with the system python3 of a login node.
 """
 
 import json
@@ -47,10 +57,11 @@ import sys
 from dataclasses import dataclass
 
 # Optional[X]: an X or None, for the type annotations (X | None needs Python 3.10; the job tools support 3.9).
-from typing import Optional
+# Tuple[X, Y]: a pair of an X and a Y.
+from typing import Optional, Tuple
 
 # devel_data only for format_size(), the one formatter of sizes of the job tools (clean_devel_data.py uses it too).
-from . import devel_data, h5_manifest, production_data
+from . import devel_data, h5_manifest, production_data, production_runs, solver_log
 from .h5_manifest import (
     KIND_EIGENVALUES,
     KIND_EIGENVECTORS,
@@ -101,10 +112,20 @@ ABSENT_MESSAGE = {
     ),
 }
 
-# The exit codes (see the module docstring).
+# The exit codes (see the module docstring). solve_report() uses EXIT_OK and EXIT_ERROR too.
 EXIT_OK = 0
 EXIT_UNITS_FAILED = 1
 EXIT_ERROR = 2
+EXIT_SOLVES_ABOVE = 1
+
+# The job types whose jobs solve the Dirac equation, and so print residuals: the perambulator jobs of schema.JOB_TYPES
+# (an eigvecs job runs the smearing only). schema is not imported here, since it needs pyyaml; a test keeps the two in
+# step. solve_report() uses it to pick the production runs whose logs it reads.
+SOLVING_JOB_TYPES = ("perams", "gen_perams")
+
+# The states in production_runs.csv of the runs whose logs solve_report() reads: their data is merged or waits to be.
+# A merged run keeps its scratch copies, quda_laph log included, until cleanup_production.py deletes them ("cleaned").
+SCANNED_RUN_STATES = (production_runs.STATUS_SUCCESS, production_runs.STATUS_MERGED)
 
 
 class CheckError(Exception):
@@ -282,16 +303,17 @@ def _data_text(results: list) -> str:
     return text
 
 
-def summarize(manifest_path: str, results: list, production: str = "") -> str:
+def summarize(manifest_path: str, results: list, production: str = "", solves: str = "") -> str:
     """Return the summary of a check: a block of lines for stdout and the job's run log.
 
     It starts with a blank line and "--- H5 check (wiki/HDF5-files.md) ---", then "Manifest   :" (read by
     analyze_perambulators.py --jobid), the counts, and one line per file: its status, its label, its size on disk
     (right-aligned, blank for a file that does not exist), its path and, if any, " - " and the message. Then
     "Data       :", the total size of the files that exist and the size per kind (in the order of h5_manifest.KINDS),
-    e.g. "Data       : 4.49 GB in 2 file(s) (eigenvectors 3.22 GB, perambulators 1.27 GB)"; for a production job the
-    "Production :" line of the record (`production`); and last the "Status     :" of the whole check. The sizes come
-    from the results (UnitResult.size_bytes); this function reads no file.
+    e.g. "Data       : 4.49 GB in 2 file(s) (eigenvectors 3.22 GB, perambulators 1.27 GB)"; for a job that solves the
+    "Solves     :" line of its quda_laph log (`solves`, from job_solves()); for a production job the "Production :"
+    line of the record (`production`); and last the "Status     :" of the whole check, which judges the files only. The
+    sizes come from the results (UnitResult.size_bytes); this function reads no file.
     """
     failed = [result for result in results if result.failed]
     counts = {}
@@ -316,6 +338,8 @@ def summarize(manifest_path: str, results: list, production: str = "") -> str:
             line += f" - {result.message}"
         lines.append(line)
     lines.append("Data       : " + _data_text(results))
+    if solves:
+        lines.append(f"Solves     : {solves}")
     if production:
         lines.append(f"Production : {production}")
     lines.append("Status     : " + (f"FAILED ({len(failed)} file(s))" if failed else "ok"))
@@ -368,9 +392,32 @@ def record_results(log: str, results: list, h5py) -> str:
         return f"NOT recorded in {log}: {err}"
 
 
+def job_solves(manifest: dict) -> Tuple[str, Optional[solver_log.SolveScan]]:
+    """Return the text of the summary's "Solves     :" line for the job of `manifest`, and the scan behind it.
+
+    ("", None) for a job that solves nothing: no unit of h5_manifest.COMPUTED_KINDS (an eigvecs job), so no line. The
+    log is the manifest's quda_laph_log, which every manifest of MANIFEST_VERSION names, so jobs generated before this
+    scan existed, and still in the queue, get it too. A log that cannot be read gives "not checked - <why>" and None:
+    the scan never fails the check.
+    """
+    if not any(unit.get("kind") in h5_manifest.COMPUTED_KINDS for unit in manifest["units"]):
+        return "", None
+    log = manifest.get("quda_laph_log")
+    if not log:
+        return "not checked - the manifest names no quda_laph log", None
+    try:
+        scan = solver_log.scan(log)
+    except solver_log.SolverLogError as err:
+        return f"not checked - {err}", None
+    return scan.summary(), scan
+
+
 def run(manifest_path: str, run_log: Optional[str] = None) -> int:
     """Check every unit of the manifest at `manifest_path`, print the summary and append it to `run_log`; record the
-    files of a production job when every unit is in order. Return the exit code (see the module docstring)."""
+    files of a production job when every unit is in order. Return the exit code (see the module docstring).
+
+    The summary also has the "Solves     :" line of job_solves(); solves above the requested tolerance are repeated
+    as a warning on stderr (SLURM's output file), and change neither the record nor the exit code."""
     try:
         manifest = load_manifest(manifest_path)
         h5py = _import_h5py()
@@ -386,9 +433,16 @@ def run(manifest_path: str, run_log: Optional[str] = None) -> int:
     if log:
         production = (f"not recorded in {log}: some files are not in order (`check_h5_files.py record` records the "
                       "good ones)") if failed else record_results(log, results, h5py)  # fmt: skip
-    text = summarize(os.path.abspath(manifest_path), results, production)
+    solves, scan = job_solves(manifest)
+    text = summarize(os.path.abspath(manifest_path), results, production, solves)
     print(text, end="", flush=True)
     append_to_run_log(run_log, text)
+    if scan is not None and scan.above:
+        print(
+            f"Warning: {scan.above} of {scan.solves} solves in the quda_laph log {scan.path} ended above the requested "
+            f"tolerance - see the H5 check block of the run log and {solver_log.WIKI_SECTION}",
+            file=sys.stderr,
+        )
     return EXIT_UNITS_FAILED if failed else EXIT_OK
 
 
@@ -417,3 +471,93 @@ def record_manifest(manifest_path: str, production_log: Optional[str] = None) ->
     if text.startswith("NOT recorded"):
         return EXIT_ERROR
     return EXIT_UNITS_FAILED if any(result.failed for result in results) else EXIT_OK
+
+
+# =================================================================================================================
+# The solves of quda_laph logs, on request
+# =================================================================================================================
+
+
+def _logs_of_manifests(manifests: list) -> Tuple[list, int]:
+    """Return the quda_laph logs that the manifests `manifests` name, and the number of manifests that could not be
+    read (or name no log).
+
+    Any version of manifest is read (load_manifest() reads only the current one): every version names the job's
+    quda_laph log (quda_laph_log). A manifest that cannot be read is reported on stderr.
+    """
+    logs, unreadable = [], 0
+    for path in manifests:
+        try:
+            with open(path) as handle:
+                log = json.load(handle)["quda_laph_log"]
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            print(f"Error: cannot read the quda_laph log of the manifest {path} ({err})", file=sys.stderr)
+            unreadable += 1
+            continue
+        logs.append(log)
+    return logs, unreadable
+
+
+def _logs_of_production_runs(log: str) -> Optional[list]:
+    """Return the quda_laph logs of the production runs in production_runs.csv `log` whose data is merged or waits to
+    be (SCANNED_RUN_STATES) and that solve (SOLVING_JOB_TYPES); None if the record cannot be read (said on stderr).
+
+    The current state of a run is its last row (production_runs.latest()). A failed run is left out: its data is
+    computed again, and production_runs.py clean deletes its log.
+    """
+    try:
+        state = production_runs.latest(production_runs.read_log(log))
+    except production_runs.ProductionRunsError as err:
+        print(f"Error: cannot read the record of production runs {log}: {err}", file=sys.stderr)
+        return None
+    runs = [row for row in state.values()
+            if row["status"] in SCANNED_RUN_STATES and row["job_type"] in SOLVING_JOB_TYPES]  # fmt: skip
+    print(f"Production : {len(runs)} run(s) of {' or '.join(SOLVING_JOB_TYPES)} jobs that succeeded or are merged, "
+          f"in {log}")  # fmt: skip
+    for row in runs:
+        if not row["quda_laph_log"]:  # the submit script records every job file: a row cut short, or edited by hand
+            print(f"Warning: the production run {row['slurm_job_id']} ({row['job_name']}) names no quda_laph log",
+                  file=sys.stderr)  # fmt: skip
+    return [row["quda_laph_log"] for row in runs if row["quda_laph_log"]]
+
+
+def solve_report(manifests=(), logs=(), production_runs_log: Optional[str] = None) -> int:
+    """Scan quda_laph logs for solves above the requested tolerance and print what each says: `check_h5_files.py
+    solves`. Return its exit code (see the module docstring).
+
+    The logs are those given (`logs`), those that the manifests `manifests` name, and, with `production_runs_log`
+    (quda-laph-run/production_runs.csv), those of every production run that succeeded or is merged. Each log is read
+    once (a rerun of the same generation writes the same log). For each one, its path and, below it, the
+    "Solves     :" line of the HDF5 check (solver_log.SolveScan.summary()); last a "Logs       :" line with the counts:
+    the logs, those with solves above the tolerance, and the logs or manifests that could not be read. Only the
+    standard library is needed, so any python3 runs it, on a login node too.
+    """
+    paths, unreadable = _logs_of_manifests(list(manifests))
+    paths = list(logs) + paths
+    if production_runs_log:
+        found = _logs_of_production_runs(production_runs_log)
+        if found is None:
+            return EXIT_ERROR
+        paths += found
+    # dict.fromkeys keeps the first occurrence of each path, in order: a list without repetitions.
+    unique = list(dict.fromkeys(os.path.normpath(str(path)) for path in paths))
+    if not unique:
+        # Nothing named, every manifest unreadable (said above), or no production run to read.
+        print("Error: no quda_laph log to read", file=sys.stderr)
+        return EXIT_ERROR
+    with_above = 0
+    for path in unique:
+        try:
+            scan = solver_log.scan(path)
+        except solver_log.SolverLogError as err:
+            print(f"{path}\n  Solves     : not checked - {err}")
+            unreadable += 1
+            continue
+        if scan.above:
+            with_above += 1
+        print(f"{path}\n  Solves     : {scan.summary()}")
+    print(f"Logs       : {len(unique)}, {with_above} with solves above the requested tolerance, "
+          f"{unreadable} not readable")  # fmt: skip
+    if with_above:
+        return EXIT_SOLVES_ABOVE
+    return EXIT_ERROR if unreadable else EXIT_OK

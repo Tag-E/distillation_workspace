@@ -20,6 +20,9 @@ What is tested
   - run(): the summary (with the "Manifest   :" line the analysis reads, the size column of the file lines and the
     "Data       :" line of the total size per kind), the run log it is appended to, the exit codes, a manifest of
     another version or none at all;
+  - the "Solves     :" line of run() (scripts/solver_log.py): the solves of the job's quda_laph log, the warning about
+    those above the requested tolerance (in the summary, the run log and on stderr) that changes neither the exit
+    code nor the record of production files, a log that cannot be read, no line for a job without perambulators;
   - the record of production files: written when every file is in order ("new" for the files of this job, by their
     slurm_job_id, "existing" for the others), not twice, not when a file failed (record_manifest() then records the
     good ones), a log of format 1 never appended to;
@@ -323,8 +326,8 @@ class RunTest(CheckTestCase):
     def test_the_sizes_of_the_files(self):
         # Every file line has the file's size on disk between its label and its path: right-aligned to the widest
         # size and two spaces before the path, blank for a file that does not exist (so the paths stay aligned). The
-        # "Data       :" line, just before "Status     :", has the total and the size per kind, in the order of
-        # h5_manifest.KINDS (the absent eigenvalues are left out).
+        # "Data       :" line, just before "Solves     :" (here: the test writes no quda_laph log) and "Status     :",
+        # has the total and the size per kind, in the order of h5_manifest.KINDS (the absent eigenvalues are left out).
         self.write_all(skip=("eigenvalues",))
         os.remove(self.unit("perambulators", 3)["output"])
         _, stdout, _ = self.run_check()
@@ -341,8 +344,9 @@ class RunTest(CheckTestCase):
         total = sum(per_kind.values())
         kinds = ("smeared_gauge_field", "eigenvectors", "perambulators", "gen_perambulators")
         expected = (f"Data       : {fmt(total)} in {len(on_disk)} file(s) ("
-                    + ", ".join(f"{kind} {fmt(per_kind[kind])}" for kind in kinds) + ")\nStatus     : ok\n")  # fmt: skip
-        self.assertTrue(stdout.endswith(expected), stdout)
+                    + ", ".join(f"{kind} {fmt(per_kind[kind])}" for kind in kinds) + ")\n")  # fmt: skip
+        self.assertIn(expected + "Solves     : not checked - cannot read the quda_laph log", stdout)
+        self.assertTrue(stdout.endswith("\nStatus     : ok\n"), stdout)
 
     def test_the_sizes_when_no_file_exists(self):
         # Nothing on disk: no line has a size, and the "Data       :" line counts nothing.
@@ -389,6 +393,89 @@ class RunTest(CheckTestCase):
                                 capture_output=True, text=True)  # fmt: skip
         self.assertEqual(result.returncode, 0)
         self.assertIn("Check the HDF5 files that one quda_laph job wrote", result.stdout)
+
+
+def quda_laph_log(*residuals: str, tolerance: str = "1e-10") -> str:
+    """The lines of a quda_laph log that the scan of the solves reads (scripts/solver_log.py, tested in
+    test_solver_log.py): the "Inverter Info:" block of a perambulator task with its <Tolerance>, and one batch of the
+    multi-source solver with a " Residual for src %d = %g" line per solve."""
+    lines = [" *     Task LAPH_GENER_PERAMBULATORS     *", "", "Inverter Info:", "<InverterInfo>",
+             "  <Name>GCR</Name>", f"  <Tolerance>{tolerance}</Tolerance>", "</InverterInfo>",
+             "Inversions done:  number of iterations = 37"]  # fmt: skip
+    lines += [f" Residual for src {index} = {value}" for index, value in enumerate(residuals)]
+    return "\n".join(lines) + "\n"
+
+
+class SolvesTest(CheckTestCase):
+    """The "Solves     :" line of run(): the solves of the job's quda_laph log, a warning that never fails the check."""
+
+    def write_log(self, text: str) -> Path:
+        """Write the job's quda_laph log (the manifest's quda_laph_log) and return its path."""
+        path = Path(self.manifest["quda_laph_log"])
+        path.write_text(text)
+        return path
+
+    def test_every_solve_within_the_tolerance(self):
+        self.write_all()
+        self.write_log(quda_laph_log("5e-11", "9.9e-11"))
+        run_log = self.tmp / "run.log"
+        code, stdout, stderr = self.run_check(run_log)
+        self.assertEqual(code, h5_check.EXIT_OK)
+        line = "Solves     : 2, all within the requested tolerance 1e-10 (largest residual 9.9e-11)"
+        # After the "Data       :" line, before the "Status     :" of the files; in the run log too; no warning.
+        last = stdout.splitlines()[-3:]
+        self.assertTrue(last[0].startswith("Data       : "), stdout)
+        self.assertEqual(last[1:], [line, "Status     : ok"])
+        self.assertIn(line + "\n", run_log.read_text())
+        self.assertNotIn("Warning", stderr)
+
+    def test_solves_above_the_tolerance_only_warn(self):
+        self.write_all()
+        log = self.write_log(quda_laph_log("5e-11", "3.3e-08"))
+        run_log = self.tmp / "run.log"
+        code, stdout, stderr = self.run_check(run_log)
+        # The files are in order, so the check passes: the warning is the user's to judge.
+        self.assertEqual(code, h5_check.EXIT_OK)
+        self.assertTrue(stdout.endswith("Status     : ok\n"), stdout)
+        warning = ("Solves     : WARNING - 1 of 2 ended above the requested tolerance 1e-10 (largest residual 3.3e-08, "
+                   "first at line 10 of the quda_laph log) - see wiki/HDF5-files.md#solves-above-the-tolerance\n")  # fmt: skip
+        self.assertIn(warning, stdout)
+        self.assertIn(warning, run_log.read_text())
+        self.assertIn(f"Warning: 1 of 2 solves in the quda_laph log {log} ended above the requested tolerance", stderr)
+        # A failed file fails the check as before, whatever the solves.
+        os.remove(self.unit("smeared_gauge_field")["output"])
+        code, stdout, _ = self.run_check()
+        self.assertEqual(code, h5_check.EXIT_UNITS_FAILED)
+        self.assertIn(warning, stdout)
+
+    def test_a_log_that_cannot_be_read(self):
+        # The fixture writes no quda_laph log: the solves are not checked, and the check is not affected.
+        self.write_all()
+        code, stdout, stderr = self.run_check()
+        self.assertEqual(code, h5_check.EXIT_OK)
+        self.assertIn(f"Solves     : not checked - cannot read the quda_laph log {self.manifest['quda_laph_log']}: ",
+                      stdout)  # fmt: skip
+        self.assertNotIn("Warning", stderr)
+
+    def test_no_line_for_a_job_that_solves_nothing(self):
+        # An eigvecs job: no (generalized) perambulator file in its manifest, so no solves to look for.
+        self.manifest["job_type"] = "eigvecs"
+        self.manifest["units"] = [u for u in self.manifest["units"] if u["kind"] not in h5_manifest.COMPUTED_KINDS]
+        self.write_all()
+        self.write_log(quda_laph_log("3.3e-08"))
+        code, stdout, _ = self.run_check()
+        self.assertEqual(code, h5_check.EXIT_OK)
+        self.assertNotIn("Solves", stdout)
+
+    def test_job_solves(self):
+        # The line's text for each case, without the files.
+        self.assertEqual(h5_check.job_solves({"units": [{"kind": "eigenvectors"}]}), ("", None))
+        text, scan = h5_check.job_solves({"units": [{"kind": "perambulators"}]})
+        self.assertEqual((text, scan), ("not checked - the manifest names no quda_laph log", None))
+        self.write_log(quda_laph_log("5e-11"))
+        text, scan = h5_check.job_solves(self.manifest)
+        self.assertEqual(scan.solves, 1)
+        self.assertEqual(text, scan.summary())
 
 
 class ProductionRecordTest(CheckTestCase):
@@ -438,6 +525,17 @@ class ProductionRecordTest(CheckTestCase):
         with mock_job_id("888"):
             _, stdout, _ = self.run_check()
         self.assertIn("0 new, 1 replaced, 0 existing (5 already recorded)", stdout)
+
+    def test_solves_above_the_tolerance_do_not_stop_the_record(self):
+        # The record is of files in order; the warning about the solves stands in the summary next to it.
+        self.write_all()
+        Path(self.manifest["quda_laph_log"]).write_text(quda_laph_log("3.3e-08"))
+        with mock_job_id("777"):
+            code, stdout, _ = self.run_check()
+        self.assertEqual(code, 0)
+        self.assertIn("Solves     : WARNING - 1 of 1 ended above the requested tolerance 1e-10", stdout)
+        self.assertIn(f"Production : recorded in {self.log}: 6 new", stdout)
+        self.assertEqual(len(self.rows()), 6)
 
     def test_nothing_is_recorded_when_a_file_failed(self):
         self.write_all()
