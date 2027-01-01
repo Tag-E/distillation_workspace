@@ -32,8 +32,8 @@ pytest==8.4.2; python_version < "3.10"
 pytest==9.2.0; python_version >= "3.10"
 
 # The linter and formatter of the Python code. Its settings are in ruff.toml.
-ruff==0.17.6
+ruff==0.17.8
 
 # The linter of the bash scripts. shellcheck-py ships the shellcheck executable itself, prebuilt, as a wheel, so no
 # system package is needed. Its version 0.11.0.1 is shellcheck 0.11.0 (the fourth number counts the wheel's builds).
-shellcheck-py==0.11.0.1
+shellcheck-py==0.12.0.1
